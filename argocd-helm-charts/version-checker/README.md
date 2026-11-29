@@ -15,7 +15,7 @@ an upgrade someone can actually apply. Neither chart depends on the other operat
 | Value | Description | Default |
 |---|---|---|
 | `version-checker.versionChecker.testAllContainers` | Scan every container by default. Set `false` and annotate pods with `enable.version-checker.io/<container>=true` to opt in selectively instead | `true` |
-| `version-checker.versionChecker.imageCacheTimeout` | How long registry tag lookups are cached; lower = fresher results, more registry traffic | `30m` |
+| `version-checker.versionChecker.imageCacheTimeout` | How long registry tag lookups are cached; lower = fresher results, more registry traffic and CPU | `24h` |
 | `version-checker.versionChecker.logLevel` | Log level | `info` |
 | `version-checker.serviceMonitor.enabled` | Create a ServiceMonitor for kube-prometheus | `true` |
 | `version-checker.serviceMonitor.interval` | Scrape interval | `60s` |
