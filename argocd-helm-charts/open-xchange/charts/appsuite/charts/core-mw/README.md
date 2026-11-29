@@ -1,6 +1,6 @@
 # core-mw
 
-![Version: 6.25.27](https://img.shields.io/badge/Version-6.25.27-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.54.0](https://img.shields.io/badge/AppVersion-8.54.0-informational?style=flat-square)
+![Version: 6.25.28](https://img.shields.io/badge/Version-6.25.28-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.54.0](https://img.shields.io/badge/AppVersion-8.54.0-informational?style=flat-square)
 
 App Suite Middleware Core Helm Chart
 
@@ -487,7 +487,7 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | collabora-online.enabled | bool | `false` | Whether `Collabora` should be enabled or not. |
 | collabora-online.image.repository | string | `"registry.open-xchange.com/appsuite-core-internal/3rdparty/collabora-online"` |  |
 | collabora-online.image.tag | string | `"26.04.2.3.1"` |  |
-| configuration | object | `{"businessmobility":{"logging":{"debug":{"enabled":false,"logPath":""}}},"languages":[],"logging":{"debug":true,"file":{"maxFileSize":"2MB","maxIndex":99,"minIndex":0,"name":"/var/log/open-xchange/open-xchange.log.0","pattern":"/var/log/open-xchange/open-xchange.log.%i"},"json":{"prettyPrint":false},"logger":[{"level":"WARN","name":"org.apache.cxf"},{"level":"WARN","name":"com.openexchange.soap.cxf.logger"}],"logstash":{"host":"localhost","port":31337},"queueSize":2048,"root":{"file":false,"json":true,"level":"INFO","logstash":false},"syslog":{"facility":"USER","host":"localhost","port":514}}}` | Configuration |
+| configuration | object | `{"businessmobility":{"logging":{"debug":{"enabled":false,"logPath":""}}},"languages":[],"logging":{"debug":true,"file":{"maxFileSize":"2MB","maxIndex":99,"minIndex":0,"name":"/var/log/open-xchange/open-xchange.log.0","pattern":"/var/log/open-xchange/open-xchange.log.%i"},"json":{"prettyPrint":false},"logger":[{"level":"WARN","name":"org.apache.cxf"},{"level":"WARN","name":"com.openexchange.soap.cxf.logger"}],"logstash":{"host":"localhost","port":31337},"neverBlock":true,"queueSize":2048,"root":{"file":false,"json":true,"level":"INFO","logstash":false},"syslog":{"facility":"USER","host":"localhost","port":514}}}` | Configuration |
 | configuration.businessmobility.logging.debug.enabled | bool | `false` | Whether debug log is enabled or not |
 | configuration.businessmobility.logging.debug.logPath | string | `""` | The path of the log file @default /var/log/open-xchange |
 | configuration.languages | list | `[]` | List of languages which should be enabled. The default set of languages is `de_DE`, `en_US`, `es_ES`, `fr_FR` and `it_IT`.<br/> Example for enabling a couple of languages: `[ nl_NL, fi_FI, pl_PL ]` or for all available languages `[ all ]` |
@@ -495,6 +495,7 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | configuration.logging.json.prettyPrint | bool | `false` | Whether `PrettyPrint` is enabled |
 | configuration.logging.logger | list | `[{"level":"WARN","name":"org.apache.cxf"},{"level":"WARN","name":"com.openexchange.soap.cxf.logger"}]` | List of named logger |
 | configuration.logging.logstash | object | `{"host":"localhost","port":31337}` | Logstash configuration |
+| configuration.logging.neverBlock | bool | `true` | Whether a full logging queue drops new events instead of blocking the logging thread. Keeps request threads running if the appender falls behind or its worker thread dies. |
 | configuration.logging.queueSize | int | `2048` | The number of logging events to retain for delivery |
 | configuration.logging.root.file | bool | `false` | Whether `File` logging is enabled |
 | configuration.logging.root.json | bool | `true` | Whether `JSON` logging is enabled |
@@ -606,6 +607,7 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | javaOpts.debug.heapdump.custom | object | `{}` | The definition of a custom volume excluding its name which shall be used instead of a hostpath volume. |
 | javaOpts.debug.heapdump.enabled | bool | `false` | Enables Java Heap Dump creation in OOM situations |
 | javaOpts.debug.heapdump.hostPath.dir | string | `"/mnt/appsuite-heap-dumps"` | hostPath directory on the k8s worker nodes, which needs to be created manually by the k8s admin. The directory will be mounted inside the core-mw container as '/heapdump'. |
+| javaOpts.exitOnOutOfMemoryError | bool | `true` | Makes the JVM exit on its first `OutOfMemoryError` (appends `-XX:+ExitOnOutOfMemoryError`), so Kubernetes restarts the container instead of leaving a JVM running whose threads may have died. Not appended again if `other` already mentions the flag (e.g. an explicit `-XX:-ExitOnOutOfMemoryError` opt-out is left untouched). With `debug.heapdump.enabled` the JVM still writes the heap dump first, then crashes (`-XX:+CrashOnOutOfMemoryError` takes precedence). |
 | javaOpts.mallocArenaMax | string | `"2"` | Caps glibc malloc arenas via the `MALLOC_ARENA_MAX` env var to bound native memory. The many-threaded (virtual-thread) middleware otherwise retains ~1.2G in per-thread malloc arenas; "2" cuts that back — bringing ZGC's non-heap native down to G1 level and letting ZGC fit a 6G limit at a 4G heap (vs 8G uncapped). Benefits G1 too. Set to "" for the glibc default. Minor malloc-contention trade-off at very high concurrency. See SCR-1723. |
 | javaOpts.memory.maxHeapSize | string | `"2048M"` | Sets -XX:MaxHeapSize. Ignored if maxRAMPercentage is set. |
 | javaOpts.memory.maxRAMPercentage | string | `""` | Sets -XX:MaxRAMPercentage instead of maxHeapSize. Takes precedence over maxHeapSize when set. |

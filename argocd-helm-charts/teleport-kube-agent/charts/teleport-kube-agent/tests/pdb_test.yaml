@@ -35,15 +35,16 @@ tests:
           value: poddisruptionbudget
       - matchSnapshot: {}
 
-  - it: omits unhealthyPodEvictionPolicy by default
+  - it: Defaults unhealthyPodEvictionPolicy to AlwaysAllow
     capabilities:
       majorVersion: 1
       minorVersion: 27
     values:
       - ../.lint/pdb.yaml
     asserts:
-      - isNull:
+      - equal:
           path: spec.unhealthyPodEvictionPolicy
+          value: AlwaysAllow
       - matchSnapshot: {}
 
   - it: omits unhealthyPodEvictionPolicy when empty

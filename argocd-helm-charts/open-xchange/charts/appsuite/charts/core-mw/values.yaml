@@ -313,6 +313,12 @@ javaOpts:
   # appended again if `other` already mentions the flag (e.g. an explicit
   # `-XX:-UseCompactObjectHeaders` opt-out is left untouched).
   compactObjectHeaders: true
+  # -- Makes the JVM exit on its first `OutOfMemoryError` (appends `-XX:+ExitOnOutOfMemoryError`), so
+  # Kubernetes restarts the container instead of leaving a JVM running whose threads may have died.
+  # Not appended again if `other` already mentions the flag (e.g. an explicit
+  # `-XX:-ExitOnOutOfMemoryError` opt-out is left untouched). With `debug.heapdump.enabled` the JVM
+  # still writes the heap dump first, then crashes (`-XX:+CrashOnOutOfMemoryError` takes precedence).
+  exitOnOutOfMemoryError: true
   # -- Use generational ZGC instead of the default G1 (appends `-XX:+UseZGC`; not appended again
   # if `other` already mentions the flag). Opt-in: ZGC gives
   # sub-ms, near-constant GC pauses, well-suited to the virtual-thread worker pool, but needs
@@ -618,6 +624,9 @@ configuration:
     debug: true
     # -- The number of logging events to retain for delivery
     queueSize: 2048
+    # -- Whether a full logging queue drops new events instead of blocking the logging thread.
+    # Keeps request threads running if the appender falls behind or its worker thread dies.
+    neverBlock: true
     # -- Syslog configuration
     syslog:
       host: localhost

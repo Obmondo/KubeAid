@@ -8,6 +8,11 @@ image:
   ## If image.tag is not defined it will default to `.Chart.appVersion`
   # tag: "latest"
   pullPolicy: "IfNotPresent"
+  ## image.pullSecrets lists Secrets of type kubernetes.io/dockerconfigjson for pulling from a private registry.
+  ## They apply to every container of the pod, including the metrics exporter.
+  # pullSecrets:
+  #   - name: registry-credentials
+  pullSecrets: []
 
 # Specify whether to create a serviceAccount for the pod. The name is generated from the
 # dockermailserver.serviceAccountName template
@@ -418,7 +423,8 @@ persistence:
 ## See https://github.com/prometheus/prometheus/blob/master/documentation/examples/prometheus-kubernetes.yml
 monitoring:
   ## Whether to scrape this service with the monitoring toolkit. Mostly useful for blackbox probing of a given service
-  ## to ensure it's "up"
+  ## to ensure it's "up". These prometheus.io/* annotations go on the <fullname>-internal Service, which carries the
+  ## metrics port (the main Service does not).
   service:
     ## monitoring should be configured to only scrape services that have a value of "true"
     scrape: "true"
