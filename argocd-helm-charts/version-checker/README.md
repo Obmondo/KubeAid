@@ -19,7 +19,7 @@ an upgrade someone can actually apply. Neither chart depends on the other operat
 | `version-checker.versionChecker.logLevel` | Log level | `info` |
 | `version-checker.serviceMonitor.enabled` | Create a ServiceMonitor for kube-prometheus | `true` |
 | `version-checker.serviceMonitor.interval` | Scrape interval | `60s` |
-| `version-checker.resources` | Requests/limits | 50m/128Mi requests, 200m/256Mi limits |
+| `version-checker.resources` | Requests/limits | 50m/128Mi requests, 256Mi memory limit, no CPU limit |
 
 ## Docs links
 
