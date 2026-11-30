@@ -309,6 +309,9 @@ spec:
             {{- if and $values.javaOpts.compactObjectHeaders (not (contains "UseCompactObjectHeaders" $otherOpts)) }}
             {{-   $otherOpts = printf "-XX:+UseCompactObjectHeaders %s" $otherOpts | trim }}
             {{- end }}
+            {{- if and $values.javaOpts.exitOnOutOfMemoryError (not (contains "ExitOnOutOfMemoryError" $otherOpts)) }}
+            {{-   $otherOpts = printf "%s -XX:+ExitOnOutOfMemoryError" $otherOpts | trim }}
+            {{- end }}
             {{- if $values.javaOpts.zgc }}
             {{-   if not (contains "UseZGC" $otherOpts) }}{{ $otherOpts = printf "%s -XX:+UseZGC" $otherOpts | trim }}{{- end }}
             {{-   if and $values.javaOpts.zgcUncommitDelay (not (contains "ZUncommitDelay" $otherOpts)) }}{{ $otherOpts = printf "%s -XX:ZUncommitDelay=%s" $otherOpts $values.javaOpts.zgcUncommitDelay | trim }}{{- end }}
@@ -490,6 +493,9 @@ spec:
             {{- $otherOpts := default "" $context.Values.javaOpts.other }}
             {{- if and $context.Values.javaOpts.compactObjectHeaders (not (contains "UseCompactObjectHeaders" $otherOpts)) }}
             {{-   $otherOpts = printf "-XX:+UseCompactObjectHeaders %s" $otherOpts | trim }}
+            {{- end }}
+            {{- if and $context.Values.javaOpts.exitOnOutOfMemoryError (not (contains "ExitOnOutOfMemoryError" $otherOpts)) }}
+            {{-   $otherOpts = printf "%s -XX:+ExitOnOutOfMemoryError" $otherOpts | trim }}
             {{- end }}
             {{- if $context.Values.javaOpts.zgc }}
             {{-   if not (contains "UseZGC" $otherOpts) }}{{ $otherOpts = printf "%s -XX:+UseZGC" $otherOpts | trim }}{{- end }}
