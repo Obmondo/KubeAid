@@ -13,3 +13,23 @@ groups:
       annotations:
         summary: "Daily backup failed on server **{{ $labels.certname }}**"
         description: "There is a backup failuer on server **{{ $labels.certname }}**"
+
+  # Written by obmondo-offsite-upload (LinuxAid common::backup::offsite_upload)
+  # after each offsite copy. A failed run already alerts through the backup's
+  # failed systemd unit; this catches a backup that stops running at all, such
+  # as a timer that was disabled. Backups run daily, with up to an hour of
+  # random start delay and an upload of up to an hour, hence 28h.
+  - name: monitor::system::backup::offsite
+    rules:
+    - alert: monitor::system::backup::offsite
+      expr: |
+        time() - offsite_backup_last_success_timestamp_seconds > 28 * 3600
+        and
+        on(certname) obmondo_monitoring{alert_id="monitor::system::backup::offsite"} > 0
+      for: 10m
+      labels:
+        severity: critical
+        alert_id: monitor::system::backup::offsite
+      annotations:
+        summary: "No offsite {{ $labels.backup }} backup from **{{ $labels.certname }}** for {{ $value | humanizeDuration }}"
+        description: "The last successful offsite copy of the {{ $labels.backup }} backup on **{{ $labels.certname }}** was {{ $value | humanizeDuration }} ago. Check `systemctl list-timers {{ $labels.backup }}-backup.timer` and `journalctl -u {{ $labels.backup }}-backup.service`."
