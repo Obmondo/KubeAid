@@ -179,7 +179,10 @@ You can find the documentation, guides and tutorials in the [`/docs`](./docs/) d
 Contributions are welcome — bug reports, chart updates, new providers, and documentation alike. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for the workflow; note that commits need a DCO sign-off (`git commit -s`).
 
-Questions or ideas? Come chat with the maintainers and other contributors in the `#kubeaid` channel on the CNCF Slack. The channel lives in the CNCF workspace, so join the CNCF Slack first by requesting an invite at [slack.cncf.io](https://slack.cncf.io/), then open the [#kubeaid channel](https://cloud-native.slack.com/archives/C0BLNEHJY8K).
+Questions or ideas? Come chat with the maintainers and other contributors in the `#kubeaid` channel on the CNCF
+Slack. The channel lives in the CNCF workspace, so join the CNCF Slack first by requesting an invite at
+[slack.cncf.io](https://slack.cncf.io/), then open the
+[#kubeaid channel](https://cloud-native.slack.com/archives/C0BLNEHJY8K).
 
 ## Community and Governance
 
