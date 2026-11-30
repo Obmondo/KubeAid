@@ -89,6 +89,176 @@ branch instead of opening a PR.
 > Bump `global.kubernetes.version` in `argocd-apps/values-capi-cluster.yaml` in your kubeaid-config repo and let
 > ArgoCD sync; CAPA/CAPZ then upgrade the control plane and roll the node groups.
 
+### Upgrade the Node Kernel
+
+`kubeaid-cli cluster upgrade` does not touch the operating system packages of the nodes. kubelet, kubeadm and
+kubectl are held with `apt-mark hold`, so a package update leaves Kubernetes alone, but a new kernel only runs
+after a reboot. Upgrade the kernel with `linuxaid-cli` on each node and reboot the nodes by hand, **one node at a
+time**. The cordon, drain and uncordon steps are the same as in [Node Reboot](../operations/node-reboot.md).
+
+A kernel update keeps the Kubernetes version, so no server is reinstalled. If you also change the Kubernetes
+version on Hetzner bare metal, follow
+[Upgrade Kubernetes on Hetzner Bare Metal](../operations/hetzner-bare-metal-k8s-upgrade.md) instead: that
+upgrade reinstalls every server and needs Ceph and ZFS LocalPV prepared first.
+
+- Finish one node completely (back `Ready`, control plane healthy, storage clean) before starting the next.
+- Do the node that holds the Failover IP / Floating IP last.
+- Steps marked **CP** are for control-plane nodes only.
+
+#### Pre-checks
+
+1. **Root SSH access to every node.** Every step below runs on the nodes as `root`. Check all of them before you
+   start:
+
+   ```bash
+   for ip in $(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="ExternalIP")].address}{"\n"}{end}'); do
+     printf '%s: ' "$ip"
+     ssh -o BatchMode=yes -o ConnectTimeout=10 root@"$ip" 'id -u; uname -r' | paste -sd' ' || echo "SSH FAILED"
+   done
+   ```
+
+   Expect: `0 <current kernel>` for every node. Fix any `SSH FAILED` before going on - you need SSH to reboot the
+   node and to recover it if it does not come back.
+
+2. **kubectl does not depend on the node you drain.** If you reach the API through the NetBird kube-API proxy, the
+   drain can evict the proxy pods and cut off kubectl halfway. Keep a second way in, for example
+   `/etc/kubernetes/admin.conf` on a control-plane node over SSH.
+
+3. **The cluster is healthy.**
+
+   ```bash
+   kubectl get nodes
+   kubectl get applications -n argocd
+   kubectl -n capi-cluster get kubeadmcontrolplanes,machines
+   ```
+
+   Expect: all nodes `Ready`, all applications `Healthy`, all control-plane machines ready. With Rook Ceph, also
+   every PG `active+clean`:
+
+   ```bash
+   kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph pg stat
+   ```
+
+4. **AppArmor sysctl.** Ubuntu kernels from 7.0.0-41 (at least up to 7.0.0-44) deny signals inside containers
+   while `kernel.apparmor_restrict_unprivileged_unconfined` is `1`
+   ([containerd#14485](https://github.com/containerd/containerd/issues/14485)), which hangs CloudNativePG Postgres
+   backends. Set it to `0` (for example in the `linuxaid-agents` hiera) before rebooting onto such a kernel:
+
+   ```bash
+   ssh root@$IP sysctl kernel.apparmor_restrict_unprivileged_unconfined
+   ```
+
+   Expect: `= 0`.
+
+5. **A service window is open** for the nodes in the Obmondo portal. Without it `linuxaid-cli system-update` stops
+   with `exiting, service window is inactive`.
+
+#### Per node
+
+Set these once per node. Every command below uses them.
+
+```bash
+N=<node name>
+IP=<node public IP>
+```
+
+1. **Install the updates.** Turn Puppet off so a regular run cannot start in the middle, then run the update
+   without the automatic reboot (the node has not been drained yet):
+
+   ```bash
+   ssh root@$IP '/opt/puppetlabs/bin/puppet agent --disable "kernel upgrade"'
+   ssh root@$IP '/opt/obmondo/bin/linuxaid-cli system-update --skip-openvox --no-reboot'
+   ssh root@$IP 'uname -r; ls /boot | grep vmlinuz-'
+   ```
+
+   Expect: the update finishes with `service window is closed now for this respective node`, and the new kernel is
+   in the `/boot` list (`uname -r` still shows the old one).
+
+2. **First node of the round, with Rook Ceph only:** stop Ceph from rebalancing while nodes are down.
+
+   ```bash
+   kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd set noout
+   ```
+
+3. **CP: pause the MachineHealthChecks.** Otherwise a control plane that is `NotReady` for longer than the
+   health-check timeout (a few minutes) gets deleted and the server reinstalled.
+
+   ```bash
+   kubectl -n capi-cluster annotate mhc --all cluster.x-k8s.io/paused=
+   ```
+
+4. **Drain the node.** Check with a dry run first:
+
+   ```bash
+   kubectl drain $N --ignore-daemonsets --delete-emptydir-data --dry-run=server
+   kubectl drain $N --ignore-daemonsets --delete-emptydir-data --timeout=15m
+   ```
+
+   If it waits forever on a PodDisruptionBudget (for example a single-instance CloudNativePG cluster), make sure
+   that app can take the downtime first: switch the primary of a multi-instance cluster to another node, or put a
+   single-instance cluster in maintenance mode (`spec.nodeMaintenanceWindow`). Then run the drain again.
+
+5. **CP: the Failover IP / Floating IP has moved off the node.** Check in Hetzner Robot or with
+   `hcloud floating-ip list` that it points to another server before you reboot.
+
+6. **Reboot the server.**
+
+   ```bash
+   ssh root@$IP systemctl reboot
+   kubectl get node $N -w
+   ```
+
+   Expect: `Ready` within about 10 minutes (stop the watch with Ctrl-C). If it is not, see below.
+
+7. **Check the kernel, turn Puppet on again, uncordon.**
+
+   ```bash
+   ssh root@$IP 'uname -r; sysctl kernel.apparmor_restrict_unprivileged_unconfined'
+   ssh root@$IP '/opt/puppetlabs/bin/puppet agent --enable'
+   kubectl uncordon $N
+   ```
+
+   Expect: the new kernel and `= 0`.
+
+8. **CP: control plane healthy, then unpause the MachineHealthChecks.**
+
+   ```bash
+   kubectl -n capi-cluster get kubeadmcontrolplanes,machines
+   kubectl -n capi-cluster annotate mhc --all cluster.x-k8s.io/paused-
+   ```
+
+   Expect: all control-plane **machines** ready, not only the node - a machine can still show `Ready: Unknown` for
+   a few minutes after the node is `Ready`. Unpause only then.
+
+9. **Workloads and storage are back.** Undo any CloudNativePG maintenance mode from step 4, then check:
+
+   ```bash
+   kubectl get pods -A --field-selector spec.nodeName=$N | grep -v -e Running -e Completed
+   kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph pg stat   # Rook Ceph only
+   ```
+
+   Expect: no pods stuck, every PG `active+clean`. Only then start the next node.
+
+#### After the last node
+
+```bash
+kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd unset noout   # Rook Ceph only
+kubectl get nodes -o custom-columns=NAME:.metadata.name,KERNEL:.status.nodeInfo.kernelVersion
+```
+
+Expect: every node on the new kernel.
+
+#### If a node is not back in 10 minutes
+
+Keep the MachineHealthChecks paused and do not reboot any other control plane - etcd keeps working with 2 of 3
+members, but not with 1.
+
+1. `ping -c3 $IP` from your machine.
+2. Open the server console: the HCloud Console for cloud servers, Hetzner Robot (KVM / hardware reset) for
+   dedicated servers. If GRUB is waiting or the new kernel does not boot, boot the previous kernel from the GRUB
+   menu.
+3. Still down: open a ticket with the hosting provider.
+
 ---
 
 ## Cluster Deletion and Cleanup
