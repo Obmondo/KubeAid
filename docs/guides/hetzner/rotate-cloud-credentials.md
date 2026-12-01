@@ -38,7 +38,9 @@ done
 3. Restart the consumers:
 
    ```bash
+   # These read the token from env vars at startup, so restart them to pick up the new value.
    kubectl -n kube-system rollout restart deployment/ccm-hetzner deployment/hetzner-robot-failover
+   # Only if hcloud-csi-driver reads its token from cloud-credentials.
    kubectl -n kube-system rollout restart deployment -l app=hcloud-csi-controller
    ```
 
@@ -51,22 +53,25 @@ stop every Robot caller before you change the password. While they're stopped, t
 nodes aren't initialized. Running workloads are unaffected.
 
 1. Reseal with `KEY=robot-password` for every cluster on the account. Open the PR, but don't merge it yet.
-2. On each cluster, note the replica counts, then stop the callers. CAPH stops calling Robot while the `Cluster` is
-   paused. If the `ccm-hetzner` or `hetzner-robot` Argo CD apps auto-sync with self-heal, turn that off first.
+2. On each cluster, stop the callers. If the `ccm-hetzner` or `hetzner-robot` Argo CD apps auto-sync with self-heal,
+   turn that off first, or Argo CD scales them back up.
 
    ```bash
-   kubectl -n kube-system get deploy ccm-hetzner hetzner-robot-failover
+   # Stop the CCM and the failover-IP mover; both log in to Robot from the node they run on.
    kubectl -n kube-system scale deploy/ccm-hetzner deploy/hetzner-robot-failover --replicas=0
+   # Pause the CAPI Cluster (name: kubectl -n capi-cluster get cluster). CAPH skips paused clusters, so it stops
+   # calling Robot.
    kubectl -n capi-cluster patch cluster <name> --type merge -p '{"spec":{"paused":true}}'
    ```
 
 3. Change the password in Robot (Settings → Web service and app settings).
 4. Merge, sync `secrets`, and wait until [verify](#verify) 1–2 pass.
-5. Start the callers again. They come up with the new password.
+5. Start the callers again. They read the new password at startup, so no restart is needed.
 
    ```bash
-   kubectl -n kube-system scale deploy/ccm-hetzner --replicas=<n>
-   kubectl -n kube-system scale deploy/hetzner-robot-failover --replicas=<n>
+   # Both run 1 replica by default; use your own count if you changed it.
+   kubectl -n kube-system scale deploy/ccm-hetzner deploy/hetzner-robot-failover --replicas=1
+   # Unpause the Cluster so CAPH reconciles again.
    kubectl -n capi-cluster patch cluster <name> --type merge -p '{"spec":{"paused":false}}'
    ```
 
