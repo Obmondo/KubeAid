@@ -198,6 +198,23 @@ IP=<node public IP>
    that app can take the downtime first: switch the primary of a multi-instance cluster to another node, or put a
    single-instance cluster in maintenance mode (`spec.nodeMaintenanceWindow`). Then run the drain again.
 
+   A CloudNativePG primary on the node shows up in the dry run like this:
+
+   ```text
+   error when evicting pods/"keycloak-pgsql-2" -n "keycloakx" (will retry after 5s): Cannot evict pod as it would
+   violate the pod's disruption budget.
+   ```
+
+   For a cluster with two or more instances, find a replica that runs on another node and make it the primary:
+
+   ```bash
+   kubectl -n <namespace> patch clusters.postgresql.cnpg.io <cluster> --subresource=status --type merge \
+     -p '{"status":{"targetPrimary":"<replica pod name>"}}'
+   ```
+
+   The primary stays on the instance you promoted. When you reach the node it runs on, switch again, and only
+   after the instance on the node you just rebooted is back and ready.
+
 5. **CP: the Failover IP / Floating IP has moved off the node.** Check in Hetzner Robot or with
    `hcloud floating-ip list` that it points to another server before you reboot.
 
