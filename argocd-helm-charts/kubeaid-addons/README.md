@@ -26,6 +26,7 @@ nobody can tell which rule dropped a packet.
 | Per-component Cilium network policies | `CiliumNetworkPolicy` | `global.netpol.enabled` + component flag |
 | CNPG PostgreSQL cluster + scheduled backup | `Cluster`, `ScheduledBackup` | `global.postgresql.enabled` |
 | MongoDB replica set + logical backup | `MongoDBCommunity`, `CronJob` | `global.mongodb.enabled` |
+| MariaDB instance, databases, users + logical backup | `MariaDB`, `Database`, `User`, `Grant`, `Backup`, `PhysicalBackup` | `global.mariadb.enabled` (`Backup`: `global.mariadb.backup.enabled`) |
 | RabbitMQ cluster (via Cluster Operator) | `RabbitmqCluster` | `global.rabbitmq.enabled` |
 | Argo CD baseline policy | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.argocd.netpol` |
 | Harbor network policies | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.harbor.netpol` |
@@ -169,6 +170,66 @@ the same release — e.g. one app needing several databases — goes under
 `global.mongodb.instances: [...]`, one full instance config per entry; see
 `values.yaml` for the complete shape of both.
 
+### MariaDB instances
+
+`global.mariadb` creates a MariaDB through the `mariadb-operator`, plus its databases, users and grants,
+and a nightly logical backup to S3. More instances in the same release go under
+`global.mariadb.instances: [...]`, one full instance config per entry. The full shape is in `values.yaml`.
+
+```yaml
+global:
+  mariadb:
+    enabled: true
+    netpol: true
+    instanceName: my-app-mariadb
+    replicas: 2                       # > 1 turns on primary/replica replication
+    image: docker-registry1.mariadb.com/library/mariadb:11.8.2
+    storage:
+      size: 50Gi
+    databases:
+      - name: app
+    users:
+      - name: app
+        passwordSecretKeyRef:
+          name: my-app-mariadb-app-password   # existing Secret, e.g. a SealedSecret
+        databases: [app]                      # ALL PRIVILEGES on app.*
+    backup:
+      enabled: true
+      schedule: "30 1 * * *"
+      # Extra mariadb-dump flags, passed as is. Here: back up only the
+      # structure of a log table that a restore does not need.
+      args:
+        - --ignore-table-data=app.request_log
+      s3:
+        bucket: my-backups
+        endpoint: s3.example.com
+        region: eu-west-1
+        credentialsSecret: my-app-mariadb-backup-s3   # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+    replicaBootstrap:
+      enabled: true                   # replicas bootstrap from a mariadb-backup copy of the primary
+    clients:
+      - selectorLabels:
+          app.kubernetes.io/name: my-app
+```
+
+Things to know:
+
+- **Pin `image`.** When it is empty, the operator picks its own default image.
+- **Removing an entry never drops data.** `Database`, `User` and `Grant` are rendered with
+  `cleanupPolicy: Skip`, so deleting or renaming one removes only the CR. Their object names are
+  `<instanceName>-<name>`; the SQL name is kept in `spec.name`.
+- **Replication adds two server settings.** With `replicas` > 1 the chart appends
+  `binlog_expire_logs_seconds=604800` and `loose-slave_connections_needed_for_purge=0` to `myCnf`.
+  Without the second one, a MariaDB >= 11.4 replica never purges its binlogs and fills its volume.
+  `extraMyCnf` is appended last and can override both.
+- **`backup` renders on its own.** With `enabled: false` and `backup.enabled: true`, the chart only
+  backs up a MariaDB that is created elsewhere (`instanceName` is that MariaDB's name).
+- **Network policies.** With `global.netpol.enabled` and `netpol: true`, the MariaDB pods accept
+  their own pods (replication and the agent on 5555), the `mariadb-operator` pods (namespace
+  `mariadb-operator` by default, see `operator.selectorLabels`), the backup Jobs, and `clients`.
+  Backup Job pods get the labels `app.kubernetes.io/name: mariadb-backup` and
+  `app.kubernetes.io/instance: <instanceName>`, and may reach MariaDB, DNS and the S3 endpoint.
+
 ### 3. From outside this repository (OCI)
 
 `kubeaid-addons` is also published as an OCI artifact on every release: `ghcr.io/obmondo/charts`
@@ -180,7 +241,7 @@ preferred - pick whichever suits the consumer.
 ```yaml
 dependencies:
   - name: kubeaid-addons
-    version: "1.1.0"
+    version: "1.2.0"
     repository: oci://ghcr.io/obmondo/charts
 ```
 
@@ -194,7 +255,7 @@ Values behave exactly as they do for an in-repo subchart. Everything consumable 
 namespace-wide deny by accident.
 
 This chart only emits custom resources, so the operators must already exist in the target cluster:
-`cloudnative-pg` for PostgreSQL and its backups, the MongoDB Community operator,
+`cloudnative-pg` for PostgreSQL and its backups, the MongoDB Community operator, `mariadb-operator`,
 `rabbitmq-cluster-operator`, `cert-manager` for `tlsChains`, and Cilium for any `netpol`.
 
 ## Enabling network policies

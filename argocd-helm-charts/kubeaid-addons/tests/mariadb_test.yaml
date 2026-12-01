@@ -1,0 +1,253 @@
+suite: mariadb subchart
+release:
+  name: test
+  namespace: app
+values:
+  - values/mariadb.yaml
+tests:
+  - it: renders nothing with the chart defaults
+    set:
+      global.mariadb: null
+    templates:
+      - charts/mariadb/templates/mariadb.yaml
+      - charts/mariadb/templates/mariadb-sql.yaml
+      - charts/mariadb/templates/mariadb-backup.yaml
+      - charts/mariadb/templates/mariadb-physicalbackup-template.yaml
+      - charts/network-policies/templates/networkpolicy-mariadb.yaml
+      - charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a replicated MariaDB with replica bootstrap and binlog purge settings
+    template: charts/mariadb/templates/mariadb.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb
+    asserts:
+      - isKind:
+          of: MariaDB
+      - equal:
+          path: spec.replicas
+          value: 2
+      - equal:
+          path: spec.image
+          value: docker-registry1.mariadb.com/library/mariadb:11.8.2
+      - equal:
+          path: spec.replication
+          value:
+            enabled: true
+            replica:
+              bootstrapFrom:
+                physicalBackupTemplateRef:
+                  name: app-mariadb-physicalbackup-tpl
+              maxLagSeconds: 60
+      - equal:
+          path: spec.affinity.antiAffinityEnabled
+          value: true
+      - matchRegex:
+          path: spec.myCnf
+          pattern: "(?s)utf8mb4_unicode_ci\n.*binlog_expire_logs_seconds=604800\n.*loose-slave_connections_needed_for_purge=0\ninnodb_buffer_pool_size=512M\n$"
+
+  - it: does not enable replication or anti-affinity for a single pod
+    template: charts/mariadb/templates/mariadb.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-orders-db
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - notExists:
+          path: spec.replication
+      - notExists:
+          path: spec.affinity
+      - notMatchRegex:
+          path: spec.myCnf
+          pattern: slave_connections_needed_for_purge
+
+  - it: skips instances that are not enabled
+    template: charts/mariadb/templates/mariadb.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: fails without storage.size
+    template: charts/mariadb/templates/mariadb.yaml
+    set:
+      global.mariadb.storage.size: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: storage.size is required for MariaDB app-mariadb
+
+  - it: prefixes SQL object names with the instance and never drops on delete
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-app-main
+    asserts:
+      - isKind:
+          of: Database
+      - equal:
+          path: spec.name
+          value: app_main
+      - equal:
+          path: spec.cleanupPolicy
+          value: Skip
+
+  - it: turns users[].databases into ALL PRIVILEGES grants
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-app-app-main
+    asserts:
+      - isKind:
+          of: Grant
+      - equal:
+          path: spec.privileges
+          value: [ALL PRIVILEGES]
+      - equal:
+          path: spec.table
+          value: "*"
+
+  - it: renders table-level grants with their own name
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-bi-app-main-orders
+    asserts:
+      - equal:
+          path: spec.table
+          value: orders
+      - equal:
+          path: spec.privileges
+          value: [SELECT]
+
+  - it: passes backup args through to the Backup and labels its pods
+    template: charts/mariadb/templates/mariadb-backup.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-backup
+    asserts:
+      - isKind:
+          of: Backup
+      - equal:
+          path: spec.args
+          value:
+            - --ignore-table-data=app_main.request_log
+      - equal:
+          path: spec.podMetadata.labels
+          value:
+            app.kubernetes.io/name: mariadb-backup
+            app.kubernetes.io/instance: app-mariadb
+      - equal:
+          path: spec.storage.s3.prefix
+          value: mariadb/app-mariadb
+      - equal:
+          path: spec.storage.s3.tls.enabled
+          value: false
+
+  - it: backs up an instance this chart does not create
+    template: charts/mariadb/templates/mariadb-backup.yaml
+    documentSelector:
+      path: metadata.name
+      value: external-db-backup
+    asserts:
+      - equal:
+          path: spec.mariaDbRef.name
+          value: external-db
+      - notExists:
+          path: spec.args
+      - equal:
+          path: spec.storage.s3.tls.enabled
+          value: true
+
+  - it: renders the replica bootstrap template only for replicated instances
+    template: charts/mariadb/templates/mariadb-physicalbackup-template.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.schedule.suspend
+          value: true
+      - equal:
+          path: spec.storage.persistentVolumeClaim.resources.requests.storage
+          value: 30Gi
+
+  - it: lets the operator, sibling pods, backups and clients reach MariaDB
+    template: charts/network-policies/templates/networkpolicy-mariadb.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.endpointSelector.matchLabels
+          value:
+            app.kubernetes.io/name: mariadb
+            app.kubernetes.io/instance: app-mariadb
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: mariadb-operator
+                  app.kubernetes.io/name: mariadb-operator
+            toPorts:
+              - ports:
+                  - port: "3306"
+                    protocol: TCP
+                  - port: "5555"
+                    protocol: TCP
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: app
+                  app.kubernetes.io/name: mariadb-backup
+                  app.kubernetes.io/instance: app-mariadb
+            toPorts:
+              - ports:
+                  - port: "3306"
+                    protocol: TCP
+
+  - it: lets backup pods reach MariaDB, DNS and the S3 endpoint
+    template: charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - contains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: s3.example.com
+              - matchPattern: "*.s3.example.com"
+            toPorts:
+              - ports:
+                  - port: "80"
+                    protocol: TCP
+
+  - it: takes the S3 port from the endpoint
+    template: charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    set:
+      global.mariadb.backup.s3.endpoint: minio.minio:9000
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: minio.minio
+              - matchPattern: "*.minio.minio"
+            toPorts:
+              - ports:
+                  - port: "9000"
+                    protocol: TCP
+
+  - it: renders no network policies without global.netpol.enabled
+    set:
+      global.netpol.enabled: false
+    templates:
+      - charts/network-policies/templates/networkpolicy-mariadb.yaml
+      - charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
