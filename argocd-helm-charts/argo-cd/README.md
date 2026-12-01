@@ -22,6 +22,9 @@ Upstream values live under the `argo-cd:` key. KubeAid defaults (`values.yaml`):
   tracking app permanently out-of-sync (and prune-dangerous). Annotation tracking avoids that.
 - A long `configs.cm.resource.exclusions` list — Endpoints/EndpointSlices, Leases, authn/authz reviews, CSRs,
   Cilium identities/endpoints, Kyverno reports, Velero and CNPG `Backup`s — to cut watched events and UI clutter.
+  It also excludes kubescape's aggregated storage API (`spdx.softwarecomposition.kubescape.io`): those objects are
+  generated, not deployed, and listing them can outlast the API server timeout, which stops the controller from
+  loading any Application's live state.
 - `dex.enabled: false` (SSO is done via Keycloak OIDC instead, configured per cluster), `installCRDs: false`.
 - Prometheus `metrics` + `ServiceMonitor` enabled on controller, server, repo-server, redis, and notifications,
   with modest resource requests/limits on all components. `blackbox.probe: true` adds a blackbox-exporter probe.
