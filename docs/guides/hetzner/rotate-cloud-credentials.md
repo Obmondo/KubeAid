@@ -10,17 +10,25 @@ Update `secrets.yaml` (`hetzner.apiToken`, `hetzner.robot.password`) too, or kub
 
 | Consumer | Restart |
 | --- | --- |
-| `kube-system/ccm-hetzner`, `kube-system/hetzner-robot-failover` | yes |
+| `kube-system/ccm-hetzner` (`ccm-hcloud` if its values set `nameOverride: ccm-hcloud`) | yes |
+| `kube-system/hetzner-robot-failover` | yes |
 | hcloud-csi controller, `egress-node-labeller` (`hcloud` only) | yes |
+| `kube-system/hcloud-fip-controller`: same token, but from its own Secret `hcloud-fip-controller-token` | yes |
 | `capi-cluster/caph-controller-manager` | no, re-reads every reconcile |
 
 ## Reseal one key
 
-`kubeseal --merge-into` panics on kubeaid-cli files, so seal the value with `--raw`. Fetch the cert with
-`kubeseal --fetch-cert --controller-namespace system --controller-name sealed-secrets-controller > <cluster>.pem`.
+`kubeseal --merge-into` panics on kubeaid-cli files, so seal the value with `--raw`. Fetch the cert with the command
+below. kubeaid-cli installs the controller in `sealed-secrets`; the chart's own default is `system`.
 
 ```bash
-CLUSTER=<cluster> CERT=<cluster>.pem KEY=hcloud   # or KEY=robot-password
+# Not sure where the controller runs? This shows its namespace.
+kubectl get deploy -A --field-selector metadata.name=sealed-secrets-controller
+kubeseal --fetch-cert --controller-namespace sealed-secrets --controller-name sealed-secrets-controller > <cluster>.pem
+```
+
+```bash
+CLUSTER=<cluster> CERT=<cluster>.pem KEY=hcloud   # or robot-user, robot-password
 read -rs VALUE
 for NS in kube-system capi-cluster; do
   F=k8s/$CLUSTER/sealed-secrets/$NS/cloud-credentials.yaml
@@ -34,14 +42,28 @@ done
 ## HCloud token (no downtime)
 
 1. Create a **Read & Write** token in the Hetzner Console (project → Security → API tokens).
-2. Reseal with `KEY=hcloud`, merge, sync, and [verify](#verify) 1–2.
+2. Reseal with `KEY=hcloud`. If the cluster runs `hcloud-fip-controller` (multi-CP HCloud VPN clusters), reseal
+   `hcloud-fip-controller-token` in the same PR. Otherwise deleting the old token in step 4 breaks floating-IP
+   failover. Then merge, sync, and [verify](#verify) 1–2.
+
+   ```bash
+   # Its own Secret, key HCLOUD_API_TOKEN, in kube-system; the file path varies, so find it by name.
+   F=$(grep -rlE "name: hcloud-fip-controller-token" k8s/$CLUSTER/sealed-secrets/ | head -1)
+   CT=$(printf %s "$VALUE" | kubeseal --cert "$CERT" --raw --scope strict \
+     --namespace kube-system --name hcloud-fip-controller-token --from-file=/dev/stdin)
+   sed -i -E "s|^( +HCLOUD_API_TOKEN: ).*|\1$CT|" "$F"
+   ```
+
 3. Restart the consumers:
 
    ```bash
    # These read the token from env vars at startup, so restart them to pick up the new value.
+   # Use ccm-hcloud instead of ccm-hetzner if that is the CCM Deployment's name.
    kubectl -n kube-system rollout restart deployment/ccm-hetzner deployment/hetzner-robot-failover
    # Only if hcloud-csi-driver reads its token from cloud-credentials.
    kubectl -n kube-system rollout restart deployment -l app=hcloud-csi-controller
+   # Only if hcloud-fip-controller runs, after hcloud-fip-controller-token was resealed.
+   kubectl -n kube-system rollout restart deployment/hcloud-fip-controller
    ```
 
 4. [Verify](#verify) 3–4, then delete the old token.
@@ -52,7 +74,8 @@ The old password dies immediately, and Robot blocks an IP for 10 minutes after 3
 stop every Robot caller before you change the password. While they're stopped, the failover IP can't move and new
 nodes aren't initialized. Running workloads are unaffected.
 
-1. Reseal with `KEY=robot-password` for every cluster on the account. Open the PR, but don't merge it yet.
+1. Reseal `robot-password` (and `robot-user`, if it changes) for every cluster on the account. Open the PR, but don't
+   merge it yet.
 2. On each cluster, stop the callers. If the `ccm-hetzner` or `hetzner-robot` Argo CD apps auto-sync with self-heal,
    turn that off first, or Argo CD scales them back up.
 
