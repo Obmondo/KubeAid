@@ -34,23 +34,43 @@ done
 ## HCloud token (no downtime)
 
 1. Create a **Read & Write** token in the Hetzner Console (project → Security → API tokens).
-2. Reseal with `KEY=hcloud`, merge, sync, [verify](#verify) 1–2, then restart all consumers.
-3. [Verify](#verify) 3–4, then delete the old token.
+2. Reseal with `KEY=hcloud`, merge, sync, and [verify](#verify) 1–2.
+3. Restart the consumers:
 
-## Robot password (about 15 minutes of outage)
+   ```bash
+   kubectl -n kube-system rollout restart deployment/ccm-hetzner deployment/hetzner-robot-failover
+   kubectl -n kube-system rollout restart deployment -l app=hcloud-csi-controller
+   ```
 
-The old password dies immediately, and Robot blocks an IP for 10 minutes after 3 failed logins. Until the new
-password is in place, failover-IP moves and new bare-metal nodes fail. Running workloads are unaffected.
+4. [Verify](#verify) 3–4, then delete the old token.
+
+## Robot password (brief outage)
+
+The old password dies immediately, and Robot blocks an IP for 10 minutes after 3 failed logins. To avoid the block,
+stop every Robot caller before you change the password. While they're stopped, the failover IP can't move and new
+nodes aren't initialized. Running workloads are unaffected.
 
 1. Reseal with `KEY=robot-password` for every cluster on the account. Open the PR, but don't merge it yet.
-2. Change the password in Robot (Settings → Web service and app settings).
-3. Merge right away, sync, and restart `ccm-hetzner` and `hetzner-robot-failover` everywhere.
-4. Wait about 10 minutes, then [verify](#verify).
+2. On each cluster, note the replica counts, then stop the callers. CAPH stops calling Robot while the `Cluster` is
+   paused. If the `ccm-hetzner` or `hetzner-robot` Argo CD apps auto-sync with self-heal, turn that off first.
 
-```bash
-kubectl -n kube-system rollout restart deployment/ccm-hetzner deployment/hetzner-robot-failover
-kubectl -n kube-system rollout restart deployment -l app=hcloud-csi-controller
-```
+   ```bash
+   kubectl -n kube-system get deploy ccm-hetzner hetzner-robot-failover
+   kubectl -n kube-system scale deploy/ccm-hetzner deploy/hetzner-robot-failover --replicas=0
+   kubectl -n capi-cluster patch cluster <name> --type merge -p '{"spec":{"paused":true}}'
+   ```
+
+3. Change the password in Robot (Settings → Web service and app settings).
+4. Merge, sync `secrets`, and wait until [verify](#verify) 1–2 pass.
+5. Start the callers again. They come up with the new password.
+
+   ```bash
+   kubectl -n kube-system scale deploy/ccm-hetzner --replicas=<n>
+   kubectl -n kube-system scale deploy/hetzner-robot-failover --replicas=<n>
+   kubectl -n capi-cluster patch cluster <name> --type merge -p '{"spec":{"paused":false}}'
+   ```
+
+6. [Verify](#verify) 3–4.
 
 ## Verify
 
