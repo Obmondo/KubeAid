@@ -91,11 +91,25 @@ global:
     podAntiAffinityType: required
 
     # -- Pod securityContext for every pod CNPG creates (instances and the
-    # initdb/join jobs). Empty keeps the operator default. When set it replaces
-    # that default instead of merging into it, so restate runAsUser/runAsGroup/
-    # fsGroup 26, runAsNonRoot and seccompProfile. Use it to set an
-    # appArmorProfile on nodes whose container AppArmor profile breaks postgres.
-    podSecurityContext: {}
+    # initdb/join jobs). It replaces the operator default instead of merging
+    # into it, so it restates the operator's runAsUser/runAsGroup/fsGroup 26,
+    # runAsNonRoot and seccompProfile.
+    # appArmorProfile Unconfined works around containerd's AppArmor profile on
+    # Ubuntu 26.04 kernels >= 7.0.0-41 with apparmor_restrict_unprivileged_unconfined=1:
+    # containers get the stacked label cri-containerd.apparmor.d//&unconfined,
+    # postgres can't signal its own processes and hangs in "the database system
+    # is starting up" (https://github.com/containerd/containerd/issues/14485).
+    # Unconfined is accepted on nodes without AppArmor. Set to null to keep the
+    # operator default instead.
+    podSecurityContext:
+      runAsUser: 26
+      runAsGroup: 26
+      fsGroup: 26
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+      appArmorProfile:
+        type: Unconfined
 
     # -- Primary database name created during initdb
     database: app
