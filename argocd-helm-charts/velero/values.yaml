@@ -28,6 +28,21 @@ skipVolumePolicies:
     app.kubernetes.io/managed-by: cloudnative-pg
 velero:
   revisionHistoryLimit: "0"
+  # node-agent reads its ConfigMap (--node-agent-configmap) once, at startup, and the
+  # upstream DaemonSet carries no checksum of it. A change to configMaps.node-agent-config
+  # (backupPVC, podResources, loadConcurrency, ...) therefore syncs cleanly but stays
+  # inactive until the pods are restarted by hand.
+  #
+  # Reloader rolls the DaemonSet when that ConfigMap changes. The ConfigMap is only passed
+  # as a flag, never mounted, so reloader.stakater.com/auto cannot find it: it is named
+  # here. The chart renders configMaps.node-agent-config as "<fullname>-node-agent-config",
+  # i.e. velero-node-agent-config for the default release. Change the value if a cluster
+  # uses another configMaps key or fullnameOverride. To opt out set it to "" (not null:
+  # Helm keeps a null for a subchart key and renders it). Without Reloader on the cluster
+  # the annotation does nothing.
+  nodeAgent:
+    annotations:
+      configmap.reloader.stakater.com/reload: velero-node-agent-config
   configuration:
     logLevel: info
     features: EnableCSI

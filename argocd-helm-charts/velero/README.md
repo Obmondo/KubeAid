@@ -54,6 +54,23 @@ kubectl get schedules -n velero
 velero get schedules
 ```
 
+### Changing the node-agent configuration
+
+node-agent reads the ConfigMap named by `--node-agent-configmap` (for example
+`configMaps.node-agent-config`, rendered as `velero-node-agent-config`) only when it starts. A synced change to it, such
+as `backupPVC` or `podResources`, does nothing until the node-agent pods restart.
+
+The chart annotates the node-agent DaemonSet with `configmap.reloader.stakater.com/reload: velero-node-agent-config`,
+so [Reloader](../reloader) rolls the pods when that ConfigMap changes. Set `velero.nodeAgent.annotations` to match if
+the cluster uses another `configMaps` key or `fullnameOverride`, or to `""` to opt out.
+
+Without Reloader, or for a change made before this annotation existed, restart the pods once after the sync, outside a
+backup window:
+
+```sh
+kubectl -n velero rollout restart daemonset/node-agent
+```
+
 ## Triggering manual backups
 
 - To trigger a manual backup using existing schedule
