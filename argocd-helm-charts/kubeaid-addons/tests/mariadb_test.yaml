@@ -139,7 +139,7 @@ tests:
           path: spec.podMetadata.labels
           value:
             app.kubernetes.io/name: mariadb-backup
-            app.kubernetes.io/instance: app-mariadb
+            app.kubernetes.io/part-of: app-mariadb
       - equal:
           path: spec.storage.s3.prefix
           value: mariadb/app-mariadb
@@ -178,6 +178,13 @@ tests:
       - equal:
           path: spec.target
           value: PreferReplica
+      # Not app.kubernetes.io/instance: the MariaDB pods' anti-affinity selects
+      # on it, and this Job has to run next to its target pod.
+      - equal:
+          path: spec.podMetadata.labels
+          value:
+            app.kubernetes.io/name: mariadb-backup
+            app.kubernetes.io/part-of: app-mariadb
 
   - it: takes the replica bootstrap target from the values
     template: charts/mariadb/templates/mariadb-physicalbackup-template.yaml
@@ -233,7 +240,7 @@ tests:
               - matchLabels:
                   k8s:io.kubernetes.pod.namespace: app
                   app.kubernetes.io/name: mariadb-backup
-                  app.kubernetes.io/instance: app-mariadb
+                  app.kubernetes.io/part-of: app-mariadb
             toPorts:
               - ports:
                   - port: "3306"
@@ -244,6 +251,11 @@ tests:
     asserts:
       - hasDocuments:
           count: 1
+      - equal:
+          path: spec.endpointSelector.matchLabels
+          value:
+            app.kubernetes.io/name: mariadb-backup
+            app.kubernetes.io/part-of: app-mariadb
       - contains:
           path: spec.egress
           content:

@@ -232,7 +232,9 @@ Things to know:
   their own pods (replication and the agent on 5555), the `mariadb-operator` pods (namespace
   `mariadb-operator` by default, see `operator.selectorLabels`), the backup Jobs, and `clients`.
   Backup Job pods get the labels `app.kubernetes.io/name: mariadb-backup` and
-  `app.kubernetes.io/instance: <instanceName>`, and may reach MariaDB, DNS and the S3 endpoint.
+  `app.kubernetes.io/part-of: <instanceName>`, and may reach MariaDB, DNS and the S3 endpoint.
+  Not `app.kubernetes.io/instance`: the operator's anti-affinity on the MariaDB pods selects on
+  it, and the replica bootstrap Job has to run on the node of the pod it copies.
   Both the MariaDB pods and the backup Jobs may query DNS: replicas and backup Jobs reach MariaDB
   by DNS name. With `galera`, the pods also accept each other on 4444, 4567 and 4568.
 

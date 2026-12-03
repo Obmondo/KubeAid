@@ -36,10 +36,16 @@ managed elsewhere can still be backed up by this chart.
 Pod labels put on logical and physical backup Job pods (Backup and
 PhysicalBackup spec.podMetadata). The operator adds no stable labels of its
 own to these pods, so the network policies select on these.
+
+Never app.kubernetes.io/instance: <instanceName>. With antiAffinityEnabled the
+operator gives the MariaDB pods a required anti-affinity on exactly that label,
+so a backup pod carrying it can never run on a node with a MariaDB pod. The
+physical backup Job must run on its target pod's node, so replica bootstrap
+would stay Pending forever.
 */}}
 {{- define "kubeaid-addons.mariadb.backupPodLabels" -}}
 app.kubernetes.io/name: mariadb-backup
-app.kubernetes.io/instance: {{ .instanceName }}
+app.kubernetes.io/part-of: {{ .instanceName }}
 {{- end -}}
 
 {{/*
