@@ -1,0 +1,20 @@
+suite: argocd-cm resource exclusions
+templates:
+  - charts/argo-cd/templates/argocd-configs/argocd-cm.yaml
+tests:
+  - it: excludes kubescape's aggregated storage API from the controller cache
+    asserts:
+      - matchRegex:
+          path: data["resource.exclusions"]
+          pattern: '(?m)^- apiGroups:\n  - spdx\.softwarecomposition\.kubescape\.io\n  kinds:\n  - "\*"$'
+  - it: keeps the existing exclusions
+    asserts:
+      - matchRegex:
+          path: data["resource.exclusions"]
+          pattern: '(?m)^  - velero\.io$'
+      - matchRegex:
+          path: data["resource.exclusions"]
+          pattern: '(?m)^  - postgresql\.cnpg\.io$'
+      - matchRegex:
+          path: data["resource.exclusions"]
+          pattern: '(?m)^  - cilium\.io$'
