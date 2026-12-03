@@ -173,12 +173,41 @@ tests:
       - equal:
           path: spec.storage.persistentVolumeClaim.resources.requests.storage
           value: 30Gi
+      # The operator default (Replica) never finds a ready replica when the
+      # only replica of a 2-pod instance is the one being rebuilt.
+      - equal:
+          path: spec.target
+          value: PreferReplica
+
+  - it: takes the replica bootstrap target from the values
+    template: charts/mariadb/templates/mariadb-physicalbackup-template.yaml
+    set:
+      global.mariadb.replicaBootstrap.target: Replica
+    asserts:
+      - equal:
+          path: spec.target
+          value: Replica
 
   - it: lets the operator, sibling pods, backups and clients reach MariaDB
     template: charts/network-policies/templates/networkpolicy-mariadb.yaml
     asserts:
       - hasDocuments:
           count: 1
+      # Replicas connect to the primary by its pod DNS name (MASTER_HOST).
+      - contains:
+          path: spec.egress
+          content:
+            toEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: kube-system
+                  k8s:k8s-app: kube-dns
+            toPorts:
+              - ports:
+                  - port: "53"
+                    protocol: ANY
+                rules:
+                  dns:
+                    - matchPattern: "*"
       - equal:
           path: spec.endpointSelector.matchLabels
           value:
@@ -218,6 +247,20 @@ tests:
       - contains:
           path: spec.egress
           content:
+            toEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: kube-system
+                  k8s:k8s-app: kube-dns
+            toPorts:
+              - ports:
+                  - port: "53"
+                    protocol: ANY
+                rules:
+                  dns:
+                    - matchPattern: "*"
+      - contains:
+          path: spec.egress
+          content:
             toFQDNs:
               - matchName: s3.example.com
               - matchPattern: "*.s3.example.com"
@@ -241,6 +284,52 @@ tests:
               - ports:
                   - port: "9000"
                     protocol: TCP
+
+  - it: lets replica bootstrap Jobs resolve MariaDB without a logical backup
+    template: charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    set:
+      global.mariadb.backup.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      # mariadb-backup connects to the pod by its DNS name.
+      - contains:
+          path: spec.egress
+          content:
+            toEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: kube-system
+                  k8s:k8s-app: kube-dns
+            toPorts:
+              - ports:
+                  - port: "53"
+                    protocol: ANY
+                rules:
+                  dns:
+                    - matchPattern: "*"
+      - notExists:
+          path: spec.egress[2]
+
+  - it: opens the Galera ports between the instance's own pods
+    template: charts/network-policies/templates/networkpolicy-mariadb.yaml
+    set:
+      global.mariadb.replicas: 3
+      global.mariadb.galera:
+        enabled: true
+    asserts:
+      - equal:
+          path: spec.ingress[0].toPorts[0].ports
+          value:
+            - port: "3306"
+              protocol: TCP
+            - port: "5555"
+              protocol: TCP
+            - port: "4444"
+              protocol: TCP
+            - port: "4567"
+              protocol: TCP
+            - port: "4568"
+              protocol: TCP
 
   - it: renders no network policies without global.netpol.enabled
     set:

@@ -1,9 +1,13 @@
 {{- /*
 PhysicalBackup used only as a template (schedule suspended). With
 replicaBootstrap.enabled the MariaDB's replication.replica.bootstrapFrom points
-at it, and the operator clones it to take a mariadb-backup copy of the primary
-whenever a replica is created or recovered. Size the volume for the data
-without binlogs, with headroom: a bootstrap that does not fit fails.
+at it, and the operator clones it to take a mariadb-backup copy whenever a
+replica is added (scale out) or, with replication.replica.recovery.enabled,
+recovered. target PreferReplica copies a ready replica and falls back to the
+primary; the operator default (Replica) waits for a ready replica, which never
+comes when the only replica of a 2-pod instance is the one being recovered.
+Size the volume for the data without binlogs, with headroom: a bootstrap that
+does not fit fails.
 */}}
 {{- range (include "kubeaid-addons.mariadb.instances" . | fromJsonArray) }}
 {{- if and (.replicaBootstrap).enabled (gt (int (.replicas | default 1)) 1) }}
@@ -23,6 +27,7 @@ spec:
     waitForIt: false
   schedule:
     suspend: true
+  target: {{ $rb.target | default "PreferReplica" }}
   compression: {{ $rb.compression | default "none" }}
   timeout: {{ $rb.timeout | default "6h" }}
   podAffinity: true

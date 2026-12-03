@@ -440,10 +440,15 @@ global:
       # -- Any other Backup spec.storage instead of s3, rendered as is.
       # storage: {}
 
-    # -- Physical backup template that new or recovered replicas bootstrap from
-    # (replication.replica.bootstrapFrom). Only with replicas > 1.
+    # -- Physical backup template that new replicas bootstrap from
+    # (replication.replica.bootstrapFrom). Only with replicas > 1. Replicas
+    # that break are only rebuilt from it with
+    # replication: { replica: { recovery: { enabled: true } } }.
     replicaBootstrap:
       enabled: false
+      # -- Pod to copy: PreferReplica (a ready replica, else the primary) or
+      # Replica (waits for a ready replica).
+      # target: PreferReplica
       # -- PVC size; defaults to storage.size. Must hold the data without binlogs.
       # size: ""
       # storageClass: ""

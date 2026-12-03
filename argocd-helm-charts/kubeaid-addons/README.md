@@ -206,7 +206,7 @@ global:
         region: eu-west-1
         credentialsSecret: my-app-mariadb-backup-s3   # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
     replicaBootstrap:
-      enabled: true                   # replicas bootstrap from a mariadb-backup copy of the primary
+      enabled: true                   # new replicas start from a mariadb-backup copy
     clients:
       - selectorLabels:
           app.kubernetes.io/name: my-app
@@ -222,6 +222,10 @@ Things to know:
   `binlog_expire_logs_seconds=604800` and `loose-slave_connections_needed_for_purge=0` to `myCnf`.
   Without the second one, a MariaDB >= 11.4 replica never purges its binlogs and fills its volume.
   `extraMyCnf` is appended last and can override both.
+- **Replica bootstrap.** With `replicaBootstrap.enabled`, a replica added by raising `replicas`
+  starts from a `mariadb-backup` copy of a ready replica (`target: PreferReplica`: the primary when
+  no replica is ready) instead of an empty volume. Broken replicas are only rebuilt from it when
+  `replication.replica.recovery.enabled` is `true`; the operator leaves that off by default.
 - **`backup` renders on its own.** With `enabled: false` and `backup.enabled: true`, the chart only
   backs up a MariaDB that is created elsewhere (`instanceName` is that MariaDB's name).
 - **Network policies.** With `global.netpol.enabled` and `netpol: true`, the MariaDB pods accept
@@ -229,6 +233,8 @@ Things to know:
   `mariadb-operator` by default, see `operator.selectorLabels`), the backup Jobs, and `clients`.
   Backup Job pods get the labels `app.kubernetes.io/name: mariadb-backup` and
   `app.kubernetes.io/instance: <instanceName>`, and may reach MariaDB, DNS and the S3 endpoint.
+  Both the MariaDB pods and the backup Jobs may query DNS: replicas and backup Jobs reach MariaDB
+  by DNS name. With `galera`, the pods also accept each other on 4444, 4567 and 4568.
 
 ### 3. From outside this repository (OCI)
 

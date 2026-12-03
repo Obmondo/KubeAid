@@ -38,11 +38,8 @@ spec:
             - port: {{ $port | quote }}
               protocol: TCP
 
-    {{- with $s3.endpoint }}
-    {{- $hostPort := splitList ":" (. | trimPrefix "https://" | trimPrefix "http://") }}
-    {{- $host := first $hostPort }}
-    {{- $s3Port := (gt (len $hostPort) 1) | ternary (last $hostPort) ((dig "tls" "enabled" true $s3) | ternary "443" "80") }}
-    # toFQDNs only works when this pod's own policy sends DNS through the Cilium DNS proxy.
+    # The Jobs connect to MariaDB by DNS name (primary Service or pod FQDN).
+    # toFQDNs below also needs DNS to go through the Cilium DNS proxy.
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: kube-system
@@ -54,6 +51,11 @@ spec:
           rules:
             dns:
               - matchPattern: "*"
+
+    {{- with $s3.endpoint }}
+    {{- $hostPort := splitList ":" (. | trimPrefix "https://" | trimPrefix "http://") }}
+    {{- $host := first $hostPort }}
+    {{- $s3Port := (gt (len $hostPort) 1) | ternary (last $hostPort) ((dig "tls" "enabled" true $s3) | ternary "443" "80") }}
 
     # S3 endpoint, path style and virtual-host style (<bucket>.<endpoint>).
     - toFQDNs:

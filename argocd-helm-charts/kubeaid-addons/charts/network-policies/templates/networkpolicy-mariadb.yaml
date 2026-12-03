@@ -2,8 +2,13 @@
 {{- range (include "kubeaid-addons.mariadb.instances" . | fromJsonArray) }}
 {{- if .netpol }}
 {{- $port := (.port | default 3306) | toString }}
-{{- /* Replication agent sidecar API port (operator default 5555). */}}
-{{- $agentPort := (dig "replication" "agent" "port" 5555 .) | toString }}
+{{- /* Agent sidecar API port (operator default 5555), from galera or replication. */}}
+{{- $agentPort := (.galera | empty | ternary (dig "replication" "agent" "port" 5555 .) (dig "galera" "agent" "port" 5555 .)) | toString }}
+{{- /* Ports the instance's own pods use with each other. Galera adds SST, cluster and IST. */}}
+{{- $peerPorts := list $port $agentPort }}
+{{- if .galera }}
+{{- $peerPorts = concat $peerPorts (list "4444" "4567" "4568") }}
+{{- end }}
 {{- $operator := .operator | default dict }}
 {{- $operatorLabels := $operator.selectorLabels | default (dict "k8s:io.kubernetes.pod.namespace" "mariadb-operator" "app.kubernetes.io/name" "mariadb-operator") }}
 ---
@@ -32,17 +37,31 @@ spec:
             - port: "6443"
               protocol: TCP
 
-    # Replicas pull the binlog from the primary.
+    # Replicas reach the primary by its pod DNS name (MASTER_HOST), Galera
+    # nodes each other by theirs.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+
+    # Replicas pull the binlog from the primary; Galera nodes sync.
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: mariadb
             app.kubernetes.io/instance: {{ .instanceName }}
       toPorts:
         - ports:
-            - port: {{ $port | quote }}
+            {{- range $peerPorts }}
+            - port: {{ . | quote }}
               protocol: TCP
-            - port: {{ $agentPort | quote }}
-              protocol: TCP
+            {{- end }}
 
   ingress:
     - fromEndpoints:
@@ -51,10 +70,10 @@ spec:
             app.kubernetes.io/instance: {{ .instanceName }}
       toPorts:
         - ports:
-            - port: {{ $port | quote }}
+            {{- range $peerPorts }}
+            - port: {{ . | quote }}
               protocol: TCP
-            - port: {{ $agentPort | quote }}
-              protocol: TCP
+            {{- end }}
 
     # mariadb-operator: SQL for Database/User/Grant and replication, agent API.
     - fromEndpoints:
