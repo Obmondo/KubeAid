@@ -83,8 +83,8 @@ and size etcd for it first.
 |-----------|-------------|---------|
 | `kubeaid.prometheusRule.enabled` | Generate the PrometheusRule | `true` |
 | `kubeaid.prometheusRule.blindFor` | How long the scanner must report nothing before alerting | `1h` |
-| `kubeaid.prometheusRule.scoreBands.critical` | CVSS score band of the `critical` backlog alert: `scores` (regex over `vuln_score`) and `text` (the band in the summary) | `9([.][0-9])?\|10`, `of 9 or higher` |
-| `kubeaid.prometheusRule.scoreBands.warning` | CVSS score band of the `warning` backlog alert | `7[.][5-9]\|8([.][0-9])?`, `from 7.5 to below 9` |
+| `kubeaid.prometheusRule.scoreBands.critical` | CVSS score band of the `critical` backlog alert: `scores` (regex over `vuln_score`), `unscored` (regex over Trivy's `severity`, for findings with no score) and `text` (the band in the summary) | `9([.][0-9])?\|10`, `Critical`, `of 9 or higher` |
+| `kubeaid.prometheusRule.scoreBands.warning` | CVSS score band of the `warning` backlog alert | `7[.][5-9]\|8([.][0-9])?`, `""`, `from 7.5 to below 9` |
 | `kubeaid.prometheusRule.backlogFor` | How long an image must stay behind before alerting; keep it longer than `scannerReportTTL` | `25h` |
 | `kubeaid.prometheusRule.backlogExcludeNamespaces` | Regex of namespaces left out of the backlog, e.g. `dev-.*` | `""` |
 | `kubeaid.prometheusRule.additionalLabels` | Extra labels on the PrometheusRule (for Prometheus selector matching) | `{}` |
@@ -92,8 +92,8 @@ and size etcd for it first.
 
 ## Alerts
 
-Two alert names, and no recording rules. Prometheus answers **is the scanner working** and **is the backlog
-out of hand**. Per-CVE detail is not alerting data.
+Three alerts, and no recording rules. Prometheus answers **is the scanner working** and **is the backlog
+out of hand**; the CVE details stay in the reports, see [Per-CVE detail](#per-cve-detail).
 
 ### `TrivyOperatorMetricsMissing` — critical
 
@@ -113,7 +113,7 @@ Two alerts, one per CVSS score band, read from the `vuln_score` label of `trivy_
 
 | Alert | Severity | CVSS score |
 |-------|----------|------------|
-| `ClusterVulnerabilityBacklogCritical` | `critical` | 9 or higher |
+| `ClusterVulnerabilityBacklogCritical` | `critical` | 9 or higher, or no score and Trivy severity Critical |
 | `ClusterVulnerabilityBacklogWarning` | `warning` | from 7.5 to below 9 |
 
 Each fires while any image has a fixable finding in its band, held for `backlogFor`. Each is one
@@ -127,7 +127,8 @@ ticket titled from it keeps the same title while the count changes.
 - **One band per image:** an image with a finding of 9 or higher is in the `critical` alert only, not also
   in the `warning` one.
 - **By score, not Trivy severity:** a finding Trivy labels Critical with a score below 7.5 is in
-  neither alert, and a finding without a score is not counted.
+  neither alert. A finding without a score, often a CVE too new to be scored, falls back to its Trivy
+  severity: the band's `unscored` regex, `Critical` for `critical` and none for `warning`.
 - **`backlogExcludeNamespaces`:** namespaces matching this regex are left out, for example developer
   environments.
 - **`backlogFor` (25h):** about a day, and it outlasts `scannerReportTTL` (24h). After a rollout the
@@ -136,7 +137,7 @@ ticket titled from it keeps the same title while the count changes.
 
 Every finding counted has a published fix. On-call updates each listed image to a newer chart or
 image tag; `kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.criticalCount`
-lists every image, worst last.
+(`highCount` for the warning alert) lists every image, worst last.
 
 ## Per-CVE detail
 

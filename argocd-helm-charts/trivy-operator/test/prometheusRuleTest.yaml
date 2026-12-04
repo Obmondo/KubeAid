@@ -45,7 +45,7 @@ tests:
               severity: critical
             exp_annotations:
               summary: 'Images need a security update: vulnerabilities with a CVSS score of 9 or higher, with a fix available'
-              description: 'Not an outage: 2 image(s) have vulnerabilities with a CVSS score of 9 or higher. Update each one to a newer version, usually by bumping its chart or image tag: a:1 in app (2 CVEs); b:2 in app (1 CVEs); List all images, worst last: kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.criticalCount'
+              description: 'Not an outage: 2 image(s) have vulnerabilities with a CVSS score of 9 or higher. Findings with no CVSS score count if Trivy rates them Critical. Update each one to a newer version, usually by bumping its chart or image tag: a:1 in app (CVEs: 2); b:2 in app (CVEs: 1); List all images, worst last: kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.criticalCount'
       - alertname: ClusterVulnerabilityBacklogWarning
         eval_time: 25h
         exp_alerts:
@@ -53,7 +53,38 @@ tests:
               severity: warning
             exp_annotations:
               summary: 'Images need a security update: vulnerabilities with a CVSS score from 7.5 to below 9, with a fix available'
-              description: 'Not an outage: 2 image(s) have vulnerabilities with a CVSS score from 7.5 to below 9. Update each one to a newer version, usually by bumping its chart or image tag: e:5 in app (2 CVEs); d:4 in app (1 CVEs); List all images, worst last: kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.criticalCount'
+              description: 'Not an outage: 2 image(s) have vulnerabilities with a CVSS score from 7.5 to below 9. Update each one to a newer version, usually by bumping its chart or image tag: e:5 in app (CVEs: 2); d:4 in app (CVEs: 1); List all images, worst last: kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.highCount'
+
+  # No CVSS score: app/f has two unscored findings Trivy rates Critical, so it
+  # is critical. app/g has an 8.1 and an unscored Critical: critical, and left
+  # out of the warning alert. app/h has only an unscored High, which no band
+  # counts by default.
+  - interval: 1h
+    input_series:
+      - series: 'trivy_image_vulnerabilities{namespace="app",image_registry="index.docker.io",image_repository="f",image_tag="6",severity="Critical"}'
+        values: '1x30'
+      - series: 'trivy_vulnerability_id{namespace="app",resource_name="f",image_registry="index.docker.io",image_repository="f",image_tag="6",vuln_id="CVE-9",severity="Critical"}'
+        values: '1x30'
+      - series: 'trivy_vulnerability_id{namespace="app",resource_name="f",image_registry="index.docker.io",image_repository="f",image_tag="6",vuln_id="CVE-10",severity="Critical"}'
+        values: '1x30'
+      - series: 'trivy_vulnerability_id{namespace="app",resource_name="g",image_registry="index.docker.io",image_repository="g",image_tag="7",vuln_id="CVE-11",vuln_score="8.1",severity="High"}'
+        values: '1x30'
+      - series: 'trivy_vulnerability_id{namespace="app",resource_name="g",image_registry="index.docker.io",image_repository="g",image_tag="7",vuln_id="CVE-12",severity="Critical"}'
+        values: '1x30'
+      - series: 'trivy_vulnerability_id{namespace="app",resource_name="h",image_registry="index.docker.io",image_repository="h",image_tag="8",vuln_id="CVE-13",severity="High"}'
+        values: '1x30'
+    alert_rule_test:
+      - alertname: ClusterVulnerabilityBacklogCritical
+        eval_time: 25h
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: 'Images need a security update: vulnerabilities with a CVSS score of 9 or higher, with a fix available'
+              description: 'Not an outage: 2 image(s) have vulnerabilities with a CVSS score of 9 or higher. Findings with no CVSS score count if Trivy rates them Critical. Update each one to a newer version, usually by bumping its chart or image tag: f:6 in app (CVEs: 2); g:7 in app (CVEs: 1); List all images, worst last: kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.criticalCount'
+      - alertname: ClusterVulnerabilityBacklogWarning
+        eval_time: 25h
+        exp_alerts: []
 
   # Only scores below 7.5: no backlog alert at all.
   - interval: 1h

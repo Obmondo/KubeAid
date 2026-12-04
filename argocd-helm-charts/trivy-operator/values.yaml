@@ -70,15 +70,20 @@ kubeaid:
     # an image in the critical band is left out of the warning one. `scores` is
     # a regex over the vuln_score label, which holds the score as text ("9.8",
     # "10"), so PromQL cannot compare it as a number. Write the dot as [.]: no
-    # backslashes, as the regex also ends up inside the alert text. `text` is
-    # the band as the alert summary states it. Whether these are all fixable
-    # follows trivy.ignoreUnfixed.
+    # backslashes, as the regex also ends up inside the alert text. `unscored`
+    # is a regex over Trivy's severity label, with the same rules: the band also
+    # counts findings that have no CVSS score yet, often the newest CVEs, when
+    # their severity matches. Empty counts none. `text` is the band as the alert
+    # summary states it. Whether these are all fixable follows
+    # trivy.ignoreUnfixed.
     scoreBands:
       critical:
         scores: "9([.][0-9])?|10"
+        unscored: "Critical"
         text: "of 9 or higher"
       warning:
         scores: "7[.][5-9]|8([.][0-9])?"
+        unscored: ""
         text: "from 7.5 to below 9"
     # -- How long an image must stay behind before the alert fires. Keep it
     # longer than scannerReportTTL: after a rollout the superseded ReplicaSet
