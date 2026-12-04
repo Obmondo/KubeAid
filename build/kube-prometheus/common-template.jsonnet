@@ -740,6 +740,16 @@ local kpBase =
               'alertmanager-main',
             ] else []
           ),
+          // Without this, alertmanager_notifications_total/_failed_total only carry an
+          // `integration` label (webhook/email/...), not which receiver - so
+          // AlertmanagerClusterFailedToSendAlerts can't tell the "obmondo" webhook apart
+          // from any other webhook receiver on the same cluster. See
+          // https://github.com/prometheus/alertmanager/issues/2527.
+          additionalArgs: (
+            if std.objectHas(vars, 'connect_obmondo') && vars.connect_obmondo then [
+              { name: 'enable-feature', value: 'receiver-name-in-metrics' },
+            ] else []
+          ),
           storage+: {
             volumeClaimTemplate: {
               metadata: {
@@ -1001,6 +1011,63 @@ local kp = kpBase {
 { 'prometheus-operator-prometheusRule': kp.prometheusOperator.prometheusRule } +
 { 'kube-prometheus-prometheusRule': kp.kubePrometheus.prometheusRule } +
 { ['alertmanager-' + name]: kp.alertmanager[name] for name in std.objectFields(kp.alertmanager) } +
+// Ordering matters! This next object **has** to come after the blanket
+// inclusion of `kp.alertmanager` above -- otherwise we'll overwrite the object
+// and remove our filtering.
+//
+// Only scope AlertmanagerClusterFailedToSendAlerts's critical/warning split to
+// the "obmondo" receiver when this cluster actually has one - otherwise every
+// alert would fall into the "warning" (receiver != obmondo) bucket and never
+// page anyone, silently changing behaviour for clusters not connected to Obmondo.
+(if std.objectHas(vars, 'connect_obmondo') && vars.connect_obmondo then {
+  'alertmanager-prometheusRule': kp.alertmanager.prometheusRule {
+    spec+: {
+      groups: std.map(
+        (
+          function(group)
+            if group.name == 'alertmanager.rules' then
+              group {
+                rules: std.map(
+                  (
+                    function(rule)
+                      if rule.alert == 'AlertmanagerClusterFailedToSendAlerts' && rule.labels.severity == 'critical' then
+                        rule {
+                          annotations+: {
+                            description: 'The minimum notification failure rate to %s (%s) sent from any instance in the %s cluster is %s.' % [
+                              '{{ $labels.receiver }}', '{{ $labels.integration }}', '{{$labels.job}}', '{{ $value | humanizePercentage }}',
+                            ],
+                          },
+                          expr: std.strReplace(
+                            std.strReplace(rule.expr, 'integration=~`.*`', 'receiver="obmondo"'),
+                            'by (namespace,service, integration)', 'by (namespace,service, receiver, integration)'
+                          ),
+                        }
+                      else if rule.alert == 'AlertmanagerClusterFailedToSendAlerts' && rule.labels.severity == 'warning' then
+                        rule {
+                          annotations+: {
+                            description: 'The minimum notification failure rate to %s (%s) sent from any instance in the %s cluster is %s.' % [
+                              '{{ $labels.receiver }}', '{{ $labels.integration }}', '{{$labels.job}}', '{{ $value | humanizePercentage }}',
+                            ],
+                          },
+                          expr: std.strReplace(
+                            std.strReplace(rule.expr, 'integration!~`.*`', 'receiver!="obmondo"'),
+                            'by (namespace,service, integration)', 'by (namespace,service, receiver, integration)'
+                          ),
+                        }
+                      else
+                        rule
+                  ),
+                  group.rules
+                ),
+              }
+            else
+              group
+        ),
+        kp.alertmanager.prometheusRule.spec.groups
+      ),
+    },
+  },
+} else {}) +
 (if vars['blackbox-exporter'] then { ['blackbox-exporter-' + name]: kp.blackboxExporter[name] for name in std.objectFields(kp.blackboxExporter) } else {}) +
 { ['grafana-' + name]: kp.grafana[name] for name in std.objectFields(kp.grafana) } +
 { ['kube-state-metrics-' + name]: if name == 'deployment' then kp.kubeStateMetrics[name] {
