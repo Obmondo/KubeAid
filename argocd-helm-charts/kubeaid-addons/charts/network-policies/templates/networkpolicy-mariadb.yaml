@@ -1,0 +1,117 @@
+{{- if ((.Values.global).netpol).enabled }}
+{{- range (include "kubeaid-addons.mariadb.instances" . | fromJsonArray) }}
+{{- if .netpol }}
+{{- $port := (.port | default 3306) | toString }}
+{{- /* Agent sidecar API port (operator default 5555), from galera or replication. */}}
+{{- $agentPort := (.galera | empty | ternary (dig "replication" "agent" "port" 5555 .) (dig "galera" "agent" "port" 5555 .)) | toString }}
+{{- /* Ports the instance's own pods use with each other. Galera adds SST, cluster and IST. */}}
+{{- $peerPorts := list $port $agentPort }}
+{{- if .galera }}
+{{- $peerPorts = concat $peerPorts (list "4444" "4567" "4568") }}
+{{- end }}
+{{- $operator := .operator | default dict }}
+{{- $operatorLabels := $operator.selectorLabels | default (dict "k8s:io.kubernetes.pod.namespace" "mariadb-operator" "app.kubernetes.io/name" "mariadb-operator") }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ .instanceName }}-mariadb-networkpolicy
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/component: cilium-networkpolicy
+spec:
+  # Selector labels the mariadb-operator puts on every MariaDB pod.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: mariadb
+      app.kubernetes.io/instance: {{ .instanceName }}
+
+  egress:
+    # The replication agent validates the operator's token (TokenReview).
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
+
+    # Replicas reach the primary by its pod DNS name (MASTER_HOST), Galera
+    # nodes each other by theirs.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+
+    # Replicas pull the binlog from the primary; Galera nodes sync.
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: mariadb
+            app.kubernetes.io/instance: {{ .instanceName }}
+      toPorts:
+        - ports:
+            {{- range $peerPorts }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: mariadb
+            app.kubernetes.io/instance: {{ .instanceName }}
+      toPorts:
+        - ports:
+            {{- range $peerPorts }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+
+    # mariadb-operator: SQL for Database/User/Grant and replication, agent API.
+    - fromEndpoints:
+        - matchLabels:
+            {{- range $key, $value := $operatorLabels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            - port: {{ $port | quote }}
+              protocol: TCP
+            - port: {{ $agentPort | quote }}
+              protocol: TCP
+
+    {{- if or (.backup).enabled (.replicaBootstrap).enabled }}
+    # Logical (mariadb-dump) and physical (mariadb-backup) backup Jobs.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $.Release.Namespace }}
+            {{- include "kubeaid-addons.mariadb.backupPodLabels" . | nindent 12 }}
+      toPorts:
+        - ports:
+            - port: {{ $port | quote }}
+              protocol: TCP
+    {{- end }}
+
+    {{- range .clients }}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .namespace | default $.Release.Namespace }}
+            {{- range $key, $value := .selectorLabels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            - port: {{ $port | quote }}
+              protocol: TCP
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
