@@ -49,6 +49,10 @@ Then start the upgrade, either as described in
 [Cluster Upgrade](../getting-started/basic-operations.md#cluster-upgrade) or by bumping `global.kubernetes.version`
 in `argocd-apps/values-capi-cluster.yaml` and syncing the capi-cluster app.
 
+> **Note:** A kernel update does not need any of this. It keeps the Kubernetes version, so no server is
+> reinstalled: the nodes are updated with `linuxaid-cli` and rebooted one at a time. For a kernel update follow
+> [Upgrade the Node Kernel](../getting-started/basic-operations.md#upgrade-the-node-kernel).
+
 ## Control plane
 
 For each control-plane server, in the order Cluster API picks them:
