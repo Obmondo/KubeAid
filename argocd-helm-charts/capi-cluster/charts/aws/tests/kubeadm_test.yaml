@@ -1,0 +1,110 @@
+suite: aws kubeadm (self-managed control plane)
+templates:
+  - "*.yaml"
+release:
+  name: demo
+chart:
+  version: 1.0.0
+  appVersion: 1.0.0
+values:
+  - ../values.example.kubeadm.yaml
+set:
+  global.clusterName: demo
+  global.kubernetes.version: v1.36.0
+  global.enableClusterAutoscaler: true
+  global.capa.enableMachinePools: false
+  global.additionalUsers: []
+  global.kubeaid.repo: https://github.com/Obmondo/KubeAid
+  global.kubeaid.version: ""
+tests:
+  - it: renders the control plane args as v1beta2 {name, value} lists
+    template: KubeadmControlPlane.yaml
+    asserts:
+      - equal:
+          path: apiVersion
+          value: controlplane.cluster.x-k8s.io/v1beta2
+      - equal:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer.extraArgs
+          value:
+            - name: oidc-client-id
+              value: kubernetes
+            - name: oidc-issuer-url
+              value: https://keycloak.acme.com/realms/demo
+      - contains:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.etcd.local.extraArgs
+          content:
+            name: metrics
+            value: extensive
+      - equal:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.controllerManager.extraArgs
+          value:
+            - name: cloud-provider
+              value: external
+      - equal:
+          path: spec.kubeadmConfigSpec.initConfiguration.nodeRegistration.kubeletExtraArgs
+          value:
+            - name: cloud-provider
+              value: external
+      - equal:
+          path: spec.kubeadmConfigSpec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          value:
+            - name: cloud-provider
+              value: external
+
+  - it: doesn't pass kube-apiserver the cloud-provider flag Kubernetes 1.33 removed
+    template: KubeadmControlPlane.yaml
+    asserts:
+      - notContains:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer.extraArgs
+          content:
+            name: cloud-provider
+            value: external
+
+  - it: leaves apiServer out when there are no extra args or volumes
+    template: KubeadmControlPlane.yaml
+    set:
+      controlPlane.apiServer: null
+    asserts:
+      - notExists:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer
+
+  - it: references the control-plane AWSMachineTemplate under machineTemplate.spec
+    template: KubeadmControlPlane.yaml
+    asserts:
+      - equal:
+          path: spec.machineTemplate.spec.infrastructureRef
+          value:
+            apiGroup: infrastructure.cluster.x-k8s.io
+            kind: AWSMachineTemplate
+            name: demo-control-plane
+      - notExists:
+          path: spec.machineTemplate.infrastructureRef
+
+  - it: renders worker kubelet args as a v1beta2 list
+    template: KubeadmConfigTemplate.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          value:
+            - name: cloud-provider
+              value: external
+
+  - it: uses v1beta2 MachineHealthCheck fields
+    template: MachineHealthCheck.yaml
+    asserts:
+      - equal:
+          path: spec.remediation.triggerIf.unhealthyLessThanOrEqualTo
+          value: 100%
+      - equal:
+          path: spec.checks.unhealthyNodeConditions
+          value:
+            - type: Ready
+              status: Unknown
+              timeoutSeconds: 300
+            - type: Ready
+              status: "False"
+              timeoutSeconds: 300
+      - notExists:
+          path: spec.maxUnhealthy
+      - notExists:
+          path: spec.unhealthyConditions
