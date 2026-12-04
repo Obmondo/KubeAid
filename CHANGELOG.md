@@ -2,6 +2,34 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 39.0.1
+
+### Features
+
+- c6049c07a feat(cluster-api): bump CAPI to v1.13.8 and providers for Kubernetes 1.36/1.37
+- a1ff99a85 feat(prometheus-linuxaid): alert when an offsite backup stops succeeding
+
+### Bug Fixes
+
+- 423924c7d fix(capi-cluster): reshape self-managed AWS/Azure kubeadm templates for CAPI v1beta2
+- 0b878cf73 fix(openobserve): run dex v2.46.1 instead of the chart default v2.37.0
+- 14b7377ea fix(kubeaid-addons): pin the mongodb-backup image and make it configurable
+- 8f3cd23ca fix(argo-cd): remove stale requirements.lock, it overrides Chart.lock and breaks helm dependency build
+- 862e50e0e fix(argo-cd): exclude kubescape's aggregated storage API from the controller cache
+
+### Other Changes
+
+- 2f7a4c697 docs(capi-cluster): explain the self-hosted Kubernetes range in the version matrix
+- 9f3b8d5e9 docs(capi-cluster): add a Cluster API and provider version matrix
+- bd517b799 docs(hetzner): explain sealing the hcloud-fip-controller token
+- 94f95db0a docs(hetzner): cover hcloud-fip-controller, ccm-hcloud naming and the sealed-secrets namespace
+- b7c3638bc docs(hetzner): scale Robot callers back in one command and comment the steps
+- 480bc37d0 docs(hetzner): stop Robot callers before changing the password
+- 75bb19cb5 docs(hetzner): shorten the credential rotation guide
+- 776faa17e docs(hetzner): add a guide for rotating the HCloud token and Robot password
+- bb4be257c docs: wrap the long Slack line in the README, it fails markdownlint on every PR
+- 359a26f57 docs(netbird-operator): add the cross-cluster 404 fix, a missing DNS zone group silently stopped log shipping
+
 ## KubeAid Release Version 39.0.0
 
 ### Major Version Upgrades
