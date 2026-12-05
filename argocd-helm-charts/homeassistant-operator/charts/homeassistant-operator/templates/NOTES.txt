@@ -1,0 +1,44 @@
+Home Assistant Operator {{ .Chart.AppVersion }} installed successfully.
+
+The operator is running in namespace {{ .Release.Namespace }}:
+
+  kubectl get pods -n {{ .Release.Namespace }} -l control-plane=controller-manager
+
+Quick start — deploy Home Assistant:
+
+  kubectl apply -f - <<EOF
+  apiVersion: ha.homeassistant.io/v1
+  kind: HomeAssistantConfiguration
+  metadata:
+    name: home
+  spec:
+    homeAssistantRef:
+      name: home
+    configuration: |
+      default_config:
+  ---
+  apiVersion: ha.homeassistant.io/v1
+  kind: HomeAssistant
+  metadata:
+    name: home
+  spec:
+    version: "2025.latest"  # set to your desired HA version
+    bootstrap:
+      enabled: true
+      credentials:
+        secretRef:
+          name: ha-admin
+  EOF
+
+Full documentation: https://przemekhys.github.io/homeassistant-operator/
+{{- if empty .Values.watchNamespaces }}
+
+WARNING: You are running in ClusterRoleBinding mode (watchNamespaces is empty).
+This mode is DEPRECATED and will be removed in v2.0.0.
+Migrate by setting watchNamespaces in your values:
+
+  watchNamespaces:
+    - homeassistant
+
+This switches to namespace-scoped RoleBindings, reducing the operator's cluster access.
+{{- end }}
