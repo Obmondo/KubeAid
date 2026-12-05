@@ -37,7 +37,7 @@ fi
 # Generate by claude to make it better readable
 function ARGFAIL() {
   cat << 'EOF'
-Usage: ./manage-helm-chart.sh.sh [OPTIONS]
+Usage: ./manage-helm-chart.sh [OPTIONS]
 
 OPTIONS:
   --add-helm-chart NAME REPO_URL CHART_VERSION
