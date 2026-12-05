@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "etcd-backup.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "etcd-backup.labels" . | nindent 4 }}
+spec:
+  # One snapshotter per cluster: two would interleave snapshots under one prefix.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "etcd-backup.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "etcd-backup.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "etcd-backup.fullname" . }}
+      automountServiceAccountToken: false
+      # Reaches the node's own etcd member on 127.0.0.1, as kube-apiserver does.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        # kubeadm's etcd client key is readable by root only.
+        runAsUser: 0
+        runAsGroup: 0
+        runAsNonRoot: false
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: etcdbrctl
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - snapshot
+            - {{ printf "--endpoints=%s" .Values.etcd.endpoint | quote }}
+            - {{ printf "--cacert=%s" .Values.etcd.caFile | quote }}
+            - {{ printf "--cert=%s" .Values.etcd.certFile | quote }}
+            - {{ printf "--key=%s" .Values.etcd.keyFile | quote }}
+            # Both default to true, which skips verifying the etcd server certificate.
+            - --insecure-transport=false
+            - --insecure-skip-tls-verify=false
+            - --storage-provider=S3
+            - {{ printf "--store-container=%s" .Values.s3.bucket | quote }}
+            - {{ printf "--store-prefix=%s" .Values.s3.prefix | quote }}
+            {{- with .Values.s3.endpoint }}
+            - {{ printf "--store-endpoint-override=%s" . | quote }}
+            {{- end }}
+            - {{ printf "--schedule=%s" .Values.snapshot.fullSchedule | quote }}
+            - {{ printf "--delta-snapshot-period=%s" .Values.snapshot.deltaPeriod | quote }}
+            - {{ printf "--compress-snapshots=%t" .Values.snapshot.compression.enabled | quote }}
+            - {{ printf "--compression-policy=%s" .Values.snapshot.compression.policy | quote }}
+            - {{ printf "--garbage-collection-policy=%s" .Values.snapshot.garbageCollection.policy | quote }}
+            {{- if eq .Values.snapshot.garbageCollection.policy "LimitBased" }}
+            - {{ printf "--max-backups=%v" .Values.snapshot.garbageCollection.maxBackups | quote }}
+            {{- end }}
+            - {{ printf "--garbage-collection-period=%s" .Values.snapshot.garbageCollection.period | quote }}
+            - {{ printf "--defragmentation-schedule=%s" .Values.defragmentationSchedule | quote }}
+          env:
+            - name: AWS_APPLICATION_CREDENTIALS
+              value: /var/etcd-backup
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: etcd-ca
+              mountPath: {{ .Values.etcd.caFile }}
+              readOnly: true
+            - name: etcd-client-cert
+              mountPath: {{ .Values.etcd.certFile }}
+              readOnly: true
+            - name: etcd-client-key
+              mountPath: {{ .Values.etcd.keyFile }}
+              readOnly: true
+            - name: s3-credentials
+              mountPath: /var/etcd-backup
+              readOnly: true
+            # Full snapshots are staged here before the upload.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Single files, so the etcd CA key in the same directory stays off the pod.
+        - name: etcd-ca
+          hostPath:
+            path: {{ .Values.etcd.caFile }}
+            type: File
+        - name: etcd-client-cert
+          hostPath:
+            path: {{ .Values.etcd.certFile }}
+            type: File
+        - name: etcd-client-key
+          hostPath:
+            path: {{ .Values.etcd.keyFile }}
+            type: File
+        - name: s3-credentials
+          secret:
+            secretName: {{ .Values.s3.secretName }}
+        - name: tmp
+          emptyDir: {}
