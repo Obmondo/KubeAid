@@ -14,7 +14,7 @@
 {{ end -}}
 {{- end }}
 {{- if (get (get $routeConfig "rest-routes-admin") "enabled") -}}
-{{ include "appsuite.ingress.sticky" (dict "Name" "rest-routes-admin" "TLS" .Values.ingress.tls "Hosts" .Values.ingress.appsuite.hosts "Path" (dict "Path" "/admin" "PathType" "Prefix" "Service" "core-mw-admin"  "StickyDestination" (dict "Type" "cookie" "Name" "appsuite-core-mw-http-api-route") "PortNumber" 80 ) "Context" .) }}
+{{ include "appsuite.ingress.sticky" (dict "Name" "rest-routes-admin" "TLS" .Values.ingress.tls "Hosts" .Values.ingress.appsuite.hosts "Path" (dict "Path" "/admin" "PathType" "Prefix" "Service" "core-mw-admin"  "StickyDestination" (dict "Type" "cookie" "Name" "appsuite-core-mw-admin-route") "PortNumber" 80 ) "Context" .) }}
 ---
 {{ end -}}
 {{- if (get (get $routeConfig "rest-routes-advertisement") "enabled") -}}
@@ -33,6 +33,10 @@
 {{ include "appsuite.ingress.sticky" (dict "Name" "rest-routes-userfeedback" "TLS" .Values.ingress.tls "Hosts" .Values.ingress.appsuite.hosts "Path" (dict "Path" "/userfeedback" "PathType" "Prefix" "Service" "core-mw-http-api"  "StickyDestination" (dict "Type" "cookie" "Name" "appsuite-core-mw-http-api-route") "PortNumber" 80 ) "Context" .) }}
 ---
 {{ end -}}
+{{- if (get (get $routeConfig "rest-routes-account-recovery") "enabled") -}}
+{{ include "appsuite.ingress.sticky" (dict "Name" "rest-routes-account-recovery" "TLS" .Values.ingress.tls "Hosts" .Values.ingress.appsuite.hosts "Path" (dict "Path" "/account-recovery" "PathType" "Prefix" "Service" "core-mw-http-api"  "StickyDestination" (dict "Type" "cookie" "Name" "appsuite-core-mw-http-api-route") "PortNumber" 80 ) "Context" .) }}
+---
+{{ end -}}
 {{- if (get (get $routeConfig "static-routes-servlet") "enabled") -}}
 {{ include "appsuite.ingress.sticky" (dict "Name" "static-routes-servlet" "TLS" .Values.ingress.tls "Hosts" .Values.ingress.appsuite.hosts "Path" (dict "Path" "/servlet" "PathType" "Prefix" "Service" "core-mw-http-api"  "StickyDestination" (dict "Type" "cookie" "Name" "appsuite-core-mw-http-api-route") "PortNumber" 80 ) "Context" .) }}
 ---
@@ -46,7 +50,7 @@
 ---
 {{ end -}}
 {{- if (get (get $routeConfig "static-routes-webservices") "enabled") -}}
-{{ include "appsuite.ingress.sticky" (dict "Name" "static-routes-webservices" "TLS" .Values.ingress.tls "Hosts" .Values.ingress.appsuite.hosts "Path" (dict "Path" "/webservices" "PathType" "Prefix" "Service" "core-mw-http-api"  "StickyDestination" (dict "Type" "cookie" "Name" "appsuite-core-mw-http-api-route") "PortNumber" 80 ) "Context" .) }}
+{{ include "appsuite.ingress.sticky" (dict "Name" "static-routes-webservices" "TLS" .Values.ingress.tls "Hosts" .Values.ingress.appsuite.hosts "Path" (dict "Path" "/webservices" "PathType" "Prefix" "Service" "core-mw-admin"  "StickyDestination" (dict "Type" "cookie" "Name" "appsuite-core-mw-admin-route") "PortNumber" 80 ) "Context" .) }}
 ---
 {{ end -}}
 {{- if and (get (get $routeConfig "rest-routes-scim") "enabled") (include "appsuite.scimEnabled" .) -}}

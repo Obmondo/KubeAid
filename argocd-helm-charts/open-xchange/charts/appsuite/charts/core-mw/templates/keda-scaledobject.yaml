@@ -1,0 +1,70 @@
+{{- $globalContext := . -}}
+{{- $scaling := (include "core-mw.scaling" . | fromYaml) -}}
+{{- if not $globalContext.Values.update.enabled -}}
+{{-   range $typeName, $typeConfig := $scaling -}}
+{{-     $values := (include "core-mw.computeValuesFor" (dict "Context" $globalContext "Roles" $typeConfig.roles "TypeConfig" $typeConfig "TypeName" $typeName) | fromYaml) -}}
+{{-     $keda := $values.keda -}}
+{{-     if $keda.enabled -}}
+{{-       if ($values.hpa).create -}}
+{{-         fail (printf "keda.enabled and hpa.create are mutually exclusive for type \"%s\": KEDA creates the HorizontalPodAutoscaler itself" $typeName) -}}
+{{-       end -}}
+{{-       if not $keda.prometheus.serverAddress -}}
+{{-         fail (printf "keda.prometheus.serverAddress must be set for type \"%s\"" $typeName) -}}
+{{-       end -}}
+{{-       if not $keda.prometheus.threshold -}}
+{{-         fail (printf "keda.prometheus.threshold must be set for type \"%s\"" $typeName) -}}
+{{-       end -}}
+{{-       if lt (int $keda.minReplicaCount) 1 -}}
+{{-         fail (printf "keda.minReplicaCount must be at least 1 for type \"%s\": the middleware cannot scale to zero" $typeName) -}}
+{{-       end -}}
+{{-       $controller := "Deployment" -}}
+{{-       range $role := $typeConfig.roles -}}
+{{-         if (get $globalContext.Values.roles $role) -}}
+{{-           if (eq "StatefulSet" (get (get $globalContext.Values.roles $role) "controller")) -}}
+{{-             $controller = "StatefulSet" -}}
+{{-           end -}}
+{{-         end -}}
+{{-       end -}}
+{{-       $workload := printf "%s-%s" (include "ox-common.names.fullname" $globalContext) $typeName -}}
+{{- /* Average number of HTTP API requests in progress (Little's law: time spent per second) over all pods of the type */ -}}
+{{-       $query := $keda.prometheus.query | default (printf "sum(rate(appsuite_httpapi_requests_seconds_sum{namespace=\"%s\",pod=~\"%s-.*\"}[2m]))" $globalContext.Release.Namespace $workload) -}}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $workload }}
+  labels:
+    {{- include "ox-common.labels.standard" $globalContext | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: {{ $controller }}
+    name: {{ $workload }}
+  minReplicaCount: {{ $keda.minReplicaCount }}
+  maxReplicaCount: {{ $keda.maxReplicaCount }}
+  pollingInterval: {{ $keda.pollingInterval }}
+  {{- with $keda.behavior }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        {{- toYaml . | nindent 8 }}
+  {{- end }}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ $keda.prometheus.serverAddress | quote }}
+        query: {{ $query | quote }}
+        threshold: {{ $keda.prometheus.threshold | toString | quote }}
+      {{- with $keda.prometheus.authenticationRef }}
+      authenticationRef:
+        name: {{ . }}
+      {{- end }}
+    {{- with $keda.cpu.targetUtilizationPercentage }}
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: {{ . | toString | quote }}
+    {{- end }}
+---
+{{-     end -}}
+{{-   end -}}
+{{- end -}}

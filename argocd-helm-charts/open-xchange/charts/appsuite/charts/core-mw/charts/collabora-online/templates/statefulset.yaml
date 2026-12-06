@@ -118,7 +118,10 @@ spec:
                   key: password
                   {{- end }}
             {{- with .Values.collabora.env }}
-            {{ toYaml . | nindent 12 }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- with .Values.extraEnvVars }}
+            {{- toYaml . | nindent 12 }}
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
@@ -134,6 +137,9 @@ spec:
               mountPath: /etc/coolwsd/proof_key.pub
               subPath: proof_key.pub
             {{- end }}
+            {{- end }}
+            {{- if .Values.extraVolumeMounts }}
+            {{- .Values.extraVolumeMounts | toYaml | nindent 12 }}
             {{- end }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
@@ -157,5 +163,8 @@ spec:
         - name: wopi-proof
           secret:
             secretName: {{ include "collabora-online.proofKeysSecretName" . | quote }}
+        {{- end }}
+        {{- if .Values.extraVolumes }}
+        {{- .Values.extraVolumes | toYaml | nindent 8 }}
         {{- end }}
 {{- end }}

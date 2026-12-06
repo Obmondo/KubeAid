@@ -1,23 +1,21 @@
 annotations:
   artifacthub.io/changes: |
-    - kind: changed
-      description: Bump Gotenberg version 8.32.0 to 8.34.0
-    - kind: fixed
-      description: "Fix incorrect indentation of extraEnv vars in deployment.yaml that caused a YAML parse error"
-    - kind: changed
-      description: "Breaking upstream change: LibreOffice now blocks content linked from untrusted locations (external http(s):// and local file:/// links no longer resolve during conversion). Unconditional upstream - no flag to disable. Embedded content is unaffected."
+    - kind: security
+      description: Outside OpenShift, the default container security context now meets the Pod Security restricted level, adding runAsNonRoot, dropping all capabilities and using the RuntimeDefault seccomp profile. Experimental; see the changelog to revert it
     - kind: added
-      description: Add logging.stdLevelCase (--log-std-level-case) to set the case of the level field in standard-output logs - lower (default) or upper
+      description: Attest the build provenance of the release archive and the OCI chart with GitHub artifact attestations
     - kind: added
-      description: Add pdfEngines.facturXEngines (--pdfengines-factur-x-engines) for the new Factur-X / ZUGFeRD XMP metadata feature
-    - kind: added
-      description: Add pdfEngines.embedMetadataEngines (--pdfengines-embed-metadata-engines) for the embed-metadata feature (upstream flag that was previously missing from the chart)
+      description: Document resource recommendations and a hardening example to start from for untrusted input
     - kind: fixed
-      description: "Upstream security fix: IsPublicIP now unwraps IPv4-mapped, 6to4, and Teredo IPv6 addresses and rejects embedded non-public IPv4, closing a denyPrivateIps bypass"
+      description: Allow Helm's global values in the schema so the chart works as a dependency of another chart
     - kind: fixed
-      description: "Upstream security fix: caller-supplied output filenames now strip both / and \\ path separators"
+      description: Accept numbers again for chromium.restartAfter, libreOffice.restartAfter and webhook.maxRetry, rejected since 1.8.0
     - kind: fixed
-      description: "Upstream: ca-certificates installed in the chromium-only image, fixing outbound TLS failures in that variant"
+      description: "Behaviour change: api.downloadFromMaxRetry and gotenberg.gracefulShutdownDurationSec set to 0 now pass 0 to Gotenberg instead of leaving its default"
+    - kind: fixed
+      description: helm test pods no longer match the chart's Service, PodDisruptionBudget and NetworkPolicy selectors
+    - kind: fixed
+      description: The helm test connection check retries instead of hanging when it starts right after an upgrade
   artifacthub.io/links: |
     - name: Projects Homepage
       url: https://gotenberg.dev/
@@ -27,8 +25,11 @@ annotations:
       url: https://github.com/MaikuMori/helm-charts/tree/master/charts/gotenberg
     - name: Chart's Changelog
       url: https://github.com/MaikuMori/helm-charts/blob/master/charts/gotenberg/CHANGELOG.md
+  artifacthub.io/signKey: |
+    fingerprint: F29F20C1CBD1FDE9566828E0641F7D67BC03019B
+    url: https://raw.githubusercontent.com/MaikuMori/helm-charts/master/pubkey.asc
 apiVersion: v2
-appVersion: 8.34.0
+appVersion: 8.38.1
 description: A Helm chart for Gotenberg
 icon: https://user-images.githubusercontent.com/8983173/130322857-185831e2-f041-46eb-a17f-0a69d066c4e5.png
 keywords:
@@ -43,4 +44,4 @@ sources:
 - https://github.com/gotenberg/gotenberg
 - https://github.com/MaikuMori/helm-charts/tree/master/charts/gotenberg
 type: application
-version: 1.22.0
+version: 1.29.0

@@ -1541,6 +1541,118 @@ volumeClaimTemplates: {{ .Values.extraStatefulSetProperties.volumeClaimTemplates
 {{/*
 Checks if the init container is enabled or not
 */}}
+{{/*
+Clears the image's JAVA_OPTS_AOT when the AOT cache is disabled or does not fit the JVM options:
+the image trains it with G1 and Compact Object Headers, other options make the JVM start without it
+and log errors. Expects a dict with "Values" and "OtherOpts" (the assembled JAVA_OPTS_OTHER).
+*/}}
+{{- define "core-mw.aotCacheEnv" -}}
+{{- $other := default "" .OtherOpts -}}
+{{- if or (not .Values.javaOpts.aotCache) (contains "+UseZGC" $other) (not (contains "+UseCompactObjectHeaders" $other)) -}}
+- name: JAVA_OPTS_AOT
+  value: ""
+{{- end -}}
+{{- end -}}
+
+{{/*
+CPU of a Kubernetes quantity such as "500m", "2" or "1.5", in millicores.
+*/}}
+{{- define "core-mw.cpuMillis" -}}
+{{- $quantity := toString . -}}
+{{- if hasSuffix "m" $quantity -}}
+{{- trimSuffix "m" $quantity | atoi -}}
+{{- else -}}
+{{- mulf (float64 $quantity) 1000 | int -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The CPU the main container starts with if startupCPUBoost is enabled, as YAML: requestCPU, limitCPU (only with a
+configured CPU limit) and the configured targetRequest and targetLimit the entrypoint resizes back to. Empty if the
+configured CPU is not below the boost. A CPU limit is raised to the boost; the request only if it equals the limit or
+there is no limit, so the pod keeps its QoS class, which a resize cannot change.
+*/}}
+{{- define "core-mw.startupCPUBoost" -}}
+{{- $boost := .startupCPUBoost | default dict -}}
+{{- $mode := toString $boost.enabled -}}
+{{- $request := toString ((((.resources).requests).cpu) | default "") -}}
+{{- $limit := toString ((((.resources).limits).cpu) | default "") -}}
+{{- /* auto: only a CPU limit above the request, which is raised alone - the request, and so the scheduling, stays */ -}}
+{{- $auto := false -}}
+{{- if and (eq $mode "auto") .startupCPUBoostAutoAllowed (ne $limit "") -}}
+{{-   $auto = lt (include "core-mw.cpuMillis" ($request | default $limit) | atoi) (include "core-mw.cpuMillis" $limit | atoi) -}}
+{{- end -}}
+{{- if or (eq $mode "true") $auto -}}
+{{-   if and (eq $request "") (eq $limit "") -}}
+{{-     fail "startupCPUBoost needs resources.requests.cpu: a resize cannot remove the boosted request again" -}}
+{{-   end -}}
+{{-   $request = $request | default $limit -}}
+{{-   $boostMillis := include "core-mw.cpuMillis" $boost.cpu | atoi -}}
+{{-   $requestMillis := include "core-mw.cpuMillis" $request | atoi -}}
+{{-   if eq $limit "" -}}
+{{-     if gt $boostMillis $requestMillis }}
+requestCPU: {{ printf "%dm" $boostMillis | quote }}
+targetRequest: {{ $request | quote }}
+targetLimit: ""
+{{-     end -}}
+{{-   else -}}
+{{-     $limitMillis := include "core-mw.cpuMillis" $limit | atoi -}}
+{{-     if gt $boostMillis $limitMillis }}
+requestCPU: {{ ternary (printf "%dm" $boostMillis) $request (eq $requestMillis $limitMillis) | quote }}
+limitCPU: {{ printf "%dm" $boostMillis | quote }}
+targetRequest: {{ $request | quote }}
+targetLimit: {{ $limit | quote }}
+{{-     end -}}
+{{-   end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Whether startupCPUBoost.enabled "auto" may boost, for the global context: the cluster resizes pods in place (Kubernetes
+1.33 or later) and the chart creates the Role that lets the pod lower its CPU again.
+*/}}
+{{- define "core-mw.startupCPUBoost.autoAllowed" -}}
+{{- if and .Values.serviceAccount.create .Values.rbac.create (semverCompare ">=1.33-0" .Capabilities.KubeVersion.Version) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Resources of the main container: the configured ones, with the CPU raised by startupCPUBoost.
+*/}}
+{{- define "core-mw.mainResources" -}}
+{{- $resources := deepCopy (.resources | default dict) -}}
+{{- $cpuBoost := include "core-mw.startupCPUBoost" . | fromYaml -}}
+{{- if $cpuBoost -}}
+{{-   $requests := get $resources "requests" | default dict -}}
+{{-   $_ := set $requests "cpu" $cpuBoost.requestCPU -}}
+{{-   $_ := set $resources "requests" $requests -}}
+{{-   if $cpuBoost.limitCPU -}}
+{{-     $limits := get $resources "limits" | default dict -}}
+{{-     $_ := set $limits "cpu" $cpuBoost.limitCPU -}}
+{{-     $_ := set $resources "limits" $limits -}}
+{{-   end -}}
+{{- end -}}
+{{- toYaml $resources -}}
+{{- end -}}
+
+{{/*
+Tells the entrypoint what to resize the main container back to once the pod is ready (see core-mw.startupCPUBoost).
+*/}}
+{{- define "core-mw.startupCPUBoostEnv" -}}
+{{- $cpuBoost := include "core-mw.startupCPUBoost" .Values | fromYaml -}}
+{{- if $cpuBoost -}}
+- name: CPU_BOOST_TARGET_REQUEST
+  value: {{ $cpuBoost.targetRequest | quote }}
+- name: CPU_BOOST_TARGET_LIMIT
+  value: {{ $cpuBoost.targetLimit | quote }}
+- name: CPU_BOOST_CONTAINER
+  value: {{ .Container | quote }}
+- name: CPU_BOOST_MAX_SECONDS
+  value: {{ .Values.startupCPUBoost.maxSeconds | quote }}
+{{- end -}}
+{{- end -}}
+
 {{- define "core-mw.init.enabled" -}}
 {{- if or .enableInitialization .enableDBConnectionCheck .javaOpts.debug.heapdump.enabled -}}
 true

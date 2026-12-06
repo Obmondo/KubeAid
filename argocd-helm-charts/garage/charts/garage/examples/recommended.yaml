@@ -1,4 +1,4 @@
-# Recommended configuration enabling Web UI access behind Ingress
+# Recommended configuration with nginx Ingress access for the S3 API, web buckets and admin UI
 deployment:
   replicaCount: 3
 
@@ -67,23 +67,19 @@ ingress:
         - secretName: web-garage-tls
           hosts:
             - web.garage.example.com
-
-webui:
-  enabled: true
-
-  auth:
-    enabled: true
-    userPassHash: "admin:$2y$10$wjnUPtyPiODuT7f1t5rs5O.HYYpM0EeP0D7EXoeHKfBwPX7rUSaTG" # htpasswd -nbBC 10 "admin" "admin1234"
-
-  ingress:
+  admin:
     enabled: true
     className: nginx
     hosts:
-      - host: garage-ui.example.com
+      - host: admin.garage.example.com
         paths:
           - path: /
             pathType: Prefix
     tls:
-      - secretName: garage-ui-tls
+      - secretName: garage-admin-tls
         hosts:
-          - garage-ui.example.com
+          - admin.garage.example.com
+
+# Garage v2.6.0 serves its built-in admin UI and the admin API on port 3903.
+# The admin Ingress above exposes them on admin.garage.example.com; keep it behind
+# HTTPS, the admin token is sent with every request.

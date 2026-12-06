@@ -178,6 +178,53 @@ tests:
           path: metadata.annotations["custom-annotation"]
           value: value
 
+  # Admin HTTPRoute tests
+  - it: should create Admin HTTPRoute when enabled
+    set:
+      gatewayApi.admin.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: HTTPRoute
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-garage-admin
+
+  - it: should set hostnames for Admin HTTPRoute
+    set:
+      gatewayApi.admin.enabled: true
+      gatewayApi.admin.hostnames:
+        - admin.garage.example.com
+    asserts:
+      - contains:
+          path: spec.hostnames
+          content: admin.garage.example.com
+
+  - it: should set parent refs for Admin HTTPRoute
+    set:
+      gatewayApi.admin.enabled: true
+      gatewayApi.admin.parentRefs:
+        - name: shared-gateway
+          namespace: networking
+          sectionName: https
+    asserts:
+      - equal:
+          path: spec.parentRefs[0].name
+          value: shared-gateway
+
+  - it: should use the admin port for the Admin HTTPRoute backend
+    set:
+      gatewayApi.admin.enabled: true
+      service.ports.admin: 3903
+    asserts:
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: RELEASE-NAME-garage
+      - equal:
+          path: spec.rules[0].backendRefs[0].port
+          value: 3903
+
   # Both HTTPRoutes enabled tests
   - it: should create both S3 API and Web HTTPRoutes when both enabled
     set:
@@ -194,6 +241,19 @@ tests:
           path: metadata.name
           value: RELEASE-NAME-garage-s3-web
         documentIndex: 1
+
+  - it: should create all three HTTPRoutes when enabled
+    set:
+      gatewayApi.s3.api.enabled: true
+      gatewayApi.s3.web.enabled: true
+      gatewayApi.admin.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 3
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-garage-admin
+        documentIndex: 2
 
   # Labels tests
   - it: should include common labels on S3 API HTTPRoute

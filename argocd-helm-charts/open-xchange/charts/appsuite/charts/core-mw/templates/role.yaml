@@ -19,6 +19,15 @@ rules:
       - list
       - get
   {{- end }}
+  {{- if include "core-mw.startupCPUBoost" (merge (dict "startupCPUBoostAutoAllowed" (include "core-mw.startupCPUBoost.autoAllowed" .)) .Values) }}
+  # The entrypoint lowers the boosted CPU of its own pod once it is ready.
+  - apiGroups:
+      - ""
+    resources:
+      - pods/resize
+    verbs:
+      - patch
+  {{- end }}
   - apiGroups:
       - ""
     resources:
