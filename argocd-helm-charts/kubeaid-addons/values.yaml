@@ -97,6 +97,16 @@ global:
     # appArmorProfile on nodes whose container AppArmor profile breaks postgres.
     podSecurityContext: {}
 
+    # -- postgresql.conf settings, passed to the Cluster's spec.postgresql.parameters.
+    # Empty keeps the postgres defaults (shared_buffers 128MB, max_connections 100),
+    # which are too small for large databases. CNPG rejects a few settings it
+    # manages itself (listen_addresses, port, wal_level, ...). Quote numbers,
+    # helm turns big unquoted ones into 1e+06. Example:
+    #   shared_buffers: 512MB
+    #   effective_cache_size: 1536MB
+    #   max_connections: "200"
+    parameters: {}
+
     # -- Primary database name created during initdb
     database: app
 
