@@ -1,5 +1,110 @@
 # Changelog
 
+## 1.29.0
+
+The stricter default security context is new and experimental. With the default values, the Gotenberg container's `securityContext` changes like this:
+
+```diff
+   privileged: false
+   runAsUser: 1001
++  runAsNonRoot: true
+   allowPrivilegeEscalation: false
++  capabilities:
++    drop:
++      - ALL
++  seccompProfile:
++    type: RuntimeDefault
+   readOnlyRootFilesystem: false
+```
+
+On OpenShift it only gains `capabilities.drop: [ALL]`. If it breaks your deployment, set `securityContext` to the 1.28.0 default, which replaces the new one entirely:
+
+```yaml
+securityContext:
+  privileged: false
+  runAsUser: 1001 # leave out on OpenShift
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+```
+
+Please also open an issue. If you use the chart as a dependency and need an older version, 1.27.0 is the last one before Helm's `global` values were rejected (1.27.1 to 1.28.0).
+
+**Behaviour change for values set to `0`:** `api.downloadFromMaxRetry: 0` and `gotenberg.gracefulShutdownDurationSec: 0` were dropped, so Gotenberg kept its default of 4 retries and a 30s shutdown. They now pass `0`: downloads aren't retried, and Gotenberg's shutdown matches the pod's `terminationGracePeriodSeconds: 0`, which already stopped the pod immediately. To keep the old behaviour, remove the value. `chromium.restartAfter`, `libreOffice.restartAfter` and `webhook.maxRetry` now accept numbers too, including `0`; the strings they took before render as they did. `pdb.minAvailable: 0` still leaves `minAvailable` out, so `pdb.maxUnavailable` can be used.
+
+With `api.downloadFromMaxRetry: 0` and `gotenberg.gracefulShutdownDurationSec: 0`, the Deployment's container args change like this:
+
+```diff
+   - gotenberg
+   - --api-port=3000
++  - --api-download-from-max-retry=0
++  - --gotenberg-graceful-shutdown-duration=0s
+```
+
+- Outside OpenShift, the default container security context now meets the Pod Security `restricted` level: it adds `runAsNonRoot: true`, drops all capabilities and uses the `RuntimeDefault` seccomp profile unless `podSecurityContext` sets one. On OpenShift, it only drops all capabilities and leaves the rest to the SCC. OpenShift is detected only when Helm can see the cluster: rendering offline (`helm template`, some GitOps setups) emits the non-OpenShift default, whose seccomp profile the `anyuid` SCC rejects, unless you pass `--api-versions security.openshift.io/v1`. OpenShift support is best effort, tested on MicroShift built from OKD. A custom `securityContext` still replaces the default entirely. CI converts real documents with Chromium and LibreOffice under these settings on the Kubernetes versions CI covers (1.34 to 1.37).
+- Attest the build provenance of the release archive and the OCI chart with GitHub artifact attestations, verifiable with `gh attestation verify`.
+- Document resource recommendations and a hardening example to start from for untrusted input (deny private addresses in every module that fetches URLs, plus a NetworkPolicy that allows DNS on Kubernetes and OpenShift). CI installs the example on the Kubernetes versions CI covers (1.34 to 1.37) and on MicroShift to catch regressions.
+- `helm test` pods get their own `app.kubernetes.io/name` (`gotenberg-test`), so the chart's Service, PodDisruptionBudget and NetworkPolicy no longer select them. Update any selectors or policies of your own that matched the test pod by its old labels. With `networkPolicy` egress rules, the policy applied to the test pod and blocked its connection to Gotenberg.
+- The `helm test` connection check retries for up to about a minute with a 5-second timeout per attempt. Right after an upgrade, the Service could still route its single attempt to the replaced pod, and it then hung for two minutes before failing.
+- Fix the chart failing as a dependency of another chart with `additional properties 'global' not allowed` since 1.27.1 ([#118](https://github.com/MaikuMori/helm-charts/issues/118)). The chart accepts `global` values but doesn't use them.
+- Accept numbers, not only strings, for `chromium.restartAfter`, `libreOffice.restartAfter` and `webhook.maxRetry` again. The schema added in 1.8.0 rejected them with `got number, want string`.
+
+## 1.28.0
+
+- Sign the OCI chart and the release archive with keyless [cosign](https://github.com/sigstore/cosign), alongside the existing GPG provenance, and document how to verify both.
+- Add `image.digest` and `testImage.digest` to pull images by digest.
+- Pin the `helm test` image to `busybox:1.38.0` by digest instead of `busybox:latest`.
+- Run the `helm test` pod without a service account token, as a non-root user with a read-only root filesystem, no capabilities and the `RuntimeDefault` seccomp profile. On OpenShift the user is left to the cluster.
+
+## 1.27.1
+
+- No changes to rendered manifests.
+- Generate `values.schema.json` with [helm-values-schema-json](https://github.com/losisin/helm-values-schema-json) instead of `helm-tool`. Descriptions no longer contain `helm-docs` markup, and deprecated values are marked `deprecated` ([#64](https://github.com/MaikuMori/helm-charts/issues/64)).
+- The schema now checks values that default to empty: `api.downloadFromMaxConcurrency` and `autoscaling.targetMemoryUtilizationPercentage` must be integers, and `pdb.unhealthyPodEvictionPolicy` must be `IfHealthyBudget` or `AlwaysAllow`.
+- Fix the README listing deprecated values with type `DEPRECATED`.
+- Add unit and snapshot tests for the chart's templates, and install it with default values in CI ([#71](https://github.com/MaikuMori/helm-charts/issues/71)).
+
+## 1.27.0
+
+- Add `serviceAccount.automount` to control `automountServiceAccountToken` on the pods and the created service account ([@Jean-Beru](https://github.com/Jean-Beru)).
+- The Kubernetes API token is no longer mounted in the pods by default. Set `serviceAccount.automount: true` if an init container needs it.
+
+## 1.26.0
+
+- Bump `gotenberg` version `8.36.0` -> `8.38.1` (via `8.37.0` and `8.38.0`).
+- **Upstream behavior change**: each Chromium conversion now runs in its own browser context, so cookies, cache and storage no longer carry over between conversions. Set the new `chromium.sharedBrowserContext` (`--chromium-shared-browser-context`) to restore the previous behavior; `chromium.clearCache`, `clearCookies` and `clearStorage` now only apply with it. Isolation adds a few dozen milliseconds per conversion.
+- **Upstream behavior change**: `api.bodyLimit` is enforced on the raw request body before parsing, so multipart boundaries and part headers count toward it and a request just under the limit may now get a `413`.
+- Add `api.downloadFromMaxConcurrency` (`--api-download-from-max-concurrency`) and `api.downloadFromMaxEntries` (`--api-download-from-max-entries`) to bound `downloadFrom` fetches. Upstream now caps concurrent fetches at `10` per request (previously unbounded); set `downloadFromMaxConcurrency: 0` to restore no limit.
+- Add `pdfEngines.maxConcurrency` (`--pdfengines-max-concurrency`, default `1`) to process a request's PDF files concurrently, trading memory for speed.
+- **Upstream behavior change**: `failOnResourceLoadingFailed` now also fails on resources the outbound proxy could not reach, which previously counted as loaded.
+- **Upstream behavior change**: Chromium CONNECT tunnels close after 2 minutes of silence (max 512 in flight), and webhook deliveries, retries included, get a bounded time budget with `Retry-After` capped at `webhook.retryMaxWait`.
+- Upstream security fixes: allow/deny-list matching strips URL userinfo; CGNAT (`100.64.0.0/10`) and benchmarking (`198.18.0.0/15`) ranges count as non-public; IPv6 zone identifiers no longer bypass the private IP checks; Chromium loopback WebSockets are filtered against the lists; metadata keys colliding with ExifTool options return `400`; blocked `downloadFrom` redirects return a generic `403`.
+- Upstream bug fixes (no chart-level config): health checks stay healthy during planned `restartAfter` restarts; DOCX math formulas render again; Chromium renderer crashes fail fast with `503`; about 75 MB less memory per Chromium browser; OpenTelemetry signals stay off until their `OTEL_*_EXPORTER` variable is set; duplicate upload filenames are kept as `name (2).ext`; intermittent deny-list match timeouts under CPU throttling no longer fail requests with `500`.
+- Upstream feature (per-request, no chart config): `generateTaggedPdf` for LibreOffice conversions.
+- Bundled Chromium updated to `155.0.8059.39` (fixes CVE-2026-87654); LibreOffice to `26.8.1`.
+
+## 1.25.0
+
+- Add `enableServiceLinks` (default `true`, matching Kubernetes) to disable injection of service discovery environment variables. These collide with Gotenberg's own configuration: a Service named `api` in the same namespace injects `API_PORT=tcp://...` and the container refuses to start.
+
+## 1.24.0
+
+- Bump `gotenberg` version `8.34.0` -> `8.36.0` (via `8.35.0`).
+- **Breaking upstream change**: outbound HTTP clients no longer inherit `HTTP_PROXY` and `HTTPS_PROXY` implicitly. Deployments that relied on those variables reaching Chromium, LibreOffice, `downloadFrom` or webhook delivery must now opt in per module via the new `enableEnvironmentProxy` values below.
+- Add `api.enableOidcAuth`, `api.oidcIssuer`, `api.oidcAudience` and `api.oidcJwksUrl` (`--api-enable-oidc-auth`, `--api-oidc-issuer`, `--api-oidc-audience`, `--api-oidc-jwks-url`) for OIDC bearer token authentication. Mutually exclusive with `api.enableBasicAuth`; `oidcJwksUrl` is discovered from the issuer's well-known configuration when left empty.
+- Add `chromium.enableEnvironmentProxy`, `libreOffice.enableEnvironmentProxy`, `webhook.enableEnvironmentProxy` and `api.downloadFromEnableEnvironmentProxy` to route outbound traffic through the proxy defined by `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` (set via `extraEnv`), credentials included. Use `chromium.enableEnvironmentProxy` instead of `chromium.proxyServer` for authenticated proxies, leaving `proxyServer` and `hostResolverRules` unset.
+- Add `chromium.clearStorage` (`--chromium-clear-storage`) to clear Chromium local storage between conversions; session storage is already isolated per conversion.
+- Add `pdfEngines.optimizeImagesEngines` (`--pdfengines-optimize-images-engines`) for the new image optimization feature (default `pdfcpu`).
+- Upstream security fix: the `Gotenberg-Output-Filename` header is sanitized before reaching archive entry names — `filepath.Base` ignores `\` on Linux, so a crafted header gave a Windows-side Zip Slip on `splitMode` conversions.
+- Upstream security fix: `extraHttpHeaders` scope matching now shares a per-conversion time budget and accepts at most 64 headers with a 1024-character `scope`.
+- Upstream security fix: Chromium WebSocket handshakes are filtered against the outbound policy, closing connections to hosts the SSRF policy otherwise blocks.
+- Upstream features (per-request, no chart config): `/forms/pdfengines/optimize` route and an `optimizeImages` option on the Chromium, LibreOffice, merge and split routes; repeated stamp/watermark fields to apply several in one request; a `selector` field to screenshot a single element; `titleBookmarks` for table-of-contents bookmarks when merging; awaited Promise-returning `waitForExpression`.
+- Upstream bug fixes (no chart-level config): LibreOffice returns `500` rather than `400` for server-side failures; `generateDocumentOutline` now enables `generateTaggedPdf` instead of silently doing nothing; the Chromium pinning proxy no longer latches after a start timeout; LibreOffice releases a document after a failed export; landscape single-page fits the page to its content; `.ppsx` and `.ppsm` are accepted; client-cancelled requests are classified `499`; scrolled workbooks render in full for `singlePageSheets`; an unresolvable outbound host returns `403` rather than `500`.
+- Bundled Chromium updated to `151.0.7922.71`; `pdfcpu` to `v0.15.0`; `unoconverter` to `v0.4.0`.
+
+## 1.23.0
+
+- Add `lifecycle` to set container lifecycle hooks. A `preStop` hook (e.g. `preStop: {sleep: {seconds: 5}}`) prevents dropped connections during HPA scale-down and rolling updates: an idle Gotenberg closes its listener immediately on SIGTERM, before Service endpoint removal has propagated.
+
 ## 1.22.0
 
 - Bump `gotenberg` version `8.32.0` -> `8.34.0` (via `8.33.0`).

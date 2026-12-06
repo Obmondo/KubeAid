@@ -2,11 +2,10 @@
 # init container command by templates/typed-resources.yaml. The Go init binary
 # implements the same waits for the non-legacy path.
 #
-# Reads MYSQL_HOST, MYSQL_PORT, INIT_DB_WAIT_TIMEOUT and INIT_MW_WAIT_TIMEOUT.
+# Reads MYSQL_HOST, MYSQL_PORT and INIT_DB_WAIT_TIMEOUT.
 
 DB_WAIT_INTERVAL=2
 DB_DNS_TIMEOUT=30
-MW_WAIT_INTERVAL=5
 
 # Also records the reason in the pod status, which survives a restart.
 fail() {
@@ -54,23 +53,4 @@ wait_for_db() {
         sleep "${DB_WAIT_INTERVAL}"
     done
     echo "The MySQL Server is up & running"
-}
-
-wait_for_middleware() {
-    local timeout="${INIT_MW_WAIT_TIMEOUT}"
-    local deadline=$((SECONDS + timeout))
-    local status
-
-    while true; do
-        status=$(curl -sLI -w '%{http_code}' http://localhost:8009/health -o /dev/null)
-        if [ "${status}" -eq 200 ]; then
-            echo "Middleware is up & running"
-            break
-        fi
-        echo "Middleware health status: ${status}"
-        if [ "${SECONDS}" -ge "${deadline}" ]; then
-            fail "The middleware did not become available within ${timeout}s. The last health check returned status ${status} - check the container log above for the reason it did not finish starting"
-        fi
-        sleep "${MW_WAIT_INTERVAL}"
-    done
 }

@@ -94,8 +94,11 @@ securityContext:
   # runAsNonRoot: true
   # runAsUser: 1000
 
-# -- Duration in seconds the pod waits to terminate gracefully.
+# -- Duration in seconds the pod waits to terminate gracefully. Covers the preStop sleep, the drain of in-flight requests and the remaining shut-down; the drain gets what is left after the preStop sleep and a 10 second reserve, at least 1 second (com.openexchange.connector.awaitShutDownSeconds).
 terminationGracePeriodSeconds: 60
+
+# -- Seconds a preStop hook waits before the shut-down starts, so that the pod is removed from Service endpoints and load balancers while it still serves requests. 0, or a value not below terminationGracePeriodSeconds, disables the hook.
+preStopSleepSeconds: 10
 
 # -- The priority class for pods
 priorityClassName: ""
@@ -133,12 +136,10 @@ enableInitialization: false
 # -- Whether to wait for configdb.
 enableDBConnectionCheck: true
 
-# -- Bounded readiness waits performed by the init container.
+# -- Bounded readiness wait performed by the init container.
 initWait:
   # -- How long to wait, in seconds, for the configdb to accept connections before failing the init container.
   dbTimeout: 300
-  # -- How long to wait, in seconds, for the middleware to come up during initial bootstrapping before failing the init container.
-  middlewareTimeout: 300
 
 # -- Whether to use the old bash style init scripts. This is necessary if you want to use bash style hooks instead of go binaries.
 useLegacyBashScripts: true
@@ -146,6 +147,12 @@ useLegacyBashScripts: true
 # -- Feature definition
 features:
   definitions:
+    # -- Account recovery definitions
+    # @default -- see `values.yaml`
+    account-recovery:
+      - open-xchange-account-recovery
+      - open-xchange-cloudplugins-account-recovery
+      - open-xchange-tet-extension
     # -- Admin definitions
     # @default -- see `values.yaml`
     admin:
@@ -227,6 +234,7 @@ features:
     scim: disabled
     mcp: disabled
     mobile-api: disabled
+    account-recovery: disabled
 
 # -- Packages
 # By default, all packages will be enabled. If a package is defined within a feature and that `feature` is disabled, the package will not be started UNLESS it is explicitly reactivated in this section.
@@ -246,6 +254,7 @@ packages:
     open-xchange-eas-provisioning: disabled
     open-xchange-eas-provisioning-mail: disabled
     open-xchange-eas-provisioning-sms: disabled
+    open-xchange-guard-backend-plugin-cassandra: disabled
     open-xchange-hostname-ldap: disabled
     open-xchange-hostname-config-cascade: disabled
     open-xchange-multifactor: disabled
@@ -256,6 +265,8 @@ packages:
     open-xchange-spamhandler-parallels: disabled
     open-xchange-saml-core: disabled
     open-xchange-sso: disabled
+    # Test helper (configuration changes without authentication for integration tests); never enable in production
+    open-xchange-test-helper: disabled
   # -- Whitelist
   # The whitelist stands in contrast to the blacklist approach. Packages listed here are added to the OX_WHITELISTED_PACKAGES variable.
   # This variable takes precedence over OX_BLACKLISTED_PACKAGES, causing the blacklist to be ignored.
@@ -304,6 +315,23 @@ resources:
     cpu: 1000m
     memory: 4096Mi
 
+# -- Starts the middleware container with more CPU and lowers it to `resources` once the pod is ready. The start is
+# CPU-bound: with a CPU limit of 500m it takes about four times as long as without a limit. Lowering resizes the pod in
+# place (Kubernetes 1.33 or later) without restarting the container. It needs an image of the same release as the chart
+# or later, as older ones keep the boosted CPU, and the chart's Role (`serviceAccount.create`, `rbac.create`), or else a
+# Role allowing to patch `pods/resize`. A container restart keeps the lowered CPU.
+startupCPUBoost:
+  # -- Whether to boost the CPU while the pod starts: `auto`, `true` or `false`. `auto` boosts only a CPU limit above
+  # the request, and only the limit, so that the pod is scheduled as without the boost; it needs Kubernetes 1.33 or
+  # later and the chart's Role. `true` also boosts without a limit or with a limit equal to the request, raising the
+  # request, so the pod is scheduled with the boosted request.
+  enabled: auto
+  # -- CPU while the pod starts. Raises a CPU limit to this value, and the request if it equals the limit or there is
+  # no limit; the configured values are never lowered.
+  cpu: "2"
+  # -- Seconds after which the CPU is lowered even if the pod has not become ready.
+  maxSeconds: 600
+
 javaOpts:
   # -- Extra JVM options appended verbatim (env `JAVA_OPTS_OTHER`). (For Compact Object Headers or
   # ZGC, prefer the `compactObjectHeaders`/`zgc` toggles below — not this field.)
@@ -329,6 +357,11 @@ javaOpts:
   # (~3-4G free) passed cleanly. Before enabling, size heap ≤ ~50% of resources.limits.memory AND
   # leave several GB free (e.g. a 4G heap wants an ≥8G limit). Validate under load before rollout.
   zgc: false
+  # -- Starts the JVM with the AOT cache the image ships (`JAVA_OPTS_AOT`, JEP 483): classes come
+  # pre-loaded and pre-linked, which cuts the middleware start by about 15 percent. The cache fits only
+  # G1 with Compact Object Headers and a heap below 32 GB; with `zgc` or without
+  # `compactObjectHeaders` the chart turns it off, as the JVM would ignore it and log errors.
+  aotCache: true
   # -- Caps glibc malloc arenas via the `MALLOC_ARENA_MAX` env var to bound native memory.
   # The many-threaded (virtual-thread) middleware otherwise retains ~1.2G in per-thread malloc
   # arenas; "2" cuts that back — bringing ZGC's non-heap native down to G1 level and letting ZGC
@@ -379,8 +412,9 @@ probe:
   readiness:
     # -- Enable the readiness probe
     enabled: true
-    # -- The readiness probe initial delay (in seconds)
-    initialDelaySeconds: 30
+    # -- The readiness probe initial delay (in seconds). The readiness probe only runs once the startup probe
+    # succeeded, so a longer delay would only hold back a pod that started faster than it.
+    initialDelaySeconds: 5
     # -- The readiness probe period (in seconds)
     periodSeconds: 5
     # -- The readiness probe failure threshold
@@ -399,11 +433,13 @@ probe:
     # -- Enable the startup probe
     enabled: true
     # -- The startup probe initial delay (in seconds)
-    initialDelaySeconds: 30
-    # -- The startup probe period (in seconds)
-    periodSeconds: 10
-    # -- The startup probe failure threshold
-    failureThreshold: 30
+    initialDelaySeconds: 10
+    # -- The startup probe period (in seconds). A short period lets a started pod become ready right away
+    # instead of up to a period later; the probe stops once it succeeded.
+    periodSeconds: 2
+    # -- The startup probe failure threshold. With the delay and period above, the middleware gets 330 seconds
+    # to start, as before.
+    failureThreshold: 160
     # -- Specifies the HTTP request to perform
     httpGet:
       # -- Path to access on the HTTP server
@@ -661,7 +697,8 @@ configuration:
       - name: com.openexchange.soap.cxf.logger
         level: 'WARN'
 
-# -- Properties
+# -- Properties, each set in the `.properties` file that already defines it (a commented-out entry is uncommented),
+# or in `additional.properties` if no file does.
 # @default -- see `values.yaml`
 properties:
   #  com.openexchange.some.prop: Some Value
@@ -677,13 +714,16 @@ secretProperties: {}
 #  com.openexchange.some.secret.prop: Some Secret Value
 #  com.openexchange.some.secret.prop2: Some Secret Value
 
-# -- Properties files
+# -- Properties pinned to one particular `.properties` file, keyed by the file's absolute path. The file is created if it
+# does not exist. Unlike `properties`, which are set in whichever file already defines them (or in `additional.properties`),
+# these go into the given file regardless of other files, so only use this for properties that must be in that file.
+# Complete files are provided through `yamlFiles` or `etcFiles` instead.
 propertiesFiles: {}
 #  /opt/open-xchange/etc/specific.properties:
 #    com.openexchange.some.specific.prop: Some Value
 #    com.openexchange.some.specific.prop2: Some Value
 
-# -- Secret properties files
+# -- Like `propertiesFiles`, but rendered into a secret.
 secretPropertiesFiles: {}
 #  /opt/open-xchange/etc/secret-specific.properties:
 #    com.openexchange.some.specific.secret.prop: Some Value
@@ -896,18 +936,23 @@ existingETCBinariesSecrets: []
 #  - my-first-etcbinaries
 #  - my-second-etcbinaries
 
-# -- YAML files
+# -- Complete YAML files below `/opt/open-xchange/etc`, keyed by the file name or a path relative to that directory,
+# with the content of the file as value. Use `secretYAMLFiles` for files holding credentials.
 yamlFiles: {}
-#  yamlFile1:
+#  example.yml:
 #    key: value
-#  relative/path/to/yamlFile2:
+#    section:
+#      key: value
+#  sub/directory/example.yml:
 #    key: value
 
-# -- Secret YAML files
+# -- Like `yamlFiles`, but rendered into a secret, e.g. for files holding credentials.
 secretYAMLFiles: {}
-#  yamlFile1:
+#  example.yml:
 #    key: value
-#  relative/path/to/yamlFile2:
+#    section:
+#      key: value
+#  sub/directory/example.yml:
 #    key: value
 
 # -- Name of an existing, self-managed secret (in the release namespace) holding additional YAML files.
@@ -956,12 +1001,12 @@ initContainer: {}
 
 # -- Pod Disruption Budget configuration
 pdb:
-  # -- Whether a PodDisruptionBudget should be created
-  create: false
-  # -- Minimum number or percentage of pods that must be available. Mutually exclusive with maxUnavailable. Examples: 1, "50%"
+  # -- Whether a PodDisruptionBudget should be created per type, so that voluntary disruptions like node drains stop only as many pods at once as allowed
+  create: true
+  # -- Minimum number or percentage of pods that must be available. Takes precedence over maxUnavailable. Examples: 1, "50%". Note that a value equal to the number of replicas blocks node drains.
   minAvailable: ""
-  # -- Maximum number or percentage of pods that can be unavailable. Mutually exclusive with minAvailable. Examples: 1, "25%"
-  maxUnavailable: ""
+  # -- Maximum number or percentage of pods that can be unavailable. Used unless minAvailable is set. Examples: 1, "25%"
+  maxUnavailable: 1
   # -- Policy for evicting unhealthy (not yet Ready) pods, rendered as `spec.unhealthyPodEvictionPolicy` (GA since Kubernetes 1.31). Leave empty to omit. Examples: "IfHealthyBudget", "AlwaysAllow"
   unhealthyPodEvictionPolicy: ""
 
@@ -982,6 +1027,31 @@ hpa:
   # -- Raw `spec.behavior` block (scale-up/scale-down policies), rendered verbatim. Leave empty to omit.
   behavior: {}
 
+# -- KEDA-based autoscaling, rendered per scaling type as a `ScaledObject` (needs KEDA in the cluster). KEDA then owns the replica count, so it is mutually exclusive with `hpa.create`. Can be overridden per role/type like any other value.
+keda:
+  # -- Whether a KEDA ScaledObject should be created for the type
+  enabled: false
+  # -- Lower bound for the number of replicas; at least 1, since the middleware cannot scale to zero
+  minReplicaCount: 2
+  # -- Upper bound for the number of replicas
+  maxReplicaCount: 10
+  # -- Seconds between two evaluations of the triggers
+  pollingInterval: 30
+  # -- Raw `spec.advanced.horizontalPodAutoscalerConfig.behavior` block (scale-up/scale-down policies), rendered verbatim. Leave empty to omit.
+  behavior: {}
+  prometheus:
+    # -- Address of the Prometheus server KEDA queries, e.g. `http://prometheus-operated.monitoring.svc:9090`. Required if KEDA is enabled.
+    serverAddress: ""
+    # -- Target average number of HTTP API requests in progress per pod, e.g. "20". Required if KEDA is enabled.
+    threshold: ""
+    # -- Prometheus query yielding the number of HTTP API requests in progress over all pods of the type. Leave empty for the default, which derives it from `appsuite_httpapi_requests_seconds_sum` of the pods named after the type.
+    query: ""
+    # -- Name of a KEDA `TriggerAuthentication` for the Prometheus server, if it needs one
+    authenticationRef: ""
+  cpu:
+    # -- Target average CPU utilization (percentage) as an additional trigger. Leave empty to omit. Needs CPU requests on the containers.
+    targetUtilizationPercentage: ""
+
 # -- Number of nodes
 replicas: 1
 defaultScaling:
@@ -992,7 +1062,6 @@ defaultScaling:
         - sync
         - admin
         - businessmobility
-        - request-analyzer
         - documents
 #scaling:
 #  nodes:
@@ -1044,6 +1113,10 @@ provisioningGateway:
   # `ContextRestoreService`, `ConsistencyService` and friends), which are not what a provisioning
   # client needs and which include operations such as starting an update run.
   #
+  # `MailFilterAdminService` is opt-in as well: it reads and changes the mail filter rules of any user
+  # in a context the caller administers, without that user's password. This list governs the gateway
+  # only; over gRPC and RMI the service is available to administrators anyway.
+  #
   # `MailCredentialAdminService` is opt-in too: it lists and releases the mail credentials the vault
   # keeps for a user, e.g. for snoozed mail or permanent push, without revealing what they hold.
   services:
@@ -1073,12 +1146,17 @@ provisioningGateway:
     # deleted. Also without a SOAP counterpart, and an HTTP-only caller would otherwise have no way
     # to reach it at all.
     - com.openexchange.grpc.provisioning.ChronosService
+    # data export (GDPR) tasks: reads and cancels the tasks of a user or a context, and submits,
+    # downloads and deletes an export on behalf of a user, which `listdataexports`,
+    # `canceldataexports`, `submitdataexport` and `downloaddataexport` offer over RMI. No SOAP
+    # counterpart either.
+    - com.openexchange.grpc.provisioning.DataExportService
   image:
     repository: envoyproxy/envoy
     # -- A fixed tag on purpose. A floating one (`v1.31-latest`) makes the gateway a different
     # binary from one pod restart to the next, which is not something to discover during an
     # incident. Bump deliberately.
-    tag: v1.31.9
+    tag: v1.40.2
     pullPolicy: IfNotPresent
   resources:
     requests:
@@ -1199,14 +1277,6 @@ roles:
           usm-eas: enabled
       properties:
         com.openexchange.usm.ox.url: http://localhost:8009/appsuite/api/
-  request-analyzer:
-    services:
-      - type: ClusterIP
-        ports:
-          - port: 80
-            targetPort: http
-            protocol: TCP
-            name: http
 
 extras:
   monitoring:
@@ -1303,4 +1373,4 @@ collabora-online:
   enabled: false
   image:
     repository: registry.open-xchange.com/appsuite-core-internal/3rdparty/collabora-online
-    tag: "26.04.2.3.1"
+    tag: "26.04.5.2.1"

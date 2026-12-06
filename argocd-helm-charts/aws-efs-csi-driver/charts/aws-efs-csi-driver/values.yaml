@@ -12,14 +12,14 @@ debugLogs: false
 
 image:
   repository: public.ecr.aws/efs-csi-driver/amazon/aws-efs-csi-driver
-  tag: "v3.6.0"
+  tag: "v4.0.0"
   pullPolicy: IfNotPresent
 
 sidecars:
   livenessProbe:
     image:
       repository: public.ecr.aws/csi-components/livenessprobe
-      tag: v2.20.0-eksbuild.5
+      tag: v2.20.0-eksbuild.6
       pullPolicy: IfNotPresent
     resources: {}
     securityContext:
@@ -28,16 +28,27 @@ sidecars:
   nodeDriverRegistrar:
     image:
       repository: public.ecr.aws/csi-components/csi-node-driver-registrar
-      tag: v2.18.0-eksbuild.5
+      tag: v2.18.0-eksbuild.6
       pullPolicy: IfNotPresent
     resources: {}
     securityContext:
       readOnlyRootFilesystem: true
       allowPrivilegeEscalation: false
+    # Registrar health endpoint (127.0.0.1:<healthPort>/healthz), also declared as a
+    # hostPort, so it must be free on the node. /healthz fails when the registration
+    # socket is missing or does not respond, and the liveness probe restarts the
+    # registrar. 0 turns off the endpoint, the port and the probe.
+    healthPort: 9810
+    # Registrar liveness probe. null turns off only the probe ({} is merged with these defaults).
+    livenessProbe:
+      initialDelaySeconds: 10
+      timeoutSeconds: 3
+      periodSeconds: 10
+      failureThreshold: 3
   csiProvisioner:
     image:
       repository: public.ecr.aws/csi-components/csi-provisioner
-      tag: v6.4.0-eksbuild.5
+      tag: v6.4.0-eksbuild.6
       pullPolicy: IfNotPresent
     resources: {}
     securityContext:
@@ -333,7 +344,13 @@ node:
   volumeMounts: []
   kubeletPath: /var/lib/kubelet
 
-  # rollingUpdate for node deamonset updateStrategy.
+  # updateStrategy for the node DaemonSet, rendered as is. Cannot be set together with
+  # node.rollingUpdate. With OnDelete, a change to the node pod spec (for example new
+  # resource requests) does not restart running pods. Each node gets the new pod when its
+  # efs-csi-node pod is deleted, for example when the node is replaced.
+  updateStrategy: {}
+  #  type: OnDelete
+  # rollingUpdate for node deamonset updateStrategy. Renders type: RollingUpdate.
   rollingUpdate: {}
   #  maxSurge: 0
   #  maxUnavailable: 20%

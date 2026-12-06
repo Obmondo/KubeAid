@@ -193,3 +193,150 @@ Usage: include "openobserve.podLabels" (list .Values.podLabels .Values.someCompo
 {{ $key | quote }}: {{ $value | quote }}
 {{- end }}
 {{- end }}
+
+{{/*
+Status page custom domains: the effective settings as JSON, the chart defaults under whatever the
+release supplies. A release upgraded with --reuse-values has no statusPageDomains block, or only the
+keys it set, because Helm reuses the old release's values and not the new chart's defaults; every
+template reads the block through this helper so that stays "off" instead of failing. Keep the
+defaults equal to values.yaml (the render tests compare them).
+Usage: {{- $spd := include "openobserve.statusPageDomainsCfg" . | fromJson }}
+*/}}
+{{- define "openobserve.statusPageDomainsCfg" -}}
+{{- $defaults := dict
+  "enabled" false
+  "target" ""
+  "ports" (dict "https" 5443 "http" 5088 "health" 5089)
+  "proxyProtocol" (dict "enabled" false "trustedCidrs" (list))
+  "probe" "listener"
+  "acmeDirectory" ""
+  "allowOrgs" (list)
+  "denyOrgs" (list)
+  "epoch" 1
+  "service" (dict "annotations" (dict) "httpsPort" 443 "httpPort" 80)
+  "preStopSeconds" 30
+-}}
+{{- $c := mustMergeOverwrite $defaults (deepCopy (.Values.statusPageDomains | default dict)) -}}
+{{- /* The JSON round trip turns every number into a float64, which holds whole numbers exactly only below 2^53, so an epoch that is exact here travels as a decimal string. Helm reads a --set integer as int64, exact at any size, and a values-file number as float64, already rounded from 2^53 up: that one stays a float64 and statusPageDomainsValidate rejects it. */ -}}
+{{- $e := $c.epoch -}}
+{{- if or (kindIs "int64" $e) (kindIs "int" $e) -}}
+{{- $_ := set $c "epoch" (printf "%d" (int64 $e)) -}}
+{{- else if and (kindIs "float64" $e) (eq (floor $e) $e) (lt $e 9007199254740992.0) -}}
+{{- $_ := set $c "epoch" (printf "%.0f" $e) -}}
+{{- end -}}
+{{- $c | toJson -}}
+{{- end }}
+
+{{/*
+Name of the status page domain Service. A fullname of up to 46 characters is
+used as it is. A longer one is cut to exactly 38 characters and followed by "-" and 8 characters of
+the hash of the whole fullname. That 47 character form can never equal an unmodified name, which is
+at most 46, so a short release cannot take the name of a shortened one, and the result stays within
+the 63 characters Kubernetes allows for a Service. Two releases that differ only after the cut get
+different hashes.
+*/}}
+{{- define "openobserve.domainListenerName" -}}
+{{- $f := include "openobserve.fullname" . -}}
+{{- if le (len $f) 46 -}}
+{{- printf "%s-domain-listener" $f -}}
+{{- else -}}
+{{- printf "%s-%s-domain-listener" ($f | trunc 38) (sha256sum $f | trunc 8) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Status page custom domains: fails the render when the feature is on without Enterprise or a target,
+or with a setting that Kubernetes or the app would only reject after the install. The chart holds no
+domain key: the app reads ZO_STATUS_PAGE_DOMAIN_ENCRYPTION_KEY or derives it from the master key.
+Included from configmap.yaml, which every OpenObserve workload hashes.
+Usage: {{- include "openobserve.statusPageDomainsValidate" (dict "cfg" $spd "Values" .Values) }}
+*/}}
+{{- define "openobserve.statusPageDomainsValidate" -}}
+{{- $c := .cfg -}}
+{{- $values := .Values -}}
+{{- if not $values.enterprise.enabled -}}
+{{- fail "statusPageDomains.enabled needs enterprise.enabled: the domain listener is part of OpenObserve Enterprise, and without it nothing answers on the listener ports." -}}
+{{- end -}}
+{{- if eq ($values.enterprise.parameters.O2_SUPER_CLUSTER_ENABLED | toString) "true" -}}
+{{- fail "statusPageDomains.enabled is incompatible with enterprise.parameters.O2_SUPER_CLUSTER_ENABLED=true: OpenObserve does not start the domain listener in super-cluster mode." -}}
+{{- end -}}
+{{- if not (has $c.probe (list "listener" "load_balancer")) -}}
+{{- fail (printf "statusPageDomains.probe must be \"listener\" or \"load_balancer\", got %q." (toString $c.probe)) -}}
+{{- end -}}
+{{- if not $c.target -}}
+{{- fail "statusPageDomains.target is required when statusPageDomains.enabled is true: set the hostname customers point their CNAME at." -}}
+{{- end -}}
+{{- /* Whole numbers only: a lossy conversion would turn 0.5 seconds into 0, or a port into a different one. */ -}}
+{{- $ports := dict "ports.https" $c.ports.https "ports.http" $c.ports.http "ports.health" $c.ports.health "service.httpsPort" $c.service.httpsPort "service.httpPort" $c.service.httpPort -}}
+{{- range $name, $v := $ports -}}
+{{- if not (and (kindIs "float64" $v) (eq (floor $v) $v) (ge $v 1.0) (le $v 65535.0)) -}}
+{{- fail (printf "statusPageDomains.%s must be a whole number from 1 to 65535, got %v." $name $v) -}}
+{{- end -}}
+{{- end -}}
+{{- /* The listener shares the pod with the main HTTP and gRPC servers, so these five ports must all differ. */ -}}
+{{- $taken := dict -}}
+{{- range list
+  (list "config.ZO_HTTP_PORT" $values.config.ZO_HTTP_PORT)
+  (list "config.ZO_GRPC_PORT" $values.config.ZO_GRPC_PORT)
+  (list "statusPageDomains.ports.https" $c.ports.https)
+  (list "statusPageDomains.ports.http" $c.ports.http)
+  (list "statusPageDomains.ports.health" $c.ports.health)
+-}}
+{{- $name := index . 0 -}}
+{{- $port := index . 1 | int64 | toString -}}
+{{- with get $taken $port -}}
+{{- fail (printf "%s and %s are both %s: every port of the pod must be different." . $name $port) -}}
+{{- end -}}
+{{- $_ := set $taken $port $name -}}
+{{- end -}}
+{{- if eq (int64 $c.service.httpsPort) (int64 $c.service.httpPort) -}}
+{{- fail (printf "statusPageDomains.service.httpsPort and statusPageDomains.service.httpPort are both %d: the Service needs two different ports." (int64 $c.service.httpsPort)) -}}
+{{- end -}}
+{{- /* 3600 seconds is the longest a cloud load balancer keeps a target it is removing. More than that only leaves pods in Terminating. */ -}}
+{{- $p := $c.preStopSeconds -}}
+{{- if not (and (kindIs "float64" $p) (eq (floor $p) $p) (ge $p 0.0) (le $p 3600.0)) -}}
+{{- fail (printf "statusPageDomains.preStopSeconds must be a whole number from 0 to 3600, got %v." $p) -}}
+{{- end -}}
+{{- /* A whole float64 reaches this point only at 2^53 or more (see statusPageDomainsCfg), where Helm has already rounded it. */ -}}
+{{- if and (kindIs "float64" $c.epoch) (eq (floor $c.epoch) $c.epoch) (ge $c.epoch 9007199254740992.0) -}}
+{{- fail "statusPageDomains.epoch is 9007199254740992 (2^53) or more and written as a number, which a values file cannot hold exactly: write it in quotes, for example epoch: \"9007199254740993\"." -}}
+{{- end -}}
+{{- $epoch := toString $c.epoch -}}
+{{- if not (regexMatch "^[0-9]+$" $epoch) -}}
+{{- fail (printf "statusPageDomains.epoch must be a non-negative whole number, got %v." $c.epoch) -}}
+{{- end -}}
+{{- /* The setting is a signed 64-bit integer; compare the decimal text, never a float. */ -}}
+{{- $digits := regexReplaceAll "^0+" $epoch "" -}}
+{{- if or (gt (len $digits) 19) (and (eq (len $digits) 19) (gt $digits "9223372036854775807")) -}}
+{{- fail (printf "statusPageDomains.epoch must not exceed 9223372036854775807, got %v." $c.epoch) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Container ports of the status page domain listener. The names differ from the main `http` port.
+This helper and the two below take the settings from statusPageDomainsCfg:
+{{- include "openobserve.statusPageDomainsPorts" $spd }}
+*/}}
+{{- define "openobserve.statusPageDomainsPorts" -}}
+- name: domain-https
+  containerPort: {{ int .ports.https }}
+- name: domain-http
+  containerPort: {{ int .ports.http }}
+- name: domain-health
+  containerPort: {{ int .ports.health }}
+{{- end }}
+
+{{/*
+preStop delay of a pod that runs the status page domain listener: it keeps serving until the load
+balancer has removed it. statusPageDomainsGracePeriod is the pod grace period that goes with it.
+*/}}
+{{- define "openobserve.statusPageDomainsLifecycle" -}}
+lifecycle:
+  preStop:
+    exec:
+      command: ["/bin/sh", "-c", "sleep {{ int .preStopSeconds }}"]
+{{- end }}
+
+{{- define "openobserve.statusPageDomainsGracePeriod" -}}
+{{- add (int .preStopSeconds) 30 -}}
+{{- end }}
