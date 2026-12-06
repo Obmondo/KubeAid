@@ -740,6 +740,16 @@ local kpBase =
               'alertmanager-main',
             ] else []
           ),
+          // Without this, alertmanager_notifications_total/_failed_total only carry an
+          // `integration` label (webhook/email/...), not which receiver - so
+          // AlertmanagerClusterFailedToSendAlerts can't tell the "obmondo" webhook apart
+          // from any other webhook receiver on the same cluster. See
+          // https://github.com/prometheus/alertmanager/issues/2527.
+          additionalArgs: (
+            if std.objectHas(vars, 'connect_obmondo') && vars.connect_obmondo then [
+              { name: 'enable-feature', value: 'receiver-name-in-metrics' },
+            ] else []
+          ),
           storage+: {
             volumeClaimTemplate: {
               metadata: {
@@ -1001,6 +1011,10 @@ local kp = kpBase {
 { 'prometheus-operator-prometheusRule': kp.prometheusOperator.prometheusRule } +
 { 'kube-prometheus-prometheusRule': kp.kubePrometheus.prometheusRule } +
 { ['alertmanager-' + name]: kp.alertmanager[name] for name in std.objectFields(kp.alertmanager) } +
+// Ordering matters! This next object **has** to come after the blanket
+// inclusion of `kp.alertmanager` above -- otherwise we'll overwrite the object
+// and remove our filtering. See alertmanager-receiver-scoping.jsonnet for why.
+(import 'alertmanager-receiver-scoping.jsonnet')(vars, kp) +
 (if vars['blackbox-exporter'] then { ['blackbox-exporter-' + name]: kp.blackboxExporter[name] for name in std.objectFields(kp.blackboxExporter) } else {}) +
 { ['grafana-' + name]: kp.grafana[name] for name in std.objectFields(kp.grafana) } +
 { ['kube-state-metrics-' + name]: if name == 'deployment' then kp.kubeStateMetrics[name] {
