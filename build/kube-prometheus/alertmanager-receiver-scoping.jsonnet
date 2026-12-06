@@ -28,24 +28,24 @@ function(vars, kp)
                           rule {
                             annotations+: {
                               description: 'The minimum notification failure rate to %s (%s) sent from any instance in the %s cluster is %s.' % [
-                                '{{ $labels.receiver }}', '{{ $labels.integration }}', '{{$labels.job}}', '{{ $value | humanizePercentage }}',
+                                '{{ $labels.receiver_name }}', '{{ $labels.integration }}', '{{$labels.job}}', '{{ $value | humanizePercentage }}',
                               ],
                             },
                             expr: std.strReplace(
-                              std.strReplace(rule.expr, 'integration=~`.*`', 'receiver="obmondo"'),
-                              'by (namespace,service, integration)', 'by (namespace,service, receiver, integration)'
+                              std.strReplace(rule.expr, 'integration=~`.*`', 'receiver_name="obmondo"'),
+                              'by (namespace,service, integration)', 'by (namespace,service, receiver_name, integration)'
                             ),
                           }
                         else if rule.alert == 'AlertmanagerClusterFailedToSendAlerts' && rule.labels.severity == 'warning' then
                           rule {
                             annotations+: {
                               description: 'The minimum notification failure rate to %s (%s) sent from any instance in the %s cluster is %s.' % [
-                                '{{ $labels.receiver }}', '{{ $labels.integration }}', '{{$labels.job}}', '{{ $value | humanizePercentage }}',
+                                '{{ $labels.receiver_name }}', '{{ $labels.integration }}', '{{$labels.job}}', '{{ $value | humanizePercentage }}',
                               ],
                             },
                             expr: std.strReplace(
-                              std.strReplace(rule.expr, 'integration!~`.*`', 'receiver!="obmondo"'),
-                              'by (namespace,service, integration)', 'by (namespace,service, receiver, integration)'
+                              std.strReplace(rule.expr, 'integration!~`.*`', 'receiver_name!="obmondo"'),
+                              'by (namespace,service, integration)', 'by (namespace,service, receiver_name, integration)'
                             ),
                           }
                         else
