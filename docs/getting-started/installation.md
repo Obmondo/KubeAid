@@ -194,6 +194,10 @@ export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
+**Local K3D & macOS paths:** For a **Local K3D** cluster, the K3D cluster is both management and workload cluster, so
+the kubeconfig is `kubeconfigs/management/host.yaml` instead of `kubeconfigs/main.yaml`. On macOS, replace `~/.config`
+with `~/Library/Application Support`.
+
 > **VPN-type clusters** (`cluster.type: vpn`, with NetBird/Keycloak): after bootstrap the public kube-apiserver
 > load balancer is **disabled** and API access moves to the NetBird mesh - the generic kubeconfig flow above
 > doesn't apply. Follow the

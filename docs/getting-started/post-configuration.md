@@ -8,6 +8,8 @@ These steps are **the same for all providers**.
 ### Check Cluster Status
 
 ```bash
+# On Linux (for Local K3D, use kubeconfigs/management/host.yaml instead;
+# on macOS, replace ~/.config with ~/Library/Application Support)
 export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
 
 # Verify cluster info
@@ -208,5 +210,5 @@ Everything the CLI produces lives in the cluster's directory under `~/.config/ku
 (on macOS: `~/Library/Application Support/kubeaid-cli/<cluster>/`):
 
 - **Bootstrap logs:** `<cluster>/logs/` (one timestamped file per run)
-- **Kubeconfig:** `<cluster>/kubeconfigs/main.yaml`
+- **Kubeconfig:** `<cluster>/kubeconfigs/main.yaml` (or `<cluster>/kubeconfigs/management/host.yaml` for Local K3D)
 - **Configuration files:** `<cluster>/configs/`

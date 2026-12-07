@@ -115,6 +115,8 @@ kubeaid-cli cluster bootstrap
 # 4. Access the cluster — bootstrap ends by printing the exact export line
 #    for your platform and provider; on Linux it looks like:
 export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+#    (for Local K3D, use kubeconfigs/management/host.yaml instead;
+#     on macOS, replace ~/.config with ~/Library/Application Support)
 kubectl cluster-info
 ```
 
