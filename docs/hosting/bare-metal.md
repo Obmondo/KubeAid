@@ -22,9 +22,9 @@ This page covers generic SSH-only bare metal. Hetzner Bare Metal is provisioned 
 ### Common Requirements
 
 - Fork the [KubeAid Config](https://github.com/Obmondo/kubeaid-config) repository
-- Git provider credentials (e.g., [GitHub
-  PAT](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
-  with write access)
+- SSH access to your Git repositories — `kubeaid-cli` and ArgoCD use **SSH only** (PATs are not used): an operator SSH
+  keypair (or `ssh-agent`) with write access, plus a read-only ArgoCD deploy key (see
+  [Git Access (SSH-only)](../getting-started/prerequisites.md#git-access-ssh-only))
 - [Docker](https://www.docker.com/products/docker-desktop/) running locally
 
 ### Server Requirements
@@ -43,13 +43,23 @@ Each server must meet these prerequisites:
 
 ## Install KubeAid CLI
 
-```bash
-KUBEAID_CLI_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/kubeaid-cli/releases/latest" | jq -r .tag_name)
-OS=$([ "$(uname -s)" = "Linux" ] && echo "linux" || echo "darwin")
-CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
+Run the official install script:
 
-wget "https://github.com/Obmondo/kubeaid-cli/releases/download/${KUBEAID_CLI_VERSION}/kubeaid-cli-${KUBEAID_CLI_VERSION}-${OS}-${CPU_ARCHITECTURE}"
-sudo mv kubeaid-cli-${KUBEAID_CLI_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/kubeaid-cli
+```bash
+curl -fsSL https://raw.githubusercontent.com/Obmondo/kubeaid-cli/main/scripts/install.sh | sh
+```
+
+Or download and extract the release tarball directly (see
+[Installing KubeAid CLI](../getting-started/installation.md#installing-kubeaid-cli) for `.deb`/`.rpm`/`.apk`
+packages, Homebrew, and Nix):
+
+```bash
+OS=$([ "$(uname -s)" = "Linux" ] && echo "Linux" || echo "Darwin")
+ARCH=$([ "$(uname -m)" = "x86_64" ] && echo "x86_64" || echo "arm64")
+
+wget "https://github.com/Obmondo/kubeaid-cli/releases/latest/download/kubeaid-cli_${OS}_${ARCH}.tar.gz"
+tar -xzf "kubeaid-cli_${OS}_${ARCH}.tar.gz" kubeaid-cli
+sudo mv kubeaid-cli /usr/local/bin/kubeaid-cli
 sudo chmod +x /usr/local/bin/kubeaid-cli
 ```
 
@@ -64,12 +74,13 @@ kubeaid-cli config generate
 # Bootstrap the cluster
 kubeaid-cli cluster bootstrap --cluster-name <cluster>
 
-# Access the cluster
+# Access the cluster (on macOS, replace ~/.config with ~/Library/Application Support)
 export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
-Logs are saved in `~/.config/kubeaid-cli/<cluster>/logs`. Access the ArgoCD and Grafana dashboards.
+Logs are saved in `~/.config/kubeaid-cli/<cluster>/logs` (or `~/Library/Application Support/kubeaid-cli/<cluster>/logs`
+on macOS). Access the ArgoCD and Grafana dashboards.
 
 ## Cleanup
 
