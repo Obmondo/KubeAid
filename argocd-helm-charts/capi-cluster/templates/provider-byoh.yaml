@@ -1,0 +1,73 @@
+{{- if (.Values.provider).byoh }}
+
+{{- $name := "byoh" }}
+{{- /* Not capi-cluster like the other providers: BYOH's ByoHost webhook only lets the
+     controller's ServiceAccount through as system:serviceaccount:byoh-system:byoh-controller-manager
+     (hard-coded upstream), so the controller has to run in byoh-system. The workload's Cluster API
+     objects still live in capi-cluster; BYOH watches every namespace. */ -}}
+{{- $namespace := "byoh-system" }}
+{{- $version := .Values.global.byoh.version }}
+{{- $dir := printf "files/byoh/%s" $version }}
+{{- $components := .Files.Get (printf "%s/infrastructure-components.yaml" $dir) }}
+{{- if not $components }}
+{{- fail (printf "no vendored BYOH components for global.byoh.version %q: run files/byoh/generate.sh %s" $version $version) }}
+{{- end }}
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $namespace }}
+---
+# Platform9 doesn't attach infrastructure-components.yaml to its releases, so
+# the operator reads the vendored copy from this ConfigMap (see
+# files/byoh/generate.sh).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: byoh-{{ $version }}
+  namespace: {{ $namespace }}
+  labels:
+    provider.cluster.x-k8s.io/name: {{ $name }}
+    provider.cluster.x-k8s.io/type: infrastructure
+    provider.cluster.x-k8s.io/version: {{ $version }}
+  annotations:
+    # The components are ~100KB: too big for client-side apply's
+    # last-applied-configuration annotation.
+    argocd.argoproj.io/sync-options: ServerSideApply=true
+data:
+  metadata: |
+    {{- .Files.Get (printf "%s/metadata.yaml" $dir) | nindent 4 }}
+  components: |
+    {{- $components | nindent 4 }}
+---
+apiVersion: operator.cluster.x-k8s.io/v1alpha2
+kind: InfrastructureProvider
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+spec:
+  version: {{ $version }}
+  fetchConfig:
+    selector:
+      matchLabels:
+        provider.cluster.x-k8s.io/name: {{ $name }}
+        provider.cluster.x-k8s.io/type: infrastructure
+  {{- /* Pinned to the control plane like CAPA and CAPZ : after the pivot the cluster manages
+       itself, and BYOH replaces worker nodes in place (no spare host), so a controller on a worker
+       could drain itself away mid-rollout and nothing would be left to provision the
+       replacement. */}}
+  {{- $deployment := dict
+        "nodeSelector" (dict "node-role.kubernetes.io/control-plane" "")
+        "tolerations" (list (dict "key" "node-role.kubernetes.io/control-plane" "operator" "Exists" "effect" "NoSchedule")) }}
+  {{- $deployment = mergeOverwrite $deployment (deepCopy (.Values.global.byoh.deployment | default dict)) }}
+  deployment:
+    {{- toYaml $deployment | nindent 4 }}
+    {{- with .Values.global.byoh.image }}
+    containers:
+      - name: manager
+        imageUrl: {{ . }}
+    {{- end }}
+  # No spec.manager: every manager field becomes a controller flag (e.g.
+  # cacheNamespace -> --namespace), and BYOH's manager doesn't define them,
+  # so it would exit on "flag provided but not defined".
+{{- end }}
