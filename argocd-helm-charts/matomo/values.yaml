@@ -58,6 +58,14 @@ mariadb:
   image: "mariadb:latest"
   imagePullPolicy: IfNotPresent
   imagePullSecrets: [] # @schema item: object
+  # Pod security context of the MariaDB pod, passed to the MariaDB resource as is.
+  # On Ubuntu 26.04 nodes (AppArmor 5) containerd's default AppArmor profile stops
+  # mariadbd from signalling itself, and the first start hangs in mariadb-install-db.
+  # There, set:
+  #   podSecurityContext:
+  #     appArmorProfile:
+  #       type: Unconfined
+  podSecurityContext: {}
   username: matomo
   passwordSecretKeyRef:
     name: matomo-user

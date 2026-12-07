@@ -20,6 +20,11 @@ spec:
   securityContext:
     allowPrivilegeEscalation: false
 
+  {{- with .Values.mariadb.podSecurityContext }}
+  podSecurityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+
   # the first start creates the system tables, which takes minutes on network storage
   startupProbe:
     failureThreshold: 30
