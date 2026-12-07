@@ -1,0 +1,12 @@
+{{/* The bootstrap config MachinePool.yaml's configRef names: a MachinePool
+     bootstraps from a KubeadmConfig, not a KubeadmConfigTemplate. */}}
+{{- if and (not .Values.eks) (.Values.global.capa).enableMachinePools }}
+{{- range $index, $nodeGroup := $.Values.nodeGroups }}
+---
+apiVersion: bootstrap.cluster.x-k8s.io/v1beta2
+kind: KubeadmConfig
+metadata:
+  name: {{ printf "%s-%s" $.Values.global.clusterName $nodeGroup.name }}
+spec: {{- include "aws.workerKubeadmConfigSpec" (dict "root" $ "nodeGroup" $nodeGroup) | nindent 2 }}
+{{- end }}
+{{- end }}

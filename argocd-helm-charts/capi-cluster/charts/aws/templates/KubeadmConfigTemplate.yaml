@@ -7,23 +7,6 @@ metadata:
   name: {{ printf "%s-%s" $.Values.global.clusterName $nodeGroup.name }}
 spec:
   template:
-    spec:
-      joinConfiguration:
-        nodeRegistration:
-          kubeletExtraArgs:
-            - name: cloud-provider
-              value: external
-          name: '{{"{{"}} ds.meta_data.local_hostname {{"}}"}}'
-          {{- if $nodeGroup.taints }}
-          taints: {{- toYaml $nodeGroup.taints | nindent 10 }}
-          {{- end }}
-      {{- if (gt (len $.Values.global.additionalUsers) 0) }}
-      users:
-        {{- range $index, $additionalUser := $.Values.global.additionalUsers }}
-        - name: {{ $additionalUser.name }}
-          sshAuthorizedKeys:
-            - {{ $additionalUser.sshPublicKey }}
-        {{- end }}
-      {{- end }}
+    spec: {{- include "aws.workerKubeadmConfigSpec" (dict "root" $ "nodeGroup" $nodeGroup) | nindent 6 }}
 {{- end }}
 {{- end }}
