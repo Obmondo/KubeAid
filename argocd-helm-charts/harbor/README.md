@@ -389,6 +389,23 @@ spec:
 
 See [example ArgoCD Application with ignoreDifferences](examples/argocd-application-ignore-drift.yaml).
 
+## Image CVEs
+
+Trivy (and the `ClusterVulnerabilityBacklog` alert) can report critical CVEs in the `goharbor/*` images even on the newest Harbor release. These usually come from OS packages in goharbor's shared Photon base image (`goharbor/photon`), not from Harbor itself.
+
+- goharbor rebuilds that base image when Photon ships a fix, but the release images are only rebuilt on a new Harbor release. A fix in Photon therefore reaches us only with the next goharbor patch release.
+- Upstream does not accept Dockerfile patches that update packages on top of the base image (for example `tdnf update`), since the base image is meant to be the single refresh point. A PR to goharbor will not clear these CVEs.
+- We don't patch or rebuild the goharbor images ourselves. Once goharbor publishes the patch release and its helm chart, bump the `harbor` dependency in [Chart.yaml](Chart.yaml) and clusters pick it up with their next KubeAid upgrade.
+
+To check where the CVEs come from, scan the image and look at the package names. If they are OS packages (curl, krb5, zlib, ...) and the newest goharbor release shows the same ones, wait for the next upstream release:
+
+```sh
+trivy image --severity CRITICAL --ignore-unfixed goharbor/harbor-core:<tag>
+kubectl --context <cluster> -n harbor get vulnerabilityreports -o wide
+```
+
+Example: [goharbor/harbor#24545](https://github.com/goharbor/harbor/issues/24545) asks for patch releases that pick up curl 8.23.0 from the rebuilt Photon base.
+
 ## Docs
 
 - [Host your own central registry with KubeAid](../../docs/guides/harbor-registry.md) — deploying Harbor with KubeAid.
