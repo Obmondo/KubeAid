@@ -1,0 +1,44 @@
+rule_files:
+  - prometheus.yaml
+
+tests:
+  # (1) No etcd target at all -> fires after 15m
+  - interval: 1m
+    external_labels:
+      prometheus: monitoring/k8s
+    input_series:
+      - series: 'up{job="kubelet", instance="10.0.0.1:10250"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EtcdMetricsAbsent
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: EtcdMetricsAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              alert_id: EtcdMetricsAbsent
+            exp_annotations:
+              summary: 'Prometheus scrapes no etcd targets, so all etcd alerts are silent.'
+              description: 'Prometheus monitoring/k8s has no etcd target matching {job=~".*etcd.*"}, so no etcd metrics are collected and no etcd alert can fire. On kubeadm clusters, check that the etcd EndpointSlice in kube-system lists the control plane nodes (etcd_metrics.endpoints in the cluster vars).'
+
+  # (2) etcd targets scraped -> does not fire
+  - interval: 1m
+    input_series:
+      - series: 'up{job="etcd", instance="10.0.0.4:2381"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: EtcdMetricsAbsent
+        exp_alerts: []
+
+  # (3) etcd target down but still scraped (up == 0) -> does not fire; etcd's own alerts cover that
+  - interval: 1m
+    input_series:
+      - series: 'up{job="etcd", instance="10.0.0.4:2381"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: EtcdMetricsAbsent
+        exp_alerts: []

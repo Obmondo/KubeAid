@@ -78,7 +78,8 @@ local mixins = remove_nulls([
   ),
   addMixin(
     'etcd',
-    (import 'github.com/etcd-io/etcd/contrib/mixin/mixin.libsonnet'),
+    (import 'github.com/etcd-io/etcd/contrib/mixin/mixin.libsonnet') +
+    (import 'mixins/etcd-metrics-absent/mixin.libsonnet'),
     vars,
   ),
   addMixin(
