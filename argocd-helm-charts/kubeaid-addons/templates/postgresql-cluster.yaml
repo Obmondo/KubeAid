@@ -61,6 +61,14 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 
+  {{- with $postgresql.parameters }}
+  postgresql:
+    parameters:
+      {{- range $name, $value := . }}
+      {{ $name }}: {{ $value | toString | quote }}
+      {{- end }}
+  {{- end }}
+
   storage:
     size: {{ $postgresql.size }}
     {{- if $postgresql.storageClass }}
