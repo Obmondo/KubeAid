@@ -7,16 +7,19 @@ metadata:
   name: {{ .Values.global.clusterName }}-kcp-unhealthy
 spec:
   clusterName: {{ .Values.global.clusterName }}
-  maxUnhealthy: 100%
   selector:
     matchLabels:
       cluster.x-k8s.io/cluster-name: {{ .Values.global.clusterName }}
       cluster.x-k8s.io/control-plane: ""
-  unhealthyConditions:
-    - type: Ready
-      status: Unknown
-      timeout: 5m0s
-    - type: Ready
-      status: "False"
-      timeout: 5m0s
+  checks:
+    unhealthyNodeConditions:
+      - type: Ready
+        status: Unknown
+        timeoutSeconds: 300
+      - type: Ready
+        status: "False"
+        timeoutSeconds: 300
+  remediation:
+    triggerIf:
+      unhealthyLessThanOrEqualTo: 100%
 {{- end }}

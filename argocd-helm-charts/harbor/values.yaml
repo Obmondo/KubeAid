@@ -169,3 +169,17 @@ redis:
   replicas: 3
   name: harbor-redis
   storage: 4Gi
+  # No CPU limit: throttling made redis miss its 1s liveness probe and
+  # restart in a loop, taking jobservice down with it.
+  resources:
+    requests:
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  # Extra redis.conf lines, appended through the operator's additionalRedisConfig.
+  # Set maxmemory below limits.memory so Redis rejects writes instead of being
+  # OOM-killed, e.g.:
+  #   config: |
+  #     maxmemory 200mb
+  #     maxmemory-policy noeviction
+  config: ""

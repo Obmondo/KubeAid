@@ -1,0 +1,40 @@
+# Example values for a self-managed (kubeadm) AWS cluster: KubeadmControlPlane
+# on AWSMachineTemplates, workers as MachineDeployments bootstrapped via
+# KubeadmConfigTemplate. This is what kubeaid-cli renders when eks is false.
+eks: false
+secretName: cloud-credentials
+sshKeyName: demo
+region: eu-west-1
+bastion:
+  enabled: false
+vpc:
+  cidrBlock: 10.14.0.0/22
+pods:
+  cidrBlock: 10.244.0.0/16
+controlPlane:
+  loadBalancer:
+    loadBalancerType: nlb
+    scheme: internet-facing
+  region: eu-west-1
+  replicas: 3
+  instanceType: t3.large
+  ami:
+    id: ami-0123456789abcdef0
+  apiServer:
+    extraArgs:
+      oidc-issuer-url: https://keycloak.acme.com/realms/demo
+      oidc-client-id: kubernetes
+    extraVolumes: []
+    files: []
+nodeGroups:
+  - name: workers
+    minSize: 3
+    maxSize: 6
+    instanceType: t3.large
+    rootVolumeSize: 50
+    ami:
+      id: ami-0123456789abcdef0
+    sshKeyName: demo
+    labels:
+      node.cluster.x-k8s.io/nodegroup: workers
+    taints: []

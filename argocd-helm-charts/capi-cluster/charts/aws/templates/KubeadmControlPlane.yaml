@@ -8,23 +8,33 @@ metadata:
 spec:
   kubeadmConfigSpec:
     clusterConfiguration:
+      {{- with (.Values.controlPlane).apiServer }}
+      {{- if or .extraArgs .extraVolumes }}
       apiServer:
+        {{- /* kubeaid-cli renders extraArgs as a map; v1beta2 wants a {name, value} list. */}}
+        {{- with .extraArgs }}
         extraArgs:
-          cloud-provider: external
-          {{- if ((.Values.controlPlane).apiServer).extraArgs }}
-          {{- ((.Values.controlPlane).apiServer).extraArgs | toYaml | nindent 10 }}
+          {{- range $name, $value := . }}
+          - name: {{ $name }}
+            value: {{ $value | quote }}
           {{- end }}
-        {{- if ((.Values.controlPlane).apiServer).extraVolumes }}
-        extraVolumes: {{- ((.Values.controlPlane).apiServer).extraVolumes | toYaml | nindent 10 }}
         {{- end }}
+        {{- with .extraVolumes }}
+        extraVolumes: {{- toYaml . | nindent 10 }}
+        {{- end }}
+      {{- end }}
+      {{- end }}
       etcd:
         local:
           extraArgs:
-            metrics: extensive
-            listen-metrics-urls: "http://0.0.0.0:9081"
+            - name: metrics
+              value: extensive
+            - name: listen-metrics-urls
+              value: "http://0.0.0.0:9081"
       controllerManager:
         extraArgs:
-          cloud-provider: external
+          - name: cloud-provider
+            value: external
     {{- if ((.Values.controlPlane).apiServer).files }}
     files: {{- ((.Values.controlPlane).apiServer).files | toYaml | nindent 6 }}
     {{- end }}
@@ -33,12 +43,14 @@ spec:
         - addon/kube-proxy
       nodeRegistration:
         kubeletExtraArgs:
-          cloud-provider: external
+          - name: cloud-provider
+            value: external
         name: '{{"{{"}} ds.meta_data.local_hostname {{"}}"}}'
     joinConfiguration:
       nodeRegistration:
         kubeletExtraArgs:
-          cloud-provider: external
+          - name: cloud-provider
+            value: external
         name: '{{"{{"}} ds.meta_data.local_hostname {{"}}"}}'
     postKubeadmCommands:
       # Install Helm.
@@ -71,10 +83,11 @@ spec:
       {{- end }}
     {{- end }}
   machineTemplate:
-    infrastructureRef:
-      apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
-      kind: AWSMachineTemplate
-      name: {{ .Values.global.clusterName }}-control-plane
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: AWSMachineTemplate
+        name: {{ .Values.global.clusterName }}-control-plane
   replicas: {{ .Values.controlPlane.replicas }}
   version: {{ .Values.global.kubernetes.version }}
 {{- end }}

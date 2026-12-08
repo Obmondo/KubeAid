@@ -1,0 +1,62 @@
+# etcdbrctl from gardener/etcd-backup-restore, run in snapshot mode against kubeadm's etcd.
+
+image:
+  repository: europe-docker.pkg.dev/gardener-project/releases/gardener/etcdbrctl
+  # Leave empty to follow the chart appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+s3:
+  # Bucket for this cluster's snapshots. Required. Use a bucket for this cluster alone: a
+  # snapshot holds every Secret in the cluster.
+  bucket: ""
+  # Snapshots go under <prefix>/v2/. Keep one etcd history per prefix: a rebuilt cluster gets a
+  # new prefix.
+  prefix: etcd
+  # Endpoint of an S3-compatible store, e.g. https://s3.example.com. Leave empty for AWS S3.
+  endpoint: ""
+  # Secret in the release namespace, mounted as etcdbrctl's credentials directory.
+  # Required keys: accessKeyID, secretAccessKey, region.
+  # Optional keys: s3ForcePathStyle, trustedCaCert, sseCustomerKey with sseCustomerAlgorithm.
+  secretName: etcd-backup-s3
+
+snapshot:
+  # Cron schedule (UTC) for full snapshots.
+  fullSchedule: "0 */1 * * *"
+  # Interval between delta snapshots: the most data a restore can lose.
+  deltaPeriod: 60s
+  compression:
+    enabled: true
+    # gzip, zlib or lzw.
+    policy: gzip
+  garbageCollection:
+    # Exponential keeps hourly full snapshots for a day, daily ones for a week and weekly ones
+    # for four weeks. LimitBased keeps the newest maxBackups full snapshots.
+    policy: Exponential
+    maxBackups: 7
+    period: 1m
+
+# Cron schedule (UTC) on which etcdbrctl defragments every etcd member, followers first.
+defragmentationSchedule: "0 0 */3 * *"
+
+# kubeadm's local etcd endpoint and the host files the pod reads to reach it.
+etcd:
+  endpoint: https://127.0.0.1:2379
+  caFile: /etc/kubernetes/pki/etcd/ca.crt
+  certFile: /etc/kubernetes/pki/etcd/healthcheck-client.crt
+  keyFile: /etc/kubernetes/pki/etcd/healthcheck-client.key
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 128Mi
+  limits:
+    memory: 1Gi
+
+nodeSelector:
+  node-role.kubernetes.io/control-plane: ""
+
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule

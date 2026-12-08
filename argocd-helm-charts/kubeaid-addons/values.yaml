@@ -90,6 +90,23 @@ global:
     # -- REFER : https://cloudnative-pg.io/docs/1.27/scheduling/#requiring-pod-anti-affinity.
     podAntiAffinityType: required
 
+    # -- Pod securityContext for every pod CNPG creates (instances and the
+    # initdb/join jobs). Empty keeps the operator default. When set it replaces
+    # that default instead of merging into it, so restate runAsUser/runAsGroup/
+    # fsGroup 26, runAsNonRoot and seccompProfile. Use it to set an
+    # appArmorProfile on nodes whose container AppArmor profile breaks postgres.
+    podSecurityContext: {}
+
+    # -- postgresql.conf settings, passed to the Cluster's spec.postgresql.parameters.
+    # Empty keeps the postgres defaults (shared_buffers 128MB, max_connections 100),
+    # which are too small for large databases. CNPG rejects a few settings it
+    # manages itself (listen_addresses, port, wal_level, ...). Quote numbers,
+    # helm turns big unquoted ones into 1e+06. Example:
+    #   shared_buffers: 512MB
+    #   effective_cache_size: 1536MB
+    #   max_connections: "200"
+    parameters: {}
+
     # -- Primary database name created during initdb
     database: app
 
@@ -263,6 +280,9 @@ global:
     # MongoDBCommunity without this chart provisioning one.
     logicalbackup:
       enabled: false
+      # image:
+      #   repository: ghcr.io/obmondo/mongodb-backup
+      #   tag: v1.3.0
       # schedule: "45 03 * * *"
       # provider: s3                 # "s3" or "az"
       # secretName: ""               # holds MONGO_URI, MONGO_COMPLETE, and (s3) AWS_SECRET_ACCESS_KEY / (az) AZURE_*

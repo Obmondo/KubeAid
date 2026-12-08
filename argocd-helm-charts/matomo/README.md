@@ -49,6 +49,17 @@ With `mariadb.enabled: true` the chart creates a MariaDB through mariadb-operato
 `mariadb.storage.storageClassName`. On our clusters rook-ceph once made the MariaDB probes fail because the
 root password did not get set, and `zfs-localpv` was used instead.
 
+On Ubuntu 26.04 nodes (AppArmor 5), containerd's default AppArmor profile stops `mariadbd` from signalling
+itself. The first start then hangs in `mariadb-install-db`, and the node's kernel log shows
+`apparmor="DENIED" operation="signal" ... comm="mariadbd"`. Run the MariaDB pod unconfined there:
+
+```yaml
+mariadb:
+  podSecurityContext:
+    appArmorProfile:
+      type: Unconfined
+```
+
 Daily dumps are off by default. To turn them on, set `mariadb.logicalbackup.enabled: true` and
 `mariadb.logicalbackup.provider` to `s3` (with `s3bucket`, `s3endpoint` and a `matomo-mariadb-pod-env` Secret
 holding `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`) or `az`. The chart refuses to render with backups on
@@ -78,6 +89,7 @@ name, user and password in the web installer. Backups of that database are up to
 | `mariadb.storage.storageClassName` | `""` | Empty uses the cluster's default storage class. |
 | `mariadb.storage.size` | `1Gi` | Can be resized while in use. |
 | `mariadb.imagePullSecrets` | `[]` | Pull secrets for the MariaDB image, e.g. `[{name: registry}]`. |
+| `mariadb.podSecurityContext` | `{}` | Pod security context of the MariaDB pod, e.g. `appArmorProfile: {type: Unconfined}` on Ubuntu 26.04 nodes. |
 | `mariadb.logicalbackup.enabled` | `false` | Daily dump CronJob, at `30 00 * * *` by default. Needs `provider`. |
 
 ## Fresh install

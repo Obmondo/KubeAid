@@ -7,6 +7,7 @@ name: Helm Unittest
       - synchronize
       - reopened
     paths:
+      - 'argocd-helm-charts/argo-cd/**'
       - 'argocd-helm-charts/capi-cluster/**'
       - 'argocd-helm-charts/cilium/**'
       - 'argocd-helm-charts/crossplane/**'
@@ -59,6 +60,15 @@ jobs:
             -v "$PWD/argocd-helm-charts:/apps" \
             helmunittest/helm-unittest:latest \
             cilium
+
+      - name: Run helm-unittest on the argo-cd chart
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "$PWD/argocd-helm-charts:/apps" \
+            helmunittest/helm-unittest:latest \
+            argo-cd
 
       - name: Run helm-unittest on the kubeaid-agent chart
         run: |
