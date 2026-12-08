@@ -10,8 +10,19 @@ tests:
       # last run at t=0, never again
       - series: 'puppet_report{host="atat.example",environment="v1_0_0"}'
         values: 0x3000
+      # last run at t=3600 (1h), never again
+      - series: 'puppet_report{host="bantha.example",environment="v1_0_0"}'
+        values: 3600x3000
+      # recent run: should not appear
+      - series: 'puppet_report{host="fresh.example",environment="v1_0_0"}'
+        values: 170000x3000
+      # excluded customer niwyocdmk2: should not appear
+      - series: 'puppet_report{host="web01.niwyocdmk2",environment="v1_0_0"}'
+        values: 0x3000
       # failing in a release environment
       - series: 'puppet_status{state="failed",host="fail.example",environment="v1_0_0"}'
+        values: 1x1600
+      - series: 'puppet_status{state="failed",host="fail2.example",environment="v1_8_13"}'
         values: 1x1600
       # healthy node
       - series: 'puppet_status{state="failed",host="ok.example",environment="v1_0_0"}'
@@ -25,19 +36,18 @@ tests:
         eval_time: 47h
         exp_alerts: []
       - alertname: 'monitor::system::puppet::last_run'
-        eval_time: 49h
+        eval_time: 49h30m
         exp_alerts:
           - exp_labels:
               severity: warning
-              host: atat.example
-              environment: v1_0_0
               alert_id: 'monitor::system::puppet::last_run'
             exp_annotations:
-              summary: 'Puppet has not run on **atat.example** for more than 2 days'
+              summary: 'Puppet has not run on servers for more than 2 days'
               description: |-2
-                Last Puppet run on **atat.example** was on 1970-01-01 00:00:00 +0000 UTC, more than the limit of 2 days ago.
+                Puppet has not run on the following servers for more than 2 days:
 
-                This could be due to any number of things, e.g. Puppet crashing or hanging, or cron/systemd timers being broken.
+                - **atat.example** (v1_0_0): not run for 2d 1h 30m 0s (last run: 1970-01-01 00:00:00 +0000 UTC)
+                - **bantha.example** (v1_0_0): not run for 2d 0h 30m 0s (last run: 1970-01-01 01:00:00 +0000 UTC)
       - alertname: 'monitor::system::puppet::run_failed'
         eval_time: 2h
         exp_alerts: []
@@ -46,14 +56,14 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              host: fail.example
-              state: failed
-              environment: v1_0_0
               alert_id: 'monitor::system::puppet::run_failed'
             exp_annotations:
-              summary: 'Puppet run is failing on **fail.example** in environment **v1_0_0**'
+              summary: 'Puppet runs are failing on servers'
               description: |-2
-                Puppet runs on **fail.example** in environment **v1_0_0** have been failing for more than 3 hours.
+                Puppet runs are failing on the following servers for more than 3 hours:
+
+                - **fail.example** (v1_0_0)
+                - **fail2.example** (v1_8_13)
 
                 Check the failed resources on Puppetboard:
                 https://dashboard.obmondo.com/nodes?status=failed
