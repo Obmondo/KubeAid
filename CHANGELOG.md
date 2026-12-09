@@ -2,6 +2,69 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 40.0.0
+
+### Major Version Upgrades
+
+- 998684ce0 Updated aws-efs-csi-driver from version 4.6.0 to 5.0.0
+
+### Minor Version Upgrades
+
+- 998684ce0 Updated aws-ebs-csi-driver from version 2.68.1 to 2.69.0
+- 998684ce0 Updated cluster-autoscaler from version 9.60.1 to 9.61.0
+- 998684ce0 Updated docker-mailserver from version 7.1.0 to 7.2.0
+- 998684ce0 Updated fluent-bit from version 0.58.3 to 0.59.0
+- 998684ce0 Updated garage from version 1.0.0 to 1.1.0
+- 998684ce0 Updated haproxy from version 1.31.2 to 1.32.0
+- 998684ce0 Updated hcloud-csi from version 2.24.3 to 2.25.0
+- 998684ce0 Updated mongodb-kubernetes from version 1.16.0 to 1.17.0
+- 998684ce0 Updated appsuite from version 8.54.1496 to 8.55.1643
+- 998684ce0 Updated opentelemetry-operator from version 0.129.3 to 0.130.0
+- 998684ce0 Updated opentelemetry-collector from version 0.183.2 to 0.184.3
+- 998684ce0 Updated seaweedfs from version 4.55.0 to 4.56.0
+- 998684ce0 Updated prometheus-smartctl-exporter from version 0.19.3 to 0.20.1
+- 998684ce0 Updated traefik from version 43.0.0 to 43.1.0
+
+### Patch Version Upgrades
+
+- 998684ce0 Updated argo-cd from version 10.20.0 to 10.20.4
+- 998684ce0 Updated erpnext from version 8.0.94 to 8.0.95
+- 998684ce0 Updated gitlab-runner from version 0.95.1 to 0.95.2
+- 998684ce0 Updated graylog from version 3.1.2 to 3.1.3
+- 998684ce0 Updated hami from version 2.11.0 to 2.11.1
+- 998684ce0 Updated loki from version 21.6.4 to 21.6.6
+- 998684ce0 Updated openobserve from version 1.1.10 to 1.1.14
+- 998684ce0 Updated qdrant from version 1.20.2 to 1.20.3
+- 998684ce0 Updated teleport-cluster from version 19.0.1 to 19.0.2
+- 998684ce0 Updated teleport-kube-agent from version 19.0.1 to 19.0.2
+
+### Features
+
+- b75f984c9 feat(etcd): alert when Prometheus scrapes no etcd targets
+- 33eea819e feat(kubeaid-agent): run agent v1.2.1
+- a73929330 feat(capi-cluster): add the byoh chart, for clusters on hosts you already have
+- e7684abff feat(capi-cluster): install Platform9's BYOH controller through the Cluster API operator
+- 73581d1b9 feat(kube-prometheus): scope AlertmanagerClusterFailedToSendAlerts to the obmondo receiver
+- 3e929d2a7 feat(kubeaid-addons): allow setting postgresql.conf parameters on CNPG clusters
+- 5ae5cc799 feat(harbor): make redis resources and redis.conf configurable
+- 72a84a0db feat(etcd-backup): add chart for etcd snapshots to S3
+
+### Bug Fixes
+
+- b9078c214 fix keycloak cve-2026-114938
+- 86d207b65 fix(matomo): let the MariaDB pod run unconfined by AppArmor
+- a0a53f6a5 fix(capi-cluster): give rebooting bare-metal control-plane nodes 15 minutes
+- a1a9fd0db fix(capi-cluster): render the KubeadmConfig AWS MachinePools bootstrap from
+- 0f9643c5a fix(trivy-operator)!: count unscored Critical findings in the backlog
+- 284c575de fix(trivy-operator): alert on CVSS score bands, critical from 9 and warning from 7.5
+
+### Other Changes
+
+- 91bfbc1b6 docs(capi-cluster): mark BYOH as experimental
+- 3e79973bd docs(harbor): explain goharbor image CVEs and why they clear only with upstream releases
+- 0c8e3ef3d format update in alert for Puppet last-run alert details
+- 90544ae53 aggregate puppet last_run alert across servers
+
 ## KubeAid Release Version 39.0.1
 
 ### Features
