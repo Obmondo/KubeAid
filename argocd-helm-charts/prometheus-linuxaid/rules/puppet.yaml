@@ -2,28 +2,32 @@ groups:
   - name: monitor::system::puppet
     rules:
     - alert: monitor::system::puppet::last_run
-      expr: time() - puppet_report{environment=~"v?[0-9]+_[0-9]+_[0-9]+",host!~".+.niwyocdmk2"} >= 86400 * 1
-      for: 24h
+      expr: count(time() - puppet_report{environment=~"v?[0-9]+_[0-9]+_[0-9]+",host!~".+.niwyocdmk2"} >= 86400 * 2) > 0
+      for: 10m
       labels:
         alert_id: 'monitor::system::puppet::last_run'
         severity: warning
       annotations:
-        summary: 'Puppet has not run on **{{ $labels.host }}** for more than 2 days'
+        summary: 'Puppet has not run on servers for more than 2 days'
         description: |-2
-          Last Puppet run on **{{ $labels.host }}** was on {{ $labels.host | printf "puppet_report{host=\"%s\"}" | query | first | value | humanizeTimestamp }}, more than the limit of 2 days ago.
-
-          This could be due to any number of things, e.g. Puppet crashing or hanging, or cron/systemd timers being broken.
+          Puppet has not run on the following servers for more than 2 days:
+          {{ range query `sort_desc(time() - puppet_report{environment=~"v?[0-9]+_[0-9]+_[0-9]+",host!~".+.niwyocdmk2"} >= 86400 * 2)` }}
+          - **{{ .Labels.host }}** ⸱ {{ .Labels.environment }} ⸱ {{ printf "puppet_report{host=\"%s\",environment=\"%s\"}" .Labels.host .Labels.environment | query | first | value | humanizeTimestamp }}
+          {{- end }}
 
     - alert: monitor::system::puppet::run_failed
-      expr: puppet_status{state="failed",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} == 1
+      expr: count(puppet_status{state="failed",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} == 1) > 0
       for: 3h
       labels:
         alert_id: 'monitor::system::puppet::run_failed'
         severity: warning
       annotations:
-        summary: 'Puppet run is failing on **{{ $labels.host }}** in environment **{{ $labels.environment }}**'
+        summary: 'Puppet runs are failing on servers'
         description: |-2
-          Puppet runs on **{{ $labels.host }}** in environment **{{ $labels.environment }}** have been failing for more than 3 hours.
+          Puppet runs are failing on the following servers for more than 3 hours:
+          {{ range query `puppet_status{state="failed",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} == 1` | sortByLabel "host" }}
+          - **{{ .Labels.host }}** ({{ .Labels.environment }})
+          {{- end }}
 
           Check the failed resources on Puppetboard:
           https://dashboard.obmondo.com/nodes?status=failed
