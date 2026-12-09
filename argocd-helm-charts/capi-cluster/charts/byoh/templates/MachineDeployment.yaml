@@ -1,0 +1,58 @@
+{{- range .Values.nodeGroups }}
+{{- $name := printf "%s-%s" $.Values.global.clusterName .name }}
+{{- /* Cluster API doesn't roll a MachineDeployment when its KubeadmConfigTemplate changes in
+     place : only new Machines would get the change. So the template is named after a hash of its
+     spec : a change (kubelet tuning, users, taints) creates a new template, the MachineDeployment
+     points at it and replaces its nodes one host at a time. */}}
+{{- $configSpec := include "byoh.kubeadmConfigTemplateSpec" (dict "Values" $.Values "nodeGroup" .) }}
+{{- $configName := printf "%s-%s" $name ($configSpec | sha256sum | trunc 8) }}
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: MachineDeployment
+metadata:
+  name: {{ $name }}
+  labels:
+    nodepool: {{ $name }}
+spec:
+  clusterName: {{ $.Values.global.clusterName }}
+  replicas: {{ .replicas }}
+  # The host pool is finite : replace one host at a time instead of asking for a spare one.
+  rollout:
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        {{- /* With a spare host (maxSurge 1) the new node is added before an old one goes;
+             otherwise nodes are replaced in place, one at a time. */}}
+        maxSurge: {{ .maxSurge | default 0 }}
+        maxUnavailable: {{ if gt (int (.maxSurge | default 0)) 0 }}0{{ else }}1{{ end }}
+  selector:
+    matchLabels: null
+  template:
+    metadata:
+      labels:
+        nodepool: {{ $name }}
+        {{- with .labels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      clusterName: {{ $.Values.global.clusterName }}
+      version: {{ $.Values.global.kubernetes.version }}
+      bootstrap:
+        configRef:
+          apiGroup: bootstrap.cluster.x-k8s.io
+          kind: KubeadmConfigTemplate
+          name: {{ $configName }}
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: ByoMachineTemplate
+        name: {{ $name }}
+---
+apiVersion: bootstrap.cluster.x-k8s.io/v1beta2
+kind: KubeadmConfigTemplate
+metadata:
+  name: {{ $configName }}
+spec:
+  template:
+    spec:
+      {{- $configSpec | nindent 6 }}
+{{- end }}

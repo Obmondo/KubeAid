@@ -7,7 +7,7 @@ it as the `capi-cluster` ArgoCD Application when provisioning or updating a clus
 ## Why it's in KubeAid
 
 KubeAid provisions and manages Kubernetes clusters declaratively via Cluster API. This chart is the per-provider
-(Hetzner/AWS/Azure) manifest layer; the [`cluster-api-operator`](../cluster-api-operator/README.md) chart installs
+(Hetzner/AWS/Azure/BYOH) manifest layer; the [`cluster-api-operator`](../cluster-api-operator/README.md) chart installs
 the CAPI core and the provider CRDs/controllers this chart's resources depend on.
 
 ## Setup
@@ -21,7 +21,7 @@ provider controllers this chart's resources (`Cluster`, `HetznerCluster`, `AWSMa
 
 Cluster API core is pinned in [`cluster-api-operator/values.yaml`](../cluster-api-operator/values.yaml), the
 infrastructure providers in [`values.yaml`](./values.yaml) (`global.caph.version`, `global.capa.version`,
-`global.capz.version`).
+`global.capz.version`, `global.byoh.version`).
 
 | Component | Pinned | Cluster API contract |
 | --- | --- | --- |
@@ -29,9 +29,10 @@ infrastructure providers in [`values.yaml`](./values.yaml) (`global.caph.version
 | CAPH (Hetzner) | v1.1.14 | v1beta1 |
 | CAPA (AWS) | v2.13.1 | v1beta1 |
 | CAPZ (Azure) | v1.26.2 | v1beta1 |
+| BYOH (Platform9, bring-your-own hosts, experimental) | v2026.12.0-55-g70b60ec5 (a `main` build, vendored under `files/byoh/`) | v1beta1 |
 
 The chart writes the Cluster API kinds (`Cluster`, `KubeadmControlPlane`, `MachineDeployment`, ...) as `v1beta2`.
-Infrastructure kinds use each provider's own API version: `v1beta1` for CAPH and CAPZ, `v1beta2` for CAPA. CAPA's
+Infrastructure kinds use each provider's own API version: `v1beta1` for CAPH, CAPZ and BYOH, `v1beta2` for CAPA. CAPA's
 `v1beta2` is its own numbering, not the Cluster API contract.
 
 ### KubeAid clusters manage themselves
@@ -94,5 +95,43 @@ Both suites are covered by helm-unittest tests (`charts/aws/tests/`,
 `charts/azure/tests/`) — run them with:
 
 ```bash
-docker run --rm -v $(pwd):/apps helmunittest/helm-unittest charts/aws charts/azure
+docker run --rm -v $(pwd):/apps helmunittest/helm-unittest charts/aws charts/azure charts/byoh charts/hetzner
 ```
+
+## Bring-your-own hosts (BYOH)
+
+`provider.byoh: true` builds a cluster on Linux hosts that already exist, using
+Platform9's [Cluster API Provider BYOH](https://github.com/platform9/cluster-api-provider-bringyourownhost).
+It runs side by side with the KubeOne `bare-metal` path in kubeaid-cli; it
+doesn't replace it.
+
+> **Experimental.** BYOH support is new and pins a Platform9 `main` build, not a tagged release.
+> Its values and behaviour may still change, so don't use it for production clusters yet.
+
+* Each host runs the BYOH agent, which registers it as a `ByoHost` labelled
+  `kubeaid.io/byoh-pool: <pool>`. The control plane takes hosts from the
+  `control-plane` pool and each node group from the pool named after it
+  (override with `hostSelector`). kubeaid-cli installs the agent over SSH.
+* `controlPlane.endpoint.host` is a virtual IP held by kube-vip; it must be a
+  free address on the hosts' subnet.
+* Kubernetes is installed from Platform9's bundles
+  (`<bundleRegistry>/byoh-bundle-ubuntu_<os>_x86-64_k8s:<version>`), which
+  exist only for specific patch versions. `installKubernetes: false` skips
+  that for golden images.
+* Platform9 publishes no `infrastructure-components.yaml`, so the controller
+  is vendored under `files/byoh/<version>/` and served to the operator from a
+  ConfigMap. To move to another version, run
+  `files/byoh/generate.sh <version>` (a published controller-manager tag) and
+  set `global.byoh.version` to it. `global.byoh.image` overrides just the
+  controller image, e.g. for a local build.
+* The BYOH controller runs in `byoh-system`, not `capi-cluster`: its ByoHost webhook only trusts
+  the controller's ServiceAccount under that namespace.
+
+* Hosts are finite, so workers are replaced one at a time (`maxSurge: 0`), and a control plane of 3
+  or more nodes too. A smaller control plane is replaced by adding a node first, on a spare host of
+  its pool.
+* `kubelet` (`maxPods`, `systemReserved`, `kubeReserved`, `evictionHard`) becomes kubelet flags on
+  every node, and `global.additionalUsers` are created on every node : BYOH runs a subset of
+  cloud-init that skips `users:`.
+
+See [values.example.yaml](./charts/byoh/values.example.yaml).

@@ -23,6 +23,17 @@ global:
                 matchExpressions:
                   - key: node-role.kubernetes.io/control-plane
                     operator: DoesNotExist
+  byoh:
+    # Experimental: see "Bring-your-own hosts (BYOH)" in the README.
+    # Platform9 BYOH controller version. Must match a directory under
+    # files/byoh/ (vendored by files/byoh/generate.sh): Platform9 publishes
+    # images for every commit to main but no infrastructure-components.yaml.
+    version: v2026.12.0-55-g70b60ec5
+    # Optional controller image override, e.g. a locally built image for a
+    # change that isn't published yet. Empty uses the image in the components.
+    image: ""
+    # Rendered into the InfrastructureProvider's spec.deployment.
+    deployment: {}
   capz:
     # v1.26.2 for AKS clusters : the classic managed API
     # (AzureManagedControlPlane), networkPlugin "none" (BYO CNI) and
@@ -57,3 +68,5 @@ provider:
   hetzner: false
   aws: false
   azure: false
+  # Experimental: Platform9 BYOH, on Linux hosts you already have.
+  byoh: false
