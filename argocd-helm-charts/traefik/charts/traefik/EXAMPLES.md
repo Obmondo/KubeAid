@@ -957,7 +957,7 @@ Traefik Hub image:
 ```bash
 mkdir -p keys
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/keys:/keys" \
-  ghcr.io/traefik/traefik-hub:v3.21.13 \
+  ghcr.io/traefik/traefik-hub:v3.21.14 \
   keygen --name my-log --outputDir /keys
 ```
 
@@ -1404,7 +1404,7 @@ metrics:
           targetLabel: nodename
           replacement: $1
           action: replace
-      jobLabel: traefik
+      jobLabel: app.kubernetes.io/name
       interval: 30s
       honorLabels: true
     headerLabels:
@@ -2022,7 +2022,7 @@ hub:
 deployment:
   additionalContainers:
     - name: mcp-traefik
-      image: traefik/mcp-server:v0.7.1
+      image: traefik/mcp-server:v0.8.0
       args:
         # Streamable HTTP, the transport spoken by the MCP Gateway.
         - "-mcp.address=:8090"

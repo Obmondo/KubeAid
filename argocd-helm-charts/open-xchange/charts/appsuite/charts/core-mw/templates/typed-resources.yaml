@@ -5,6 +5,7 @@
 {{-   range $typeName, $typeConfig := $scaling -}}
 {{-     $values := (include "core-mw.computeValuesFor" (dict "Context" $globalContext "Roles" $typeConfig.roles "TypeConfig" $typeConfig "TypeName" $typeName) | fromYaml) -}}
 {{-     $values := set $values "serviceAccountName" (include "core-mw.serviceAccountName" $globalContext) -}}
+{{-     $values := set $values "startupCPUBoostAutoAllowed" (include "core-mw.startupCPUBoost.autoAllowed" $globalContext) -}}
 {{-     $roleMap := (include "core-mw.roleMap" (dict "Roles" $typeConfig.roles)) | fromYaml -}}
 {{-     $controller := "Deployment" -}}
 {{-     $statefulSetServiceName := "" -}}
@@ -35,7 +36,7 @@ spec:
   serviceName: {{ include "ox-common.names.fullname" $globalContext }}-{{ $statefulSetServiceName | default $typeName }}
   {{- include "core-mw.statefulSetProperties" $globalContext | nindent 2 }}
   {{- end }}
-  {{- if not (($values.hpa).create) }}
+  {{- if not (or ($values.hpa).create ($values.keda).enabled) }}
   replicas: {{ $typeConfig.replicas }}
   {{- end }}
   selector:
@@ -134,15 +135,6 @@ spec:
                         --mysql-root-passwd "${MYSQL_ROOT_PASSWORD}" \
                         --mysql-args="${MYSQL_ARGS}"
                 fi
-                # Apply the configuration first: doing this after the override
-                # below would render hazelcast.properties again and restore the
-                # cluster join mode, which this instance must not use. The
-                # override has to use the same property name the configuration
-                # renders, and has to be renamed along with it.
-                /entrypoint.sh true
-                ox_props set --property com.openexchange.hazelcast.network.join --value empty
-                /opt/open-xchange/sbin/open-xchange-cloud &
-                wait_for_middleware
               else
                 exit 1
               fi
@@ -151,8 +143,6 @@ spec:
           env:
             - name: INIT_DB_WAIT_TIMEOUT
               value: {{ $values.initWait.dbTimeout | quote }}
-            - name: INIT_MW_WAIT_TIMEOUT
-              value: {{ $values.initWait.middlewareTimeout | quote }}
             {{- if not $values.useLegacyBashScripts }}
             - name: INIT_ENABLE_DBINIT
               value: {{ $values.enableInitialization | quote }}
@@ -174,6 +164,9 @@ spec:
             - name: JAVA_OPTS_NET
               value: "{{ $context.Values.javaOpts.network }}"
             {{- end }}
+            {{- /* No JAVA_OPTS_OTHER here, so no Compact Object Headers: the AOT cache does not fit */}}
+            - name: JAVA_OPTS_AOT
+              value: ""
           envFrom:
             - secretRef:
                 name: {{ include "core-mw.resourceName" (dict "DeploymentContext" $context "ResourceName" "mysql-secret") }}
@@ -264,9 +257,20 @@ spec:
               {{- toYaml . | nindent 14 }}
               {{- end }}
           {{- end }}
+          {{- if and $values.preStopSleepSeconds (lt (int $values.preStopSleepSeconds) (int $values.terminationGracePeriodSeconds)) }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep {{ int $values.preStopSleepSeconds }}"]
+          {{- end }}
           env:
             {{- include "core-mw.env" $context | nindent 12 }}
             {{- include "core-mw.env-variables" $context | nindent 12 }}
+            {{- if eq $controller "StatefulSet" }}
+            # The pod keeps its name across restarts; permanent push listeners use it to get the same users back
+            - name: POD_NAME_STABLE
+              value: "true"
+            {{- end }}
             {{- if (get $roleMap "documents") }}
             - name: HZ_ENABLED
               value: "true"
@@ -320,6 +324,8 @@ spec:
             - name: JAVA_OPTS_OTHER
               value: "{{ $otherOpts }}"
             {{- end }}
+            {{- include "core-mw.aotCacheEnv" (dict "Values" $values "OtherOpts" $otherOpts) | nindent 12 }}
+            {{- include "core-mw.startupCPUBoostEnv" (dict "Values" $values "Container" $globalContext.Chart.Name) | nindent 12 }}
             {{- if and $values.configuration.businessmobility.logging.debug.enabled (get $roleMap "businessmobility") }}
             - name: EAS_DEBUG
               value: "true"
@@ -336,7 +342,7 @@ spec:
                 name: {{ include "core-mw.resourceName" (dict "DeploymentContext" $context "ResourceName" "mysql-secret") }}
             {{- include "core-mw.envFrom" $context | nindent 12 }}
           resources:
-            {{- toYaml $values.resources | nindent 12 }}
+            {{- include "core-mw.mainResources" $values | nindent 12 }}
           volumeMounts:
             {{ include "core-mw.volumeMounts" $context | nindent 12 }}
             {{- if $values.javaOpts.debug.heapdump.enabled }}
@@ -505,6 +511,7 @@ spec:
             - name: JAVA_OPTS_OTHER
               value: "{{ $otherOpts }}"
             {{- end }}
+            {{- include "core-mw.aotCacheEnv" (dict "Values" $context.Values "OtherOpts" $otherOpts) | nindent 12 }}
           envFrom:
             - secretRef:
                 name: {{ include "core-mw.resourceName" (dict "DeploymentContext" $context "ResourceName" "mysql-secret") }}

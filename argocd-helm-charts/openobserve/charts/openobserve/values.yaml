@@ -215,8 +215,8 @@ externalSecret:
 #   ZO_RUM_CLIENT_TOKEN: ""
 #   ZO_REPORT_USER_EMAIL: "" # Check details at https://github.com/openobserve/o2_report_server
 #   ZO_REPORT_USER_PASSWORD: ""
-#   ZO_SMTP_USER_NAME: "ABAAQQQQFFFFF" # Replace with your own SMTP username
-#   ZO_SMTP_PASSWORD: "+fjlahsguykevfkajvjk#jsbj43$bjkjbkk" # Replace with your own SMTP password
+#   ZO_SMTP_USER_NAME: "" # your SMTP username
+#   ZO_SMTP_PASSWORD: "" # your SMTP password
 #   O2_AI_INTERNAL_SECRET: "" # Optional; when present it is injected into both OpenObserve and o2ai (see auth.O2_AI_INTERNAL_SECRET)
 #   O2_MASTER_ENCRYPTION_KEY: "" # Optional; encrypts stored secrets at rest (see enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY)
 #   # With externalSecret the chart also keeps the values below in its ConfigMap. Values set here win over it.
@@ -249,8 +249,8 @@ auth:
   ZO_REPORT_USER_EMAIL: "" # Check details at https://github.com/openobserve/o2_report_server
   ZO_REPORT_USER_PASSWORD: ""
   ZO_REPORT_SERVER_SECRET: "" # Shared by OpenObserve and the report server; empty means the chart generates one and keeps it across upgrades
-  ZO_SMTP_USER_NAME: "ABAAQQQQFFFFF" # Replace with your own SMTP username
-  ZO_SMTP_PASSWORD: "+fjlahsguykevfkajvjk#jsbj43$bjkjbkk" # Replace with your own SMTP password
+  ZO_SMTP_USER_NAME: "" # your SMTP username
+  ZO_SMTP_PASSWORD: "" # your SMTP password
   O2_AI_API_KEY: "" # AI API key for o2ai
   O2_MCP_USERNAME: "" # MCP authentication username for o2ai (optional)
   O2_MCP_PASSWORD: "" # MCP authentication password for o2ai (optional)
@@ -595,6 +595,96 @@ serviceIngester:
   #  service.beta.kubernetes.io/aws-load-balancer-internal: "true"
   #  service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
 
+# Status page custom domains with built-in TLS (Enterprise: needs enterprise.enabled). OpenObserve
+# terminates TLS for the hostnames customers point at `target` and gets the certificates itself
+# (ACME, TLS-ALPN-01).
+# It needs a public address of its own on 443 and 80. The chart adds a ClusterIP Service for those
+# ports and creates no load balancer: you attach your own. One address shared with an ingress
+# controller on 443 is not supported. See the README.
+# This block is for built-in TLS only: OpenObserve orders certificates and customers prove their
+# domains with CNAMEs. For proxy mode, use top-level `extraEnv`, not `router.extraEnv` or any
+# component's `extraEnv`: set ZO_STATUS_PAGE_DOMAIN_TLS=proxy there, along with ZO_HTTP_REAL_IP_SOURCE,
+# ZO_STATUS_PAGE_DOMAIN_APP_HOSTS, ZO_STATUS_PAGE_DOMAIN_OPERATIONAL_HOSTS and, if needed,
+# ZO_STATUS_PAGE_DOMAIN_ALLOW_ORGS and ZO_STATUS_PAGE_DOMAIN_DENY_ORGS. This block's allowOrgs and
+# denyOrgs have no effect in proxy mode. TXT verification needs public DNS and outbound DNS from
+# the pods, even on a private network or with a private CA. See the README.
+#
+# The domain key (it encrypts certificate keys and the CA account key) is not a chart value. The
+# app reads ZO_STATUS_PAGE_DOMAIN_ENCRYPTION_KEY (64 random bytes, base64, for example from
+# `openssl rand -base64 64 | tr -d '\n'`) or derives the key from the master key. Use one of:
+#   1. reuse a master key the installation already has, `enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY`.
+#      With `externalSecret.enabled` that value is ignored: the master key must then be
+#      `O2_MASTER_ENCRYPTION_KEY` in the external Secret; or
+#   2. put ZO_STATUS_PAGE_DOMAIN_ENCRYPTION_KEY in the top-level `extraEnv` (not a component's
+#      `extraEnv`) with `valueFrom.secretKeyRef` to a Secret you create (this also works with
+#      `externalSecret.enabled`):
+#        extraEnv:
+#          - name: ZO_STATUS_PAGE_DOMAIN_ENCRYPTION_KEY
+#            valueFrom:
+#              secretKeyRef: {name: o2-domain-key, key: ZO_STATUS_PAGE_DOMAIN_ENCRYPTION_KEY}
+# Do not set a master key only for this feature: it turns on encryption at rest for the whole
+# installation (an invalid value stops every OpenObserve pod at boot, and losing it makes stored
+# secrets unreadable; see UPGRADING.md, the 1.1.3 master-key entry). Prefer option 2 then.
+# With neither key set the feature reports `no_key` and the rest of OpenObserve keeps running.
+statusPageDomains:
+  enabled: false
+  # The installation's base hostname (ZO_STATUS_PAGE_DOMAIN_TARGET). Required. Customers do not
+  # point their domain at `target` itself: each claim has its own CNAME destination,
+  # `<label>.<target>`, which the domains dialog shows, and a customer must copy that exact name.
+  # Two DNS records must resolve to the load balancer you put in front of the Service below (or to
+  # your TCP proxy in the reverse-proxy layout): `target` itself and the wildcard `*.<target>`.
+  # Without the wildcard no certificate is issued. With built-in TLS an apex domain, or a domain
+  # behind a CDN that hides the CNAME, cannot be connected; proxy mode takes those.
+  target: ""
+  # Ports of the listener in the router pods, 1 to 65535. Each must differ from the other two and
+  # from config.ZO_HTTP_PORT and config.ZO_GRPC_PORT.
+  ports:
+    https: 5443 # TLS for custom domains
+    http: 5088 # redirects to HTTPS, nothing else
+    health: 5089 # readiness of the listener; target of the load balancer health check
+  proxyProtocol:
+    enabled: false # require a PROXY protocol header, version 1 or 2, on the https and http ports
+    # Sources allowed to send it, for example ["10.0.0.0/16"]. With enabled: true an empty list
+    # trusts nothing and every connection is closed: list the load balancer's or proxy's source
+    # range, and the pod network as well when probe is `listener`.
+    trustedCidrs: []
+  # How OpenObserve checks that a domain is served. `listener` connects to a router pod directly
+  # and works with PROXY protocol on when the pod network is in `trustedCidrs`. `load_balancer`
+  # connects through `target`.
+  probe: listener
+  acmeDirectory: "" # empty = OpenObserve's default (Let's Encrypt production)
+  allowOrgs: [] # when set, only these organizations get certificates
+  denyOrgs: [] # organizations that get no certificate and no serving
+  # Raise it after a database restore. Write a value of 9007199254740992 (2^53) or more in quotes:
+  # a values file cannot hold a number that large exactly.
+  epoch: 1
+  service:
+    # A ClusterIP Service for the listener. The chart creates no load balancer: make your own and
+    # attach it to this Service. The load balancer must:
+    #
+    # - be reachable from the internet on 443 and 80, at the address `target` and `*.<target>`
+    #   resolve to.
+    # - pass both ports through as plain TCP. If it ends TLS itself, no certificate is issued
+    #   and no domain is served.
+    # - show the listener the visitor's address, which the listener limits connections by:
+    #   either keep the client address, or send PROXY protocol and set proxyProtocol above.
+    # - check health over HTTP on the health port, path /healthz, of each pod. This Service
+    #   does not publish that port.
+    #
+    # Example, AWS with the AWS Load Balancer Controller: an internet-facing NLB made outside
+    # the chart, one TCP target group per port with target type ip, each bound to this Service
+    # with a TargetGroupBinding (serviceRef: this Service's name and port 443 or 80). Turn on
+    # client IP preservation on the target groups, or PROXY protocol v2 with
+    # proxyProtocol.enabled: true and proxyProtocol.trustedCidrs set to the VPC range.
+    annotations: {}
+    # Ports of the Service, 1 to 65535 and different from each other.
+    httpsPort: 443
+    httpPort: 80
+  # Seconds a terminating router pod keeps serving before it is told to stop. Must be longer
+  # than the load balancer takes to remove a target, and at most 3600. The pod's
+  # terminationGracePeriodSeconds is set to this plus 30.
+  preStopSeconds: 30
+
 certIssuer:
   enabled: false
 
@@ -642,7 +732,7 @@ ingress:
         - openobserve.example.com
 
 # Gateway API configuration (Envoy Gateway)
-# Uses Envoy Gateway EnvoyPatchPolicy to block /metrics and /api/metrics endpoints with direct 403 response
+# /metrics and /api/metrics are answered with 403 by an Envoy Gateway HTTPRouteFilter (Envoy Gateway v1.2 or later)
 gateway:
   enabled: false
   # TLS Certificate configuration (requires cert-manager)
@@ -669,7 +759,7 @@ gateway:
     # Labels to add to all HTTPRoute resources
     labels: {}
     # List of HTTPRoute configurations
-    # Note: /metrics and /api/metrics are automatically blocked by EnvoyPatchPolicy
+    # Note: /metrics and /api/metrics are automatically answered with 403 by the chart's HTTPRouteFilter
     routes:
       # UI Route - for web interface (external traffic)
       - name: openobserve-api
@@ -910,7 +1000,7 @@ postgres:
   spec:
     password: Batman123 # password # username is hardcoded to openobserve, db is hardcoded to app
     enableSuperuserAccess: true # if true then superuser access will be enabled. You can get the password from appropriate secret once the postgres is deployed
-    instances: 2 # creates a primary and a replica. replica will become primary if the primary fails
+    instances: 2 # creates a primary and a replica. replica will become primary if the primary fails. With 1, reads also go to the primary
     affinity: # see details https://cloudnative-pg.io/docs/1.30/scheduling/
       podAntiAffinityType: preferred
     storage:
@@ -1034,7 +1124,9 @@ enterprise:
           redirectURIs:
             - https://openobserve.example.com/config/redirect
           name: o2-client
-          secret: ZXhhbXBsZS1hcHAtc2VjcmV0 # This should be base64 encoded value of client secret.Gets mapped to O2_DEX_CLIENT_SECRET
+          # Placeholder: replace with your own random client secret, e.g. `openssl rand -hex 32`.
+          # Used as both the Dex client secret and O2_DEX_CLIENT_SECRET.
+          secret: "<YOUR_CLIENT_SECRET>"
       oauth2:
         responseTypes:
           - code
@@ -1065,7 +1157,9 @@ enterprise:
             host: openldap:389
             insecureNoSSL: true
             bindDN: cn=admin,dc=o2,dc=ai
-            bindPW: Z54H7w5WQUARsLKaumM967iX62msTEno
+            # Placeholder: replace with your own password. It must match LDAP_ADMIN_PASSWORD of the
+            # sample OpenLDAP server in examples/openldap.yaml.
+            bindPW: "<YOUR_LDAP_BIND_PASSWORD>"
             usernamePrompt: Email Address
             userSearch:
               baseDN: ou=users,dc=o2,dc=ai

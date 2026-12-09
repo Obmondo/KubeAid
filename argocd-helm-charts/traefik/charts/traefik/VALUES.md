@@ -1,6 +1,6 @@
 # traefik
 
-![Version: 43.0.0](https://img.shields.io/badge/Version-43.0.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v3.8.0](https://img.shields.io/badge/AppVersion-v3.8.0-informational?style=flat-square)
+![Version: 43.1.0](https://img.shields.io/badge/Version-43.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v3.8.0](https://img.shields.io/badge/AppVersion-v3.8.0-informational?style=flat-square)
 
 A Traefik based Kubernetes ingress controller
 
@@ -405,7 +405,7 @@ Kubernetes: `>=1.30.0-0`
 | metrics.prometheus.serviceMonitor.honorLabels | bool | `false` |  |
 | metrics.prometheus.serviceMonitor.honorTimestamps | bool | `false` |  |
 | metrics.prometheus.serviceMonitor.interval | string | `""` |  |
-| metrics.prometheus.serviceMonitor.jobLabel | string | `""` |  |
+| metrics.prometheus.serviceMonitor.jobLabel | string | `""` | Name of a label on the scraped Service whose value is used as the Prometheus job label. Defaults to the Service name. |
 | metrics.prometheus.serviceMonitor.metricRelabelings | list | `[]` |  |
 | metrics.prometheus.serviceMonitor.namespace | string | `""` |  |
 | metrics.prometheus.serviceMonitor.namespaceSelector | object | `{}` |  |
@@ -432,6 +432,8 @@ Kubernetes: `>=1.30.0-0`
 | persistence.subPath | string | `""` | Only mount a subpath of the Volume into the pod |
 | persistence.volumeName | string | `""` |  |
 | podDisruptionBudget | object | See _values.yaml_ | [Pod Disruption Budget](https://kubernetes.io/docs/reference/kubernetes-api/policy-resources/pod-disruption-budget-v1/) |
+| podDisruptionBudget.maxUnavailable | string/int | `nil` | Maximum number or percentage of pods that can be unavailable. |
+| podDisruptionBudget.minAvailable | string/int | `nil` | Minimum number or percentage of pods that must stay available. |
 | podDisruptionBudget.unhealthyPodEvictionPolicy | string | `nil` | Set [unhealthy pod eviction policy](https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy). When unset, Kubernetes uses IfHealthyBudget. |
 | podSecurityContext | object | See _values.yaml_ | [Pod Security Context](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context) |
 | ports.metrics.enabled | bool | `true` | Set to false to disable this entryPoint |

@@ -29,7 +29,18 @@ spec:
     {{- with ((((.Values).istio).destinationRules).appsuite).localityLbSetting }}
       localityLbSetting: {{ toYaml . | nindent 8 }}
     {{- end }}
-{{- if and (include "appsuite.provisioningGatewayEnabled" .) ((((.Values).istio).destinationRules).appsuite).tls }}
+{{- if ((((.Values).istio).destinationRules).appsuite).tls }}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ $fullname }}-admin-route
+  namespace: {{ .Release.Namespace | quote }}
+spec:
+  host: {{ $fullname }}-admin.{{ .Release.Namespace }}.svc.cluster.local
+  trafficPolicy:
+    tls: {{ toYaml .Values.istio.destinationRules.appsuite.tls | nindent 6 }}
+{{- if include "appsuite.provisioningGatewayEnabled" . }}
 ---
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
@@ -40,6 +51,7 @@ spec:
   host: {{ $fullname }}-provisioning-gateway.{{ .Release.Namespace }}.svc.cluster.local
   trafficPolicy:
     tls: {{ toYaml .Values.istio.destinationRules.appsuite.tls | nindent 6 }}
+{{- end }}
 {{- end }}
 ---
 apiVersion: networking.istio.io/v1

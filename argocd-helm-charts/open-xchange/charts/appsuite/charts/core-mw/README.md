@@ -1,6 +1,6 @@
 # core-mw
 
-![Version: 6.25.28](https://img.shields.io/badge/Version-6.25.28-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.54.0](https://img.shields.io/badge/AppVersion-8.54.0-informational?style=flat-square)
+![Version: 6.26.30](https://img.shields.io/badge/Version-6.26.30-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.55.0](https://img.shields.io/badge/AppVersion-8.55.0-informational?style=flat-square)
 
 App Suite Middleware Core Helm Chart
 
@@ -18,9 +18,9 @@ App Suite Middleware Core Helm Chart
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://registry.open-xchange.com/appsuite-core-internal/charts/3rdparty | collabora-online | 1.3.0 |
-| oci://registry.open-xchange.com/appsuite-core-internal/charts/3rdparty | gotenberg | 1.22.0 |
-| oci://registry.open-xchange.com/appsuite-core-internal/charts | ox-common | 1.0.49 |
+| oci://registry.open-xchange.com/appsuite-core-internal/charts/3rdparty | collabora-online | 1.3.7 |
+| oci://registry.open-xchange.com/appsuite-core-internal/charts/3rdparty | gotenberg | 1.29.0 |
+| oci://registry.open-xchange.com/appsuite-core-internal/charts | ox-common | 1.0.52 |
 
 ## Additional informations
 
@@ -486,7 +486,7 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | checksums.existingSecrets | bool | `true` | Detect changes in Secrets defined by `existing*` values (e.g. `existingPropertiesSecret` or `existingContextSetsSecret`). |
 | collabora-online.enabled | bool | `false` | Whether `Collabora` should be enabled or not. |
 | collabora-online.image.repository | string | `"registry.open-xchange.com/appsuite-core-internal/3rdparty/collabora-online"` |  |
-| collabora-online.image.tag | string | `"26.04.2.3.1"` |  |
+| collabora-online.image.tag | string | `"26.04.5.2.1"` |  |
 | configuration | object | `{"businessmobility":{"logging":{"debug":{"enabled":false,"logPath":""}}},"languages":[],"logging":{"debug":true,"file":{"maxFileSize":"2MB","maxIndex":99,"minIndex":0,"name":"/var/log/open-xchange/open-xchange.log.0","pattern":"/var/log/open-xchange/open-xchange.log.%i"},"json":{"prettyPrint":false},"logger":[{"level":"WARN","name":"org.apache.cxf"},{"level":"WARN","name":"com.openexchange.soap.cxf.logger"}],"logstash":{"host":"localhost","port":31337},"neverBlock":true,"queueSize":2048,"root":{"file":false,"json":true,"level":"INFO","logstash":false},"syslog":{"facility":"USER","host":"localhost","port":514}}}` | Configuration |
 | configuration.businessmobility.logging.debug.enabled | bool | `false` | Whether debug log is enabled or not |
 | configuration.businessmobility.logging.debug.logPath | string | `""` | The path of the log file @default /var/log/open-xchange |
@@ -511,8 +511,7 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | defaultScaling.nodes.default.roles[1] | string | `"sync"` |  |
 | defaultScaling.nodes.default.roles[2] | string | `"admin"` |  |
 | defaultScaling.nodes.default.roles[3] | string | `"businessmobility"` |  |
-| defaultScaling.nodes.default.roles[4] | string | `"request-analyzer"` |  |
-| defaultScaling.nodes.default.roles[5] | string | `"documents"` |  |
+| defaultScaling.nodes.default.roles[4] | string | `"documents"` |  |
 | documentConverterClient.cache.remoteCache | object | `{}` |  |
 | enableDBConnectionCheck | bool | `true` | Whether to wait for configdb. |
 | enableInitialization | bool | `false` | Whether initial bootstraping is enabled or not. |
@@ -545,7 +544,8 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | extras.monitoring.alerts.enabled | bool | `false` | Whether to create a `PrometheusRule` with alerts, e.g. on refused live change streams. Needs monitoring enabled and the Prometheus Operator. |
 | extras.monitoring.alerts.labels | object | `{}` | Additional labels of the `PrometheusRule`, e.g. the one the Prometheus instance selects rules by. |
 | extras.monitoring.enabled | bool | `false` | Whether monitoring resources should be created, e.g. a `ConfigMap` containing the Grafana dashboards. |
-| features | object | `{"definitions":{"admin":["open-xchange-admin","open-xchange-admin-contextrestore","open-xchange-admin-soap","open-xchange-admin-soap-usercopy","open-xchange-admin-user-copy"],"documents":["open-xchange-documents-backend","open-xchange-hazelcast"],"guard":["open-xchange-guard","open-xchange-guard-backend-plugin","open-xchange-guard-file-storage","open-xchange-guard-s3-storage"],"guard-admin":["open-xchange-guard-admin"],"mcp":["open-xchange-mcp"],"mobile-api":["open-xchange-mobile-api"],"omf-source":["open-xchange-omf-source","open-xchange-omf-source-dualprovisioning","open-xchange-omf-source-dualprovisioning-cloudplugins","open-xchange-omf-source-guard","open-xchange-omf-source-mailfilter"],"plugins":["open-xchange-plugins-antiphishing","open-xchange-plugins-antiphishing-vadesecure","open-xchange-plugins-blackwhitelist","open-xchange-plugins-blackwhitelist-sieve","open-xchange-plugins-contact-storage-group","open-xchange-plugins-contact-storage-provider","open-xchange-plugins-contact-whitelist-sync","open-xchange-plugins-mx-checker","open-xchange-plugins-onboarding-maillogin","open-xchange-plugins-trustedidentity","open-xchange-plugins-unsubscribe","open-xchange-plugins-unsubscribe-vadesecure"],"reseller":["open-xchange-admin-reseller","open-xchange-admin-soap-reseller"],"scim":["open-xchange-scim"],"usm-eas":["open-xchange-usm","open-xchange-eas"],"weakforced":["open-xchange-weakforced"]},"status":{"documents":"disabled","mcp":"disabled","mobile-api":"disabled","omf-source":"disabled","plugins":"disabled","reseller":"disabled","scim":"disabled","usm-eas":"disabled","weakforced":"disabled"}}` | Feature definition |
+| features | object | `{"definitions":{"account-recovery":["open-xchange-account-recovery","open-xchange-cloudplugins-account-recovery","open-xchange-tet-extension"],"admin":["open-xchange-admin","open-xchange-admin-contextrestore","open-xchange-admin-soap","open-xchange-admin-soap-usercopy","open-xchange-admin-user-copy"],"documents":["open-xchange-documents-backend","open-xchange-hazelcast"],"guard":["open-xchange-guard","open-xchange-guard-backend-plugin","open-xchange-guard-file-storage","open-xchange-guard-s3-storage"],"guard-admin":["open-xchange-guard-admin"],"mcp":["open-xchange-mcp"],"mobile-api":["open-xchange-mobile-api"],"omf-source":["open-xchange-omf-source","open-xchange-omf-source-dualprovisioning","open-xchange-omf-source-dualprovisioning-cloudplugins","open-xchange-omf-source-guard","open-xchange-omf-source-mailfilter"],"plugins":["open-xchange-plugins-antiphishing","open-xchange-plugins-antiphishing-vadesecure","open-xchange-plugins-blackwhitelist","open-xchange-plugins-blackwhitelist-sieve","open-xchange-plugins-contact-storage-group","open-xchange-plugins-contact-storage-provider","open-xchange-plugins-contact-whitelist-sync","open-xchange-plugins-mx-checker","open-xchange-plugins-onboarding-maillogin","open-xchange-plugins-trustedidentity","open-xchange-plugins-unsubscribe","open-xchange-plugins-unsubscribe-vadesecure"],"reseller":["open-xchange-admin-reseller","open-xchange-admin-soap-reseller"],"scim":["open-xchange-scim"],"usm-eas":["open-xchange-usm","open-xchange-eas"],"weakforced":["open-xchange-weakforced"]},"status":{"account-recovery":"disabled","documents":"disabled","mcp":"disabled","mobile-api":"disabled","omf-source":"disabled","plugins":"disabled","reseller":"disabled","scim":"disabled","usm-eas":"disabled","weakforced":"disabled"}}` | Feature definition |
+| features.definitions.account-recovery | list | see `values.yaml` | Account recovery definitions |
 | features.definitions.admin | list | see `values.yaml` | Admin definitions |
 | features.definitions.documents | list | see `values.yaml` | Documents definitions |
 | features.definitions.guard | list | see `values.yaml` | Guard definitions |
@@ -596,12 +596,12 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | image.tag | string | `""` | Image tag |
 | imagePullSecrets | list | `[]` | Reference to one or more secrets to be used when pulling images |
 | initContainer | object | `{}` |  |
-| initWait | object | `{"dbTimeout":300,"middlewareTimeout":300}` | Bounded readiness waits performed by the init container. |
+| initWait | object | `{"dbTimeout":300}` | Bounded readiness wait performed by the init container. |
 | initWait.dbTimeout | int | `300` | How long to wait, in seconds, for the configdb to accept connections before failing the init container. |
-| initWait.middlewareTimeout | int | `300` | How long to wait, in seconds, for the middleware to come up during initial bootstrapping before failing the init container. |
 | istio.compression.enabled | bool | `false` | Whether to enable HTTP compression (gzip, deflate, etc.). |
 | istio.injection.enabled | bool | `false` | Whether to enable sidecar injection or not. |
 | istio.virtualServices.destinationPort | int | `80` | The virtual service destination port |
+| javaOpts.aotCache | bool | `true` | Starts the JVM with the AOT cache the image ships (`JAVA_OPTS_AOT`, JEP 483): classes come pre-loaded and pre-linked, which cuts the middleware start by about 15 percent. The cache fits only G1 with Compact Object Headers and a heap below 32 GB; with `zgc` or without `compactObjectHeaders` the chart turns it off, as the JVM would ignore it and log errors. |
 | javaOpts.compactObjectHeaders | bool | `true` | Enables Compact Object Headers (appends `-XX:+UseCompactObjectHeaders`, JEP 519): 8-byte object headers → less live heap and GC pressure. Applied even when `other` is overridden; not appended again if `other` already mentions the flag (e.g. an explicit `-XX:-UseCompactObjectHeaders` opt-out is left untouched). |
 | javaOpts.debug.gcLogs.enabled | bool | `false` | Enables Java Garbage Collector logging |
 | javaOpts.debug.heapdump.custom | object | `{}` | The definition of a custom volume excluding its name which shall be used instead of a hostpath volume. |
@@ -618,6 +618,17 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | javaOpts.zgcUncommitDelay | string | `""` | ZGC only (ignored unless `zgc: true`): seconds of idle before unused heap is uncommitted to the OS (`-XX:ZUncommitDelay`; uncommit is on by default). Lower returns idle memory faster, at a page-fault cost on reload — useful for "pay per used memory" hosting. Empty = JVM default (300). e.g. "60". Note: this returns heap only, not glibc malloc arenas (see mallocArenaMax). See SCR-1723. |
 | jolokiaLogin | string | `""` | User used for authentication with HTTP Basic Authentication. |
 | jolokiaPassword | string | `""` | Password used for authentification with HTTP Basic Authentication. |
+| keda | object | `{"behavior":{},"cpu":{"targetUtilizationPercentage":""},"enabled":false,"maxReplicaCount":10,"minReplicaCount":2,"pollingInterval":30,"prometheus":{"authenticationRef":"","query":"","serverAddress":"","threshold":""}}` | KEDA-based autoscaling, rendered per scaling type as a `ScaledObject` (needs KEDA in the cluster). KEDA then owns the replica count, so it is mutually exclusive with `hpa.create`. Can be overridden per role/type like any other value. |
+| keda.behavior | object | `{}` | Raw `spec.advanced.horizontalPodAutoscalerConfig.behavior` block (scale-up/scale-down policies), rendered verbatim. Leave empty to omit. |
+| keda.cpu.targetUtilizationPercentage | string | `""` | Target average CPU utilization (percentage) as an additional trigger. Leave empty to omit. Needs CPU requests on the containers. |
+| keda.enabled | bool | `false` | Whether a KEDA ScaledObject should be created for the type |
+| keda.maxReplicaCount | int | `10` | Upper bound for the number of replicas |
+| keda.minReplicaCount | int | `2` | Lower bound for the number of replicas; at least 1, since the middleware cannot scale to zero |
+| keda.pollingInterval | int | `30` | Seconds between two evaluations of the triggers |
+| keda.prometheus.authenticationRef | string | `""` | Name of a KEDA `TriggerAuthentication` for the Prometheus server, if it needs one |
+| keda.prometheus.query | string | `""` | Prometheus query yielding the number of HTTP API requests in progress over all pods of the type. Leave empty for the default, which derives it from `appsuite_httpapi_requests_seconds_sum` of the pods named after the type. |
+| keda.prometheus.serverAddress | string | `""` | Address of the Prometheus server KEDA queries, e.g. `http://prometheus-operated.monitoring.svc:9090`. Required if KEDA is enabled. |
+| keda.prometheus.threshold | string | `""` | Target average number of HTTP API requests in progress per pod, e.g. "20". Required if KEDA is enabled. |
 | masterAdmin | string | `""` | The name of the master admin. |
 | masterPassword | string | `""` | The password of the master admin. |
 | meta | object | `{}` | Meta |
@@ -640,16 +651,17 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | mysql.writePort | string | `""` | The database port. *`(write connection)`* |
 | nameOverride | string | `""` | Partially override of the `ox-common.names.fullname` template<br/> *NOTE: Preserves the release name.* |
 | nodeSelector | object | `{}` | Tolerations for pod assignment |
-| packages | object | `{"status":{"open-xchange-admin-autocontextid":"disabled","open-xchange-authentication-imap":"disabled","open-xchange-authentication-ldap":"disabled","open-xchange-authentication-masterpassword":"disabled","open-xchange-authentication-oauth":"disabled","open-xchange-cassandra":"disabled","open-xchange-dataretention-csv":"disabled","open-xchange-drive-client-windows":"disabled","open-xchange-eas-provisioning":"disabled","open-xchange-eas-provisioning-mail":"disabled","open-xchange-eas-provisioning-sms":"disabled","open-xchange-hostname-config-cascade":"disabled","open-xchange-hostname-ldap":"disabled","open-xchange-multifactor":"disabled","open-xchange-parallels":"disabled","open-xchange-passwordchange-script":"disabled","open-xchange-saml-core":"disabled","open-xchange-sms-sipgate":"disabled","open-xchange-sms-twilio":"disabled","open-xchange-spamhandler-parallels":"disabled","open-xchange-sso":"disabled"},"whitelist":[]}` | Packages By default, all packages will be enabled. If a package is defined within a feature and that `feature` is disabled, the package will not be started UNLESS it is explicitly reactivated in this section. All disabled packages will be written into the environment variable OX_BLACKLISTED_PACKAGES. |
+| packages | object | `{"status":{"open-xchange-admin-autocontextid":"disabled","open-xchange-authentication-imap":"disabled","open-xchange-authentication-ldap":"disabled","open-xchange-authentication-masterpassword":"disabled","open-xchange-authentication-oauth":"disabled","open-xchange-cassandra":"disabled","open-xchange-dataretention-csv":"disabled","open-xchange-drive-client-windows":"disabled","open-xchange-eas-provisioning":"disabled","open-xchange-eas-provisioning-mail":"disabled","open-xchange-eas-provisioning-sms":"disabled","open-xchange-guard-backend-plugin-cassandra":"disabled","open-xchange-hostname-config-cascade":"disabled","open-xchange-hostname-ldap":"disabled","open-xchange-multifactor":"disabled","open-xchange-parallels":"disabled","open-xchange-passwordchange-script":"disabled","open-xchange-saml-core":"disabled","open-xchange-sms-sipgate":"disabled","open-xchange-sms-twilio":"disabled","open-xchange-spamhandler-parallels":"disabled","open-xchange-sso":"disabled","open-xchange-test-helper":"disabled"},"whitelist":[]}` | Packages By default, all packages will be enabled. If a package is defined within a feature and that `feature` is disabled, the package will not be started UNLESS it is explicitly reactivated in this section. All disabled packages will be written into the environment variable OX_BLACKLISTED_PACKAGES. |
 | packages.status | object | see `values.yaml` | Choose whether to enable or disable packages. |
 | packages.whitelist | list | `[]` | Whitelist The whitelist stands in contrast to the blacklist approach. Packages listed here are added to the OX_WHITELISTED_PACKAGES variable. This variable takes precedence over OX_BLACKLISTED_PACKAGES, causing the blacklist to be ignored. |
-| pdb | object | `{"create":false,"maxUnavailable":"","minAvailable":"","unhealthyPodEvictionPolicy":""}` | Pod Disruption Budget configuration |
-| pdb.create | bool | `false` | Whether a PodDisruptionBudget should be created |
-| pdb.maxUnavailable | string | `""` | Maximum number or percentage of pods that can be unavailable. Mutually exclusive with minAvailable. Examples: 1, "25%" |
-| pdb.minAvailable | string | `""` | Minimum number or percentage of pods that must be available. Mutually exclusive with maxUnavailable. Examples: 1, "50%" |
+| pdb | object | `{"create":true,"maxUnavailable":1,"minAvailable":"","unhealthyPodEvictionPolicy":""}` | Pod Disruption Budget configuration |
+| pdb.create | bool | `true` | Whether a PodDisruptionBudget should be created per type, so that voluntary disruptions like node drains stop only as many pods at once as allowed |
+| pdb.maxUnavailable | int | `1` | Maximum number or percentage of pods that can be unavailable. Used unless minAvailable is set. Examples: 1, "25%" |
+| pdb.minAvailable | string | `""` | Minimum number or percentage of pods that must be available. Takes precedence over maxUnavailable. Examples: 1, "50%". Note that a value equal to the number of replicas blocks node drains. |
 | pdb.unhealthyPodEvictionPolicy | string | `""` | Policy for evicting unhealthy (not yet Ready) pods, rendered as `spec.unhealthyPodEvictionPolicy` (GA since Kubernetes 1.31). Leave empty to omit. Examples: "IfHealthyBudget", "AlwaysAllow" |
 | podAnnotations | object | `{"logging.open-xchange.com/format":"appsuite-json"}` | Annotations to add to the pod |
 | podSecurityContext | object | `{}` | The pod security context |
+| preStopSleepSeconds | int | `10` | Seconds a preStop hook waits before the shut-down starts, so that the pod is removed from Service endpoints and load balancers while it still serves requests. 0, or a value not below terminationGracePeriodSeconds, disables the hook. |
 | priorityClassName | string | `""` | The priority class for pods |
 | probe.liveness.enabled | bool | `true` | Enable the liveness probe |
 | probe.liveness.failureThreshold | int | `15` | The liveness probe failure threshold |
@@ -664,27 +676,27 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | probe.readiness.httpGet.path | string | `"/ready"` | Path to access on the HTTP server |
 | probe.readiness.httpGet.port | int | `8009` | Name or number of the port to access on the container. Number must be in the range 1 to 65535. |
 | probe.readiness.httpGet.scheme | string | `"HTTP"` | Scheme to use for connecting to the host (HTTP or HTTPS). Defaults to "HTTP". |
-| probe.readiness.initialDelaySeconds | int | `30` | The readiness probe initial delay (in seconds) |
+| probe.readiness.initialDelaySeconds | int | `5` | The readiness probe initial delay (in seconds). The readiness probe only runs once the startup probe succeeded, so a longer delay would only hold back a pod that started faster than it. |
 | probe.readiness.periodSeconds | int | `5` | The readiness probe period (in seconds) |
 | probe.readiness.timeoutSeconds | int | `5` | The readiness probe timeout (in seconds) |
 | probe.startup.enabled | bool | `true` | Enable the startup probe |
-| probe.startup.failureThreshold | int | `30` | The startup probe failure threshold |
+| probe.startup.failureThreshold | int | `160` | The startup probe failure threshold. With the delay and period above, the middleware gets 330 seconds to start, as before. |
 | probe.startup.httpGet | object | `{"path":"/health","port":8009,"scheme":"HTTP"}` | Specifies the HTTP request to perform |
 | probe.startup.httpGet.path | string | `"/health"` | Path to access on the HTTP server |
 | probe.startup.httpGet.port | int | `8009` | Name or number of the port to access on the container. Number must be in the range 1 to 65535. |
 | probe.startup.httpGet.scheme | string | `"HTTP"` | Scheme to use for connecting to the host (HTTP or HTTPS). Defaults to "HTTP". |
-| probe.startup.initialDelaySeconds | int | `30` | The startup probe initial delay (in seconds) |
-| probe.startup.periodSeconds | int | `10` | The startup probe period (in seconds) |
+| probe.startup.initialDelaySeconds | int | `10` | The startup probe initial delay (in seconds) |
+| probe.startup.periodSeconds | int | `2` | The startup probe period (in seconds). A short period lets a started pod become ready right away instead of up to a period later; the probe stops once it succeeded. |
 | probeHeaders | list | `[]` |  |
-| properties | object | see `values.yaml` | Properties |
-| propertiesFiles | object | `{}` | Properties files |
+| properties | object | see `values.yaml` | Properties, each set in the `.properties` file that already defines it (a commented-out entry is uncommented), or in `additional.properties` if no file does. |
+| propertiesFiles | object | `{}` | Properties pinned to one particular `.properties` file, keyed by the file's absolute path. The file is created if it does not exist. Unlike `properties`, which are set in whichever file already defines them (or in `additional.properties`), these go into the given file regardless of other files, so only use this for properties that must be in that file. Complete files are provided through `yamlFiles` or `etcFiles` instead. |
 | provisioningGateway.adminPort | int | `9901` | Port of Envoy's own admin interface. Bound to loopback only. |
 | provisioningGateway.descriptorMountPath | string | `"/etc/provisioning"` | Where the descriptor set is mounted into the gateway container. |
 | provisioningGateway.enabled | bool | `false` | Whether to run the provisioning HTTP/JSON gateway. |
 | provisioningGateway.grpcPort | int | `8066` | Port the middleware's gRPC server listens on, i.e. `com.openexchange.grpc.server.port`. |
 | provisioningGateway.image.pullPolicy | string | `"IfNotPresent"` |  |
 | provisioningGateway.image.repository | string | `"envoyproxy/envoy"` |  |
-| provisioningGateway.image.tag | string | `"v1.31.9"` | A fixed tag on purpose. A floating one (`v1.31-latest`) makes the gateway a different binary from one pod restart to the next, which is not something to discover during an incident. Bump deliberately. |
+| provisioningGateway.image.tag | string | `"v1.40.2"` | A fixed tag on purpose. A floating one (`v1.31-latest`) makes the gateway a different binary from one pod restart to the next, which is not something to discover during an incident. Bump deliberately. |
 | provisioningGateway.port | int | `8080` | Port the gateway listens on inside the pod. |
 | provisioningGateway.resources.limits.memory | string | `"256Mi"` |  |
 | provisioningGateway.resources.requests.cpu | string | `"50m"` |  |
@@ -692,7 +704,7 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | provisioningGateway.role | string | `"admin"` | The role whose pods carry the gateway. It talks to the middleware over the pod's loopback interface, so it has to sit next to a middleware that serves provisioning. |
 | provisioningGateway.service.port | int | `80` | Service port. Set this to 443 when the gateway terminates TLS. |
 | provisioningGateway.service.type | string | `"ClusterIP"` | Service type for the gateway. |
-| provisioningGateway.services | list | `["com.openexchange.grpc.provisioning.ContextService","com.openexchange.grpc.provisioning.UserService","com.openexchange.grpc.provisioning.GroupService","com.openexchange.grpc.provisioning.ResourceService","com.openexchange.grpc.provisioning.SharedAccountService","com.openexchange.grpc.provisioning.SecondaryAccountService","com.openexchange.grpc.provisioning.ResellerService","com.openexchange.grpc.provisioning.DeputyPermissionService","com.openexchange.grpc.provisioning.UtilService","com.openexchange.grpc.provisioning.JobService","com.openexchange.grpc.provisioning.UserCopyService","com.openexchange.grpc.provisioning.SessiondService","com.openexchange.grpc.provisioning.ProvisioningTokenService","com.openexchange.grpc.provisioning.ChronosService"]` | The gRPC services to expose. Only services listed here are reachable over HTTP, so this list is also the gateway's attack surface.  The default is the set the SOAP provisioning interface already offers, so a caller can move off SOAP without losing an operation it had. Everything beyond that stays opt-in - notably the cluster maintenance services (`ExtendedUpdateTaskService`, `DBMigrationService`, `SchemaService`, `ContextRestoreService`, `ConsistencyService` and friends), which are not what a provisioning client needs and which include operations such as starting an update run. |
+| provisioningGateway.services | list | `["com.openexchange.grpc.provisioning.ContextService","com.openexchange.grpc.provisioning.UserService","com.openexchange.grpc.provisioning.GroupService","com.openexchange.grpc.provisioning.ResourceService","com.openexchange.grpc.provisioning.SharedAccountService","com.openexchange.grpc.provisioning.SecondaryAccountService","com.openexchange.grpc.provisioning.ResellerService","com.openexchange.grpc.provisioning.DeputyPermissionService","com.openexchange.grpc.provisioning.UtilService","com.openexchange.grpc.provisioning.JobService","com.openexchange.grpc.provisioning.UserCopyService","com.openexchange.grpc.provisioning.SessiondService","com.openexchange.grpc.provisioning.ProvisioningTokenService","com.openexchange.grpc.provisioning.ChronosService","com.openexchange.grpc.provisioning.DataExportService"]` | The gRPC services to expose. Only services listed here are reachable over HTTP, so this list is also the gateway's attack surface.  The default is the set the SOAP provisioning interface already offers, so a caller can move off SOAP without losing an operation it had. Everything beyond that stays opt-in - notably the cluster maintenance services (`ExtendedUpdateTaskService`, `DBMigrationService`, `SchemaService`, `ContextRestoreService`, `ConsistencyService` and friends), which are not what a provisioning client needs and which include operations such as starting an update run.  `MailFilterAdminService` is opt-in as well: it reads and changes the mail filter rules of any user in a context the caller administers, without that user's password. This list governs the gateway only; over gRPC and RMI the service is available to administrators anyway.  `MailCredentialAdminService` is opt-in too: it lists and releases the mail credentials the vault keeps for a user, e.g. for snoozed mail or permanent push, without revealing what they hold. |
 | provisioningGateway.timeout | string | `"600s"` | How long a call may take before the gateway gives up and answers `504`. Giving up does not stop the call: the middleware completes it anyway, the caller just never learns the outcome. Some calls, deleting a context with much data for instance, run long, hence the generous default. Whatever sits in front of the gateway needs at least the same timeout. `0s` disables it. |
 | provisioningGateway.tls.enabled | bool | `false` | Whether the gateway terminates TLS itself. The endpoint carries administrative credentials in an HTTP basic header, so plain text is only defensible on a trusted, non-routable network. |
 | provisioningGateway.tls.existingSecret | string | `""` | Name of an existing `kubernetes.io/tls` secret holding `tls.crt` and `tls.key`. Required when TLS is enabled; the chart does not generate a certificate. |
@@ -753,11 +765,6 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | roles.http-api.services[0].ports[0].protocol | string | `"TCP"` |  |
 | roles.http-api.services[0].ports[0].targetPort | string | `"http"` |  |
 | roles.http-api.services[0].type | string | `"ClusterIP"` |  |
-| roles.request-analyzer.services[0].ports[0].name | string | `"http"` |  |
-| roles.request-analyzer.services[0].ports[0].port | int | `80` |  |
-| roles.request-analyzer.services[0].ports[0].protocol | string | `"TCP"` |  |
-| roles.request-analyzer.services[0].ports[0].targetPort | string | `"http"` |  |
-| roles.request-analyzer.services[0].type | string | `"ClusterIP"` |  |
 | roles.sync.services[0].ports[0].name | string | `"http"` |  |
 | roles.sync.services[0].ports[0].port | int | `80` |  |
 | roles.sync.services[0].ports[0].protocol | string | `"TCP"` |  |
@@ -767,16 +774,20 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | secretETCBinaries | list | `[]` | Secret etc files |
 | secretETCFiles | object | `{}` | Secret etc files |
 | secretProperties | object | `{}` | Secret properties |
-| secretPropertiesFiles | object | `{}` | Secret properties files |
+| secretPropertiesFiles | object | `{}` | Like `propertiesFiles`, but rendered into a secret. |
 | secretUISettings | object | `{}` | Secret UI settings |
 | secretUISettingsFiles | object | `{}` | Secret UI settings files |
-| secretYAMLFiles | object | `{}` | Secret YAML files |
+| secretYAMLFiles | object | `{}` | Like `yamlFiles`, but rendered into a secret, e.g. for files holding credentials. |
 | securityContext | object | `{"allowPrivilegeEscalation":false}` | The security context |
 | serverName | string | `"server"` | The server name. |
 | serviceAccount.annotations | object | `{}` | Annotations to add to the service account |
 | serviceAccount.create | bool | `true` | Whether a service account should be created |
 | serviceAccount.name | string | `""` | The name of the service account to use. If not set and create is true, a name is generated using the fullname template |
-| terminationGracePeriodSeconds | int | `60` | Duration in seconds the pod waits to terminate gracefully. |
+| startupCPUBoost | object | `{"cpu":"2","enabled":"auto","maxSeconds":600}` | Starts the middleware container with more CPU and lowers it to `resources` once the pod is ready. The start is CPU-bound: with a CPU limit of 500m it takes about four times as long as without a limit. Lowering resizes the pod in place (Kubernetes 1.33 or later) without restarting the container. It needs an image of the same release as the chart or later, as older ones keep the boosted CPU, and the chart's Role (`serviceAccount.create`, `rbac.create`), or else a Role allowing to patch `pods/resize`. A container restart keeps the lowered CPU. |
+| startupCPUBoost.cpu | string | `"2"` | CPU while the pod starts. Raises a CPU limit to this value, and the request if it equals the limit or there is no limit; the configured values are never lowered. |
+| startupCPUBoost.enabled | string | `"auto"` | Whether to boost the CPU while the pod starts: `auto`, `true` or `false`. `auto` boosts only a CPU limit above the request, and only the limit, so that the pod is scheduled as without the boost; it needs Kubernetes 1.33 or later and the chart's Role. `true` also boosts without a limit or with a limit equal to the request, raising the request, so the pod is scheduled with the boosted request. |
+| startupCPUBoost.maxSeconds | int | `600` | Seconds after which the CPU is lowered even if the pod has not become ready. |
+| terminationGracePeriodSeconds | int | `60` | Duration in seconds the pod waits to terminate gracefully. Covers the preStop sleep, the drain of in-flight requests and the remaining shut-down; the drain gets what is left after the preStop sleep and a 10 second reserve, at least 1 second (com.openexchange.connector.awaitShutDownSeconds). |
 | tolerations | list | `[]` | Tolerations for pod assignment |
 | topologySpreadConstraints | list | `[]` | Topology spread constraints for pod assignment, rendered as `spec.topologySpreadConstraints`. Use to guarantee even pod spread across zones/nodes where preferred anti-affinity cannot. Example: topologySpreadConstraints:   - maxSkew: 1     topologyKey: topology.kubernetes.io/zone     whenUnsatisfiable: DoNotSchedule     labelSelector:       matchLabels:         app.kubernetes.io/name: core-mw |
 | uiSettings | object | `{}` | UI settings |
@@ -789,4 +800,4 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | update.types | list | `[]` | Filter for which types the update tasks are triggered. Every type with an unique bundle set will create a container in the update job. All containers (except one) are configured as init containers to ensure they run sequentially. |
 | update.values | object | `{}` | Override type sepcific update values |
 | useLegacyBashScripts | bool | `true` | Whether to use the old bash style init scripts. This is necessary if you want to use bash style hooks instead of go binaries. |
-| yamlFiles | object | `{}` | YAML files |
+| yamlFiles | object | `{}` | Complete YAML files below `/opt/open-xchange/etc`, keyed by the file name or a path relative to that directory, with the content of the file as value. Use `secretYAMLFiles` for files holding credentials. |

@@ -13,10 +13,16 @@ Upstream links:
 - [Documentation](https://gotenberg.dev/docs/about)
 - [GitHub](https://github.com/gotenberg/gotenberg)
 
-## Get Repo Info
+## OCI Repositories
+
+The recommended way to install these charts is via OCI and the `helm search hub maikumori` command should list the available charts.
+
+## Non-OCI Repository
+
+If you don't want to use the OCI repositories you can add the `maikumori` repository as follows.
 
 ```console
-helm repo add maikumori https://maikumori.github.io/helm-charts
+helm repo add maikumori https://maikumori.github.io/helm-charts/
 helm repo update
 ```
 
@@ -25,7 +31,47 @@ helm repo update
 To install the chart with the release name `my-release`:
 
 ```console
-helm install my-release --namespace gotenberg maikumori/gotenberg
+helm install my-release --namespace gotenberg oci://ghcr.io/maikumori/helm-charts/gotenberg
+```
+
+If you added the non-OCI repository above, you can also use the `maikumori/gotenberg` shorthand in place of the OCI URL in any of the commands below.
+
+## Verifying the Chart
+
+Each release is signed twice: with GPG as a Helm [provenance file](https://helm.sh/docs/topics/provenance/), and with keyless [cosign](https://github.com/sigstore/cosign) from this repository's release workflow.
+
+To verify the GPG signature, fetch the signing key (fingerprint `F29F20C1CBD1FDE9566828E0641F7D67BC03019B`) into a keyring file and pass it to Helm:
+
+```console
+curl -sSfL https://raw.githubusercontent.com/MaikuMori/helm-charts/master/pubkey.asc | gpg --dearmor > maikumori.gpg
+helm pull oci://ghcr.io/maikumori/helm-charts/gotenberg --version <version> --verify --keyring maikumori.gpg
+```
+
+`helm install` and `helm upgrade` accept the same `--verify --keyring maikumori.gpg` flags.
+
+The cosign signatures need [cosign](https://github.com/sigstore/cosign) 3.0 or newer and exist for chart 1.28.0 and later. To verify the OCI chart:
+
+```console
+cosign verify ghcr.io/maikumori/helm-charts/gotenberg:<version> \
+  --certificate-identity https://github.com/MaikuMori/helm-charts/.github/workflows/release.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Charts from the [GitHub releases](https://github.com/MaikuMori/helm-charts/releases) come with a `.sigstore.json` bundle:
+
+```console
+cosign verify-blob gotenberg-<version>.tgz --bundle gotenberg-<version>.tgz.sigstore.json \
+  --certificate-identity https://github.com/MaikuMori/helm-charts/.github/workflows/release.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+From chart 1.29.0, releases also carry [GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations) recording the release workflow and source commit. Verify them with the GitHub CLI:
+
+```console
+gh attestation verify oci://ghcr.io/maikumori/helm-charts/gotenberg:<version> --repo MaikuMori/helm-charts \
+  --signer-workflow MaikuMori/helm-charts/.github/workflows/release.yml
+gh attestation verify gotenberg-<version>.tgz --repo MaikuMori/helm-charts \
+  --signer-workflow MaikuMori/helm-charts/.github/workflows/release.yml
 ```
 
 ## Uninstalling the Chart
@@ -41,7 +87,7 @@ The command removes all the Kubernetes components associated with the chart and 
 ## Upgrading Chart
 
 ```console
-helm upgrade my-release maikumori/gotenberg --install
+helm upgrade my-release oci://ghcr.io/maikumori/helm-charts/gotenberg --install
 ```
 
 ### Using a Newer Gotenberg Version
@@ -51,16 +97,55 @@ Chart releases are typically published when new features or breaking changes are
 To use a specific version of Gotenberg:
 
 ```console
-helm upgrade --install my-release maikumori/gotenberg --set image.tag="8.23.0"
+helm upgrade --install my-release oci://ghcr.io/maikumori/helm-charts/gotenberg --set image.tag="8.23.0"
 ```
 
 Or with the `--atomic` flag for automatic rollback on failure:
 
 ```console
-helm upgrade --install --atomic my-release maikumori/gotenberg --set image.tag="8.23.0"
+helm upgrade --install --atomic my-release oci://ghcr.io/maikumori/helm-charts/gotenberg --set image.tag="8.23.0"
 ```
 
 This allows you to stay current with Gotenberg releases without waiting for a new chart version, as there are typically no breaking changes between versions.
+
+### Pinning Images by Digest
+
+Tags can be moved to point at a different image. To pull exactly the image you reviewed, set its digest along with the tag:
+
+```console
+helm upgrade --install my-release oci://ghcr.io/maikumori/helm-charts/gotenberg \
+  --set image.tag="8.38.1" --set image.digest="sha256:<digest>"
+```
+
+`docker buildx imagetools inspect gotenberg/gotenberg:8.38.1` prints the digest. The `helm test` image is pinned by digest by default (`testImage.digest`).
+
+## Resources
+
+The chart sets no resource requests or limits by default. Gotenberg recommends at least 512Mi of memory and 0.2 CPU; Chromium and LibreOffice use more under load, so leave headroom in the memory limit:
+
+```yaml
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+```
+
+## Hardening Example
+
+Outside OpenShift, the chart's default security contexts already meet the Pod Security `restricted` level; on OpenShift, the SCC decides. Containers and volumes you add, such as `initContainers`, have to meet it too. Gotenberg's own defaults are permissive about outbound requests: it assumes it runs on a trusted network, so Chromium, LibreOffice, `downloadFrom` and webhooks can reach internal addresses such as the cloud metadata service.
+
+The values below are an example to start from if callers or their documents aren't trusted, not a complete or guaranteed setup: review them against your cluster and threat model, and adjust the NetworkPolicy to your clients, DNS and network ranges. They deny private addresses and limit the pod's network access. CI installs them to catch regressions, checking that documents still convert, that Chromium refuses a private address, and that the NetworkPolicy allows DNS and public HTTPS but not another release's Service:
+
+```yaml
+{{ .Files.Get "ci/hardened-values.yaml" }}```
+
+Also require authentication on the API, with `api.enableBasicAuth` or `api.enableOidcAuth`, and disable the routes you don't use, such as `chromium.disableRoutes` or `libreOffice.disableRoutes`. See [Outbound URL Filtering](https://gotenberg.dev/docs/outbound-url-filtering) for the allow and deny lists.
+
+## OpenShift
+
+OpenShift support is best effort. When the cluster serves the `security.openshift.io/v1` API, the default security context leaves the user, non-root check and seccomp profile to the SCC. CI installs the chart on [MicroShift](https://github.com/microshift-io/microshift) built from OKD, with the Kindnet CNI rather than OVN-Kubernetes, under the `restricted-v2` and `anyuid` SCCs; it isn't tested on OpenShift Container Platform. Detection needs Helm to see the cluster's APIs: when rendering without cluster access, such as `helm template`, pass `--api-versions security.openshift.io/v1`. Issues and pull requests from OpenShift users are welcome.
 
 {{ template "chart.requirementsSection" . }}
 

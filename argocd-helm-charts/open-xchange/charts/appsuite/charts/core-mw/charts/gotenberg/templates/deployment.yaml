@@ -32,7 +32,9 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      enableServiceLinks: {{ .Values.enableServiceLinks }}
       serviceAccountName: {{ include "gotenberg.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automount }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- with .Values.initContainers }}
@@ -43,7 +45,7 @@ spec:
         - name: {{ .Chart.Name }}
           securityContext:
             {{- include "gotenberg.securityContext" . | nindent 12 }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
           - gotenberg
@@ -79,6 +81,18 @@ spec:
           {{- if .Values.api.enableBasicAuth }}
           - --api-enable-basic-auth
           {{- end }}
+          {{- if .Values.api.enableOidcAuth }}
+          - --api-enable-oidc-auth
+          {{- end }}
+          {{- if .Values.api.oidcIssuer }}
+          - --api-oidc-issuer={{ .Values.api.oidcIssuer }}
+          {{- end }}
+          {{- if .Values.api.oidcAudience }}
+          - --api-oidc-audience={{ .Values.api.oidcAudience }}
+          {{- end }}
+          {{- if .Values.api.oidcJwksUrl }}
+          - --api-oidc-jwks-url={{ .Values.api.oidcJwksUrl }}
+          {{- end }}
           {{- if .Values.api.downloadFromAllowList }}
           - --api-download-from-allow-list={{ .Values.api.downloadFromAllowList }}
           {{- end }}
@@ -91,8 +105,17 @@ spec:
           {{- if .Values.api.downloadFromDenyPublicIps }}
           - --api-download-from-deny-public-ips
           {{- end }}
-          {{- if .Values.api.downloadFromMaxRetry }}
+          {{- if include "gotenberg.isSet" .Values.api.downloadFromMaxRetry }}
           - --api-download-from-max-retry={{ .Values.api.downloadFromMaxRetry }}
+          {{- end }}
+          {{- if not (kindIs "invalid" .Values.api.downloadFromMaxConcurrency) }}
+          - --api-download-from-max-concurrency={{ .Values.api.downloadFromMaxConcurrency }}
+          {{- end }}
+          {{- if .Values.api.downloadFromMaxEntries }}
+          - --api-download-from-max-entries={{ .Values.api.downloadFromMaxEntries }}
+          {{- end }}
+          {{- if .Values.api.downloadFromEnableEnvironmentProxy }}
+          - --api-download-from-enable-environment-proxy
           {{- end }}
           {{- if .Values.api.disableDownloadFrom }}
           - --api-disable-download-from
@@ -107,7 +130,7 @@ spec:
           - --api-disable-version-route-telemetry
           {{- end }}
 
-          {{- if .Values.chromium.restartAfter }}
+          {{- if include "gotenberg.isSet" .Values.chromium.restartAfter }}
           - --chromium-restart-after={{ .Values.chromium.restartAfter }}
           {{- end }}
           {{- if .Values.chromium.autoStart }}
@@ -149,17 +172,26 @@ spec:
           {{- if .Values.chromium.proxyServer }}
           - --chromium-proxy-server={{ .Values.chromium.proxyServer }}
           {{- end }}
+          {{- if .Values.chromium.enableEnvironmentProxy }}
+          - --chromium-enable-environment-proxy
+          {{- end }}
           {{- if .Values.chromium.disableJavaScript }}
           - --chromium-disable-javascript
           {{- end }}
           {{- if .Values.chromium.disableRoutes }}
           - --chromium-disable-routes
           {{- end }}
+          {{- if .Values.chromium.sharedBrowserContext }}
+          - --chromium-shared-browser-context
+          {{- end }}
           {{- if .Values.chromium.clearCache }}
           - --chromium-clear-cache
           {{- end }}
           {{- if .Values.chromium.clearCookies }}
           - --chromium-clear-cookies
+          {{- end }}
+          {{- if .Values.chromium.clearStorage }}
+          - --chromium-clear-storage
           {{- end }}
           {{- if .Values.chromium.maxQueueSize }}
           - --chromium-max-queue-size={{ .Values.chromium.maxQueueSize }}
@@ -171,7 +203,7 @@ spec:
           - --chromium-idle-shutdown-timeout={{ .Values.chromium.idleShutdownTimeout }}
           {{- end }}
 
-          {{- if .Values.libreOffice.restartAfter }}
+          {{- if include "gotenberg.isSet" .Values.libreOffice.restartAfter }}
           - --libreoffice-restart-after={{ .Values.libreOffice.restartAfter }}
           {{- end }}
           {{- if .Values.libreOffice.autoStart }}
@@ -200,6 +232,9 @@ spec:
           {{- end }}
           {{- if .Values.libreOffice.denyPublicIps }}
           - --libreoffice-deny-public-ips
+          {{- end }}
+          {{- if .Values.libreOffice.enableEnvironmentProxy }}
+          - --libreoffice-enable-environment-proxy
           {{- end }}
 
           {{- if .Values.pdfEngines.engines }}
@@ -250,6 +285,12 @@ spec:
           {{- if .Values.pdfEngines.facturXEngines }}
           - --pdfengines-factur-x-engines={{ .Values.pdfEngines.facturXEngines }}
           {{- end }}
+          {{- if .Values.pdfEngines.optimizeImagesEngines }}
+          - --pdfengines-optimize-images-engines={{ .Values.pdfEngines.optimizeImagesEngines }}
+          {{- end }}
+          {{- if .Values.pdfEngines.maxConcurrency }}
+          - --pdfengines-max-concurrency={{ .Values.pdfEngines.maxConcurrency }}
+          {{- end }}
           {{- if .Values.pdfEngines.disableRoutes }}
           - --pdfengines-disable-routes
           {{- end }}
@@ -275,7 +316,7 @@ spec:
           {{- if .Values.webhook.errorDenyList }}
           - --webhook-error-deny-list={{ .Values.webhook.errorDenyList }}
           {{- end }}
-          {{- if .Values.webhook.maxRetry }}
+          {{- if include "gotenberg.isSet" .Values.webhook.maxRetry }}
           - --webhook-max-retry={{ .Values.webhook.maxRetry }}
           {{- end }}
           {{- if .Values.webhook.retryMinWait }}
@@ -286,6 +327,9 @@ spec:
           {{- end }}
           {{- if .Values.webhook.clientTimeout }}
           - --webhook-client-timeout={{ .Values.webhook.clientTimeout }}
+          {{- end }}
+          {{- if .Values.webhook.enableEnvironmentProxy }}
+          - --webhook-enable-environment-proxy
           {{- end }}
           {{- if .Values.webhook.disable }}
           - --webhook-disable
@@ -327,7 +371,7 @@ spec:
           - --log-enable-gcp-severity
           {{- end }}
 
-          {{- if .Values.gotenberg.gracefulShutdownDurationSec }}
+          {{- if include "gotenberg.isSet" .Values.gotenberg.gracefulShutdownDurationSec }}
           - --gotenberg-graceful-shutdown-duration={{ .Values.gotenberg.gracefulShutdownDurationSec }}s
           {{- end }}
           {{- if .Values.gotenberg.hideBanner }}
@@ -388,6 +432,10 @@ spec:
             {{- toYaml .Values.readinessProbe | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+          {{- with .Values.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- if or .Values.volumeMounts .Values.api.tlsSecretName }}
           volumeMounts:
             {{- with .Values.volumeMounts }}
