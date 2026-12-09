@@ -29,7 +29,7 @@ infrastructure providers in [`values.yaml`](./values.yaml) (`global.caph.version
 | CAPH (Hetzner) | v1.1.14 | v1beta1 |
 | CAPA (AWS) | v2.13.1 | v1beta1 |
 | CAPZ (Azure) | v1.26.2 | v1beta1 |
-| BYOH (Platform9, bring-your-own hosts) | v2026.12.0-55-g70b60ec5 (a `main` build, vendored under `files/byoh/`) | v1beta1 |
+| BYOH (Platform9, bring-your-own hosts, experimental) | v2026.12.0-55-g70b60ec5 (a `main` build, vendored under `files/byoh/`) | v1beta1 |
 
 The chart writes the Cluster API kinds (`Cluster`, `KubeadmControlPlane`, `MachineDeployment`, ...) as `v1beta2`.
 Infrastructure kinds use each provider's own API version: `v1beta1` for CAPH, CAPZ and BYOH, `v1beta2` for CAPA. CAPA's
@@ -104,6 +104,9 @@ docker run --rm -v $(pwd):/apps helmunittest/helm-unittest charts/aws charts/azu
 Platform9's [Cluster API Provider BYOH](https://github.com/platform9/cluster-api-provider-bringyourownhost).
 It runs side by side with the KubeOne `bare-metal` path in kubeaid-cli; it
 doesn't replace it.
+
+> **Experimental.** BYOH support is new and pins a Platform9 `main` build, not a tagged release.
+> Its values and behaviour may still change, so don't use it for production clusters yet.
 
 * Each host runs the BYOH agent, which registers it as a `ByoHost` labelled
   `kubeaid.io/byoh-pool: <pool>`. The control plane takes hosts from the
