@@ -189,6 +189,11 @@ local mixins = remove_nulls([
     (import 'github.com/grafana/mimir/operations/mimir-mixin/mixin.libsonnet'),
     vars,
   ),
+  addMixin(
+    'loki',
+    (import 'github.com/grafana/loki/production/loki-mixin/mixin.libsonnet'),
+    vars,
+  ),
 ]);
 
 local scrape_namespaces = std.uniq(std.sort(std.flattenArrays(

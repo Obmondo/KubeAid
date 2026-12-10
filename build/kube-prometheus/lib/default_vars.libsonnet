@@ -155,6 +155,7 @@
     'orphan-pvc': true,
     keycloak: false,
     mimir: false,
+    loki: false,
   },
   mixin_configs: {
     // Example:
