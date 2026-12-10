@@ -36,11 +36,13 @@ Running Kubernetes means tracking a moving ecosystem: charts get deprecated, API
 security risks. **KubeAid carries that overhead for you** — a curated stack of 100+ vendored Helm charts with tested
 defaults, shipped as reviewed updates you pull when it suits you. Nothing is fetched live from upstream at deploy
 time: what you deploy is exactly what was reviewed. Runs everywhere: AWS and Azure (self-managed, or managed
-EKS/AKS), Hetzner, bare metal, or locally on K3D.
+EKS/AKS), Hetzner (cloud, bare metal or hybrid), bare metal, or locally on K3D. Every cluster is run through GitOps
+with Argo CD from your own Git repository, and ships with Cilium and kube-prometheus monitoring, with Velero for
+disaster recovery.
 
 This repository holds the platform itself — curated Helm charts, monitoring, and secure defaults. It is consumed by
-the **[KubeAid CLI](https://github.com/Obmondo/kubeaid-cli)**, which is the tool you actually run to create and manage
-clusters.
+the **[KubeAid CLI](https://github.com/Obmondo/kubeaid-cli)**, which is the tool you actually run to create, upgrade
+and recover clusters with Cluster API.
 
 ## Table of Contents
 
