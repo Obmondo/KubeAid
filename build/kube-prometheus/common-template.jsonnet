@@ -184,6 +184,16 @@ local mixins = remove_nulls([
     (import 'mixins/keycloak/mixin.libsonnet'),
     vars,
   ),
+  addMixin(
+    'mimir',
+    (import 'github.com/grafana/mimir/operations/mimir-mixin/mixin.libsonnet'),
+    vars,
+  ),
+  addMixin(
+    'loki',
+    (import 'github.com/grafana/loki/production/loki-mixin/mixin.libsonnet'),
+    vars,
+  ),
 ]);
 
 local scrape_namespaces = std.uniq(std.sort(std.flattenArrays(
@@ -311,6 +321,8 @@ local kpBase =
           ) else {},
           resources: vars.prometheus_resources,
           retention: vars.prometheus.retention,
+          [if std.objectHas(vars.prometheus, 'shards') then 'shards']: vars.prometheus.shards,
+          [if std.objectHas(vars.prometheus, 'ruleSelector') then 'ruleSelector']: vars.prometheus.ruleSelector,
           storage: {
             volumeClaimTemplate: {
               apiVersion: 'v1',
@@ -373,7 +385,7 @@ local kpBase =
                 url: remoteWrite.url,
                 remoteTimeout: std.get(remoteWrite, 'remoteTimeout', '60s'),
                 queueConfig: defaults + qc,
-
+              } + if std.objectHas(remoteWrite, 'basicAuth') then {
                 basicAuth: {
                   username: {
                     name: remoteWrite.basicAuth.secret,
@@ -386,7 +398,7 @@ local kpBase =
                     key: 'password',
                   },
                 },
-              }
+              } else {}
               for remoteWrite in vars.prometheus.remoteWrite
             ],
           }
@@ -599,6 +611,7 @@ local kpBase =
       prometheusAdapter+: {
         replicas: vars.prometheus_adapter_replicas,
         resources: vars.prometheus_adapter_resources,
+        [if std.objectHas(vars, 'prometheus_adapter_prometheus_url') then 'prometheusURL']: vars.prometheus_adapter_prometheus_url,
         config+:: {
           rules+: vars.prometheus_adapter_additional_rules,
         },
@@ -653,7 +666,7 @@ local kpBase =
               name: 'prometheus',
               orgId: 1,
               type: 'prometheus',
-              url: 'http://prometheus-k8s.monitoring.svc:9090',
+              url: vars.grafana_prometheus_datasource_url,
               version: 1,
               access: 'proxy',
               editable: false,
@@ -801,7 +814,7 @@ local kpBase =
                 protocol: 'TCP',
               }],
             },
-          ],
+          ] + std.get(vars, 'alertmanager_extra_ingress', []),
         },
       },
     } + (
@@ -1115,7 +1128,16 @@ local kp = kpBase {
     },
   }
 else kp.nodeExporter[name] for name in std.objectFields(kp.nodeExporter) } +
-{ ['prometheus-' + name]: kp.prometheus[name] for name in std.objectFields(kp.prometheus) } +
+{
+  // ruleSelector: null in vars removes the upstream {} (which selects every rule), but the
+  // Prometheus CRD rejects null, so leave the field out.
+  ['prometheus-' + name]: if name == 'prometheus' && std.objectHas(kp.prometheus[name].spec, 'ruleSelector') && kp.prometheus[name].spec.ruleSelector == null then
+    kp.prometheus[name] + {
+      spec: { [k]: kp.prometheus[name].spec[k] for k in std.objectFields(kp.prometheus[name].spec) if k != 'ruleSelector' },
+    }
+  else kp.prometheus[name]
+  for name in std.objectFields(kp.prometheus)
+} +
 (
   // Need to figure out elseif
   // if vars != 'gke' || vars != 'azure' didnt worked

@@ -77,6 +77,10 @@
     name: 'kube-prometheus-stack-grafana',
     key: 'grafana-keycloak-secret',
   },
+  // URL of Grafana's default 'prometheus' data source. Point it at Mimir's query path
+  // (e.g. http://mimir-gateway.monitoring.svc/prometheus) when Prometheus is sharded or
+  // remote-writes to Mimir, so dashboards see all series and the full history.
+  grafana_prometheus_datasource_url: 'http://prometheus-k8s.monitoring.svc:9090',
   // Loki data sources in Grafana, see docs/grafana.md
   loki: {
     enable: false,
@@ -150,6 +154,8 @@
     'kubelet-cert-expiry': false,
     'orphan-pvc': true,
     keycloak: false,
+    mimir: false,
+    loki: false,
   },
   mixin_configs: {
     // Example:
