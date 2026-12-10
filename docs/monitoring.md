@@ -37,6 +37,13 @@ flowchart LR
     Prom --> Graf
 ```
 
+### Long-term metrics: Mimir
+
+When local Prometheus retention is not enough, or several clusters should be queried from one place, Prometheus
+can remote-write to Grafana Mimir. Prometheus keeps scraping and alerting; Grafana queries Mimir for the history.
+
+- [Mimir Helm chart](../argocd-helm-charts/mimir/README.md)
+
 ## Log monitoring
 
 Log monitoring runs alongside `kube-prometheus`. Each option handles log ingestion, search, and log-based alerting on
