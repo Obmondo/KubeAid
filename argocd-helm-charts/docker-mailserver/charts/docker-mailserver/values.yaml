@@ -8,6 +8,11 @@ image:
   ## If image.tag is not defined it will default to `.Chart.appVersion`
   # tag: "latest"
   pullPolicy: "IfNotPresent"
+  ## image.pullSecrets lists Secrets of type kubernetes.io/dockerconfigjson for pulling from a private registry.
+  ## They apply to every container of the pod, including the metrics exporter.
+  # pullSecrets:
+  #   - name: registry-credentials
+  pullSecrets: []
 
 # Specify whether to create a serviceAccount for the pod. The name is generated from the
 # dockermailserver.serviceAccountName template
@@ -86,7 +91,7 @@ deployment:
     ENABLE_IMAP: 1
     ENABLE_CLAMAV: 0
     ENABLE_RSPAMD: 1
-    ENABLE_RSPAMD_REDIS: 1
+    ENABLE_RSPAMD_VALKEY: 1
     RSPAMD_LEARN: 0
     RSPAMD_CHECK_AUTHENTICATED: 0
     RSPAMD_GREYLISTING: 0
@@ -148,6 +153,8 @@ deployment:
     FETCHMAIL_PARALLEL: 0
     ENABLE_GETMAIL: 0
     GETMAIL_POLL: 5
+    GETMAIL_PARALLEL: 0
+    GETMAIL_IDLE:
 
     # -----------------------------------------------
     # --- LDAP Section ------------------------------
@@ -158,10 +165,12 @@ deployment:
     # set those unless you're using a secret
     #LDAP_BIND_DN:
     #LDAP_BIND_PW:
-    LDAP_QUERY_FILTER_USER:
-    LDAP_QUERY_FILTER_GROUP:
-    LDAP_QUERY_FILTER_ALIAS:
-    LDAP_QUERY_FILTER_DOMAIN:
+    # A Postfix lookup table without a query filter is disabled
+    POSTFIX_USERS_QUERY_FILTER:
+    POSTFIX_GROUPS_QUERY_FILTER:
+    POSTFIX_ALIASES_QUERY_FILTER:
+    POSTFIX_DOMAINS_QUERY_FILTER:
+    POSTFIX_SENDERS_QUERY_FILTER:
 
     # -----------------------------------------------
     # --- Dovecot Section ---------------------------
@@ -224,9 +233,7 @@ deployment:
     # set those unless you're using a secret
     #RELAY_PASSWORD:
 
-  securityContext:
-    runAsUser: 5000
-    runAsGroup: 5000
+  securityContext: {}
 
   containerSecurityContext:
     readOnlyRootFilesystem: false # incompatible with the way docker-mailserver works
@@ -321,13 +328,15 @@ service:
   ##       to allocate a free IP from the pool.
   ## Default: Automatically assign a random IP
   # clusterIp:
+  ## IP family policy for the service. Options: SingleStack, PreferDualStack, RequireDualStack
+  ## Default: SingleStack
+  #ipFamilyPolicy:
+  ## List of IP families to use. Options: IPv4, IPv6
+  ## Order determines preference when ipFamilyPolicy is PreferDualStack or RequireDualStack
+  ## Default: Determined by cluster configuration
+  #ipFamilies:
   annotations: {}
   labels: {}
-  ## Whether to expose plaintext IMAP (port 143, and 10143 with proxyProtocol) on the Service.
-  ## Defaults to false: only TLS IMAPS (993) is exposed. STARTTLS-capable plaintext IMAP has
-  ## no business being reachable from outside the cluster - set to true only if you have a
-  ## specific client that cannot do IMAPS and you accept the risk.
-  exposePlaintextImap: false
 
 # Note this is a dictionary and not a list so individual keys can be overridden by --set or --value helm parameters
 persistent_volume_claims:
@@ -354,7 +363,7 @@ persistent_volume_claims:
     storageClass:
     selector: {}
 
-  # Stores state for Postfix, Dovecot, Fail2Ban, Amavis, PostGrey, ClamAV, SpamAssassin, Rspamd & Redis
+  # Stores state for Postfix, Dovecot, Fail2Ban, Amavis, PostGrey, ClamAV, SpamAssassin, Rspamd & Valkey
   # https://docker-mailserver.github.io/docker-mailserver/edge/faq/#what-about-the-docker-datadmsmail-state-directory
   mail-state:
     enabled: true
@@ -391,7 +400,7 @@ persistence:
     mountPath: /var/mail
     subPath:
 
-  # Stores state for Postfix, Dovecot, Fail2Ban, Amavis, PostGrey, ClamAV, SpamAssassin, Rspamd & Redis
+  # Stores state for Postfix, Dovecot, Fail2Ban, Amavis, PostGrey, ClamAV, SpamAssassin, Rspamd & Valkey
   # https://docker-mailserver.github.io/docker-mailserver/edge/faq/#what-about-the-docker-datadmsmail-state-directory
   mail-state:
     volumeName: mail-state
@@ -414,7 +423,8 @@ persistence:
 ## See https://github.com/prometheus/prometheus/blob/master/documentation/examples/prometheus-kubernetes.yml
 monitoring:
   ## Whether to scrape this service with the monitoring toolkit. Mostly useful for blackbox probing of a given service
-  ## to ensure it's "up"
+  ## to ensure it's "up". These prometheus.io/* annotations go on the <fullname>-internal Service, which carries the
+  ## metrics port (the main Service does not).
   service:
     ## monitoring should be configured to only scrape services that have a value of "true"
     scrape: "true"
@@ -445,27 +455,36 @@ rspamd:
     tls:
       enabled: false
       secret:
+  httpRoute:
+    enabled: false
+    annotations: {}
+    labels: {}
+    # Gateways (or listeners) to attach to, for example:
+    #   - name: gateway
+    #     namespace: gateway-system
+    #     sectionName: https
+    parentRefs: []
+    hostnames: []
+    #  - rspamd.example.com
+    path: /
 
 dovecot:
+  # Full text search using Dovecot's flatcurve plugin. See
+  # https://docker-mailserver.github.io/docker-mailserver/latest/config/advanced/full-text-search/
   fullTextSearch:
     enabled: false
-    verbose: 0 # 0 (silent), 1 (verbose) or 2 (debug)
+    # Match partial words (like the previous xapian partial=3 setting). Makes the index much larger.
+    substringSearch: true
+    # Log flatcurve debug messages
+    debug: false
     resources:
-      memory: 2GB
-    cron:
-      enabled: true       # Optimize index every day
-      schedule: 0 4 * * * # Every day at 4am
+      # Limit the RAM usage of each indexer-worker process, ex: 512M, 1G, 2G
+      memory: 2G
 
 proxyProtocol:
   enabled: true
   # List of sources (in CIDR format, space-separated) to permit PROXY protocol from
   trustedNetworks: "10.0.0.0/8 192.168.0.0/16 172.16.0.0/12"
-
-tls:
-  # Require TLS on outbound mail delivery (smtp_tls_security_level = encrypt) instead of
-  # the Postfix default opportunistic behaviour (may). Mail to servers without TLS support
-  # will bounce rather than send in cleartext.
-  enforceOutbound: false
 
 # when metrics is enabled, we mount subpath log from pvc into /var/log/mail
 metrics:
@@ -582,27 +601,48 @@ configMaps:
         {{- end -}}
       {{- end -}}
 
-  fts-xapian-plugin.conf:
+  fts-flatcurve.conf:
     create: true
-    path: /etc/dovecot/conf.d/10-plugin.conf
+    path: /etc/dovecot/conf.d/90-fts-flatcurve.conf
     data: |
       {{- if .Values.dovecot.fullTextSearch.enabled }}
-        mail_plugins = $mail_plugins fts fts_xapian
-
-        plugin {
-            fts = xapian
-            fts_xapian = partial=3 full=20 verbose={{ .Values.dovecot.fullTextSearch.verbose }}
-
-            fts_autoindex = yes
-            fts_enforced = yes
-
-            # Index attachements
-            fts_decoder = decode2text
+        mail_plugins {
+          fts = yes
+          fts_flatcurve = yes
         }
 
+        fts_autoindex = yes
+
+        # Don't spend time indexing mail that is about to be deleted
+        namespace inbox {
+          mailbox Trash {
+            fts_autoindex = no
+          }
+          mailbox Junk {
+            fts_autoindex = no
+          }
+        }
+
+        language_filters = normalizer-icu snowball stopwords
+        language_tokenizers = generic email-address
+        language_tokenizer_generic_algorithm = simple
+
+        language en {
+          default = yes
+          filters = lowercase snowball english-possessive stopwords
+        }
+
+        fts flatcurve {
+          substring_search = {{ ternary "yes" "no" .Values.dovecot.fullTextSearch.substringSearch }}
+        }
+
+        {{- if .Values.dovecot.fullTextSearch.debug }}
+
+        log_debug = category=fts-flatcurve
+        {{- end }}
+
         service indexer-worker {
-            # limit size of indexer-worker RAM usage, ex: 512MB, 1GB, 2GB
-            vsz_limit = {{ .Values.dovecot.fullTextSearch.resources.memory }}
+          vsz_limit = {{ .Values.dovecot.fullTextSearch.resources.memory }}
         }
       {{- end -}}
 
@@ -614,7 +654,7 @@ configMaps:
 
       {{- if .Values.proxyProtocol.enabled }}
       # NOTE: Keep in sync with upstream advice:
-      # https://github.com/docker-mailserver/docker-mailserver/blob/v15.0.0/docs/content/examples/tutorials/mailserver-behind-proxy.md?plain=1#L238-L268
+      # https://github.com/docker-mailserver/docker-mailserver/blob/v16.0.1/docs/content/examples/tutorials/mailserver-behind-proxy.md
 
       # Duplicate the config for the submission(s) service ports (587 / 465) with adjustments for the PROXY ports (10587 / 10465) and `syslog_name` setting:
       postconf -Mf submission/inet | sed -e s/^submission/10587/ -e 's/submission/submission-proxyprotocol/' >> /etc/postfix/master.cf
@@ -622,7 +662,7 @@ configMaps:
       # Enable PROXY Protocol support for these new service variants:
       postconf -P 10587/inet/smtpd_upstream_proxy_protocol=haproxy
       postconf -P 10465/inet/smtpd_upstream_proxy_protocol=haproxy
-      
+
       # Create a variant for port 25 too (NOTE: Port 10025 is already assigned in DMS to Amavis):
       postconf -Mf smtp/inet | sed -e s/^smtp/12525/ >> /etc/postfix/master.cf
       # Enable PROXY Protocol support:
@@ -636,31 +676,19 @@ configMaps:
       postconf 'postscreen_cache_map = proxy:btree:$data_directory/postscreen_cache'
       {{- end }}
 
-      {{- if .Values.tls.enforceOutbound }}
-      # Require TLS on outbound delivery instead of opportunistic (may) - mail to servers
-      # without TLS support will bounce rather than send in cleartext.
-      postconf -e 'smtp_tls_security_level = encrypt'
-      {{- end }}
-
 ## The secrets key works the same way as the configs key. Use secrets to store sensitive information,
 ## such as DKIM signing keys.
 ##
 ##  secrets:
-##    rspamd.example.com:
-##      name: rspamd.example.com                      # This is the name of the Secret
+##    rspamd.dkim.example.com:
+##      name: rspamd.dkim.example.com                 # This is the name of the Secret
 ##      create: true                                  # If true, create a new Secret
-##      path: rspamd.dkim.rsa-2048-mail-example.com.private.txt
-##      data: abace                           # If create is true, then you must specify content. Must be base 64 encoded!
-##
-##    rspamd.dkim.rsa-2048-mail-example.com.public:
-##      name: rspamd.dkim.rsa-2048-mail-example.com.public
-##      create: true
-##      path: rspamd/dkim/rsa-2048-mail-example.com.public
+##      path: rspamd/dkim/example.com-mail.private
 ##      data: abace                           # If create is true, then you must specify content. Must be base 64 encoded!
 ##
 ##  If you set the create key to false, then you must manually create the Secrets before deploying the chart.
 ##
-##    kubectl create secret rspamd.example.com --namespace mail --from-file=rspamd.dkim.rsa-2048-mail-example.com.private.txt=<path_to_rspamd.dkim.rsa-2048-mail-example.com.private.txt>
+##    kubectl create secret generic rspamd-dkim-example-com --namespace mail --from-file=rspamd.dkim.example.com=<path_to_example.com-mail.private>
 secrets: {}
 
 ## @param extraDeploy Array of extra objects to deploy with the release

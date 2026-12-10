@@ -1,4 +1,5 @@
 {{ $ns :=  include "mongodb-kubernetes-operator.namespace" .  -}}
+{{ $operatorImage := printf "%s/%s:%s%s" .Values.registry.operator .Values.operator.operator_image_name (.Values.operator.version | toString) (.Values.operator.build | default "" | toString) -}}
 
 ---
 apiVersion: apps/v1
@@ -43,7 +44,7 @@ spec:
 {{- end }}
       containers:
         - name: {{ .Values.operator.name }}
-          image: "{{ .Values.registry.operator }}/{{ .Values.operator.operator_image_name }}:{{ .Values.operator.version }}{{ .Values.operator.build }}"
+          image: "{{ $operatorImage }}"
           imagePullPolicy: {{ .Values.registry.pullPolicy }}
           {{- if .Values.operator.watchedResources }}
           args:
@@ -85,10 +86,18 @@ spec:
               value: {{ .Values.operator.env }}
             - name: MDB_DEFAULT_ARCHITECTURE
               value: {{ .Values.operator.mdbDefaultArchitecture }}
+            {{- if .Values.operator.mdbDefaultImageType }}
+            - name: MDB_DEFAULT_IMAGE_TYPE
+              value: {{ .Values.operator.mdbDefaultImageType }}
+            {{- end }}
             - name: NAMESPACE
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            # Migration dry-run job image.
+            # Optional: it can be resolved from the API server.
+            - name: MDB_OPERATOR_IMAGE
+              value: "{{ $operatorImage }}"
     {{- $opentelemetry := default dict .Values.operator.opentelemetry }}
     {{- $openTelemetryTracing := default dict $opentelemetry.tracing }}
     {{- if eq $openTelemetryTracing.enabled true }}
@@ -157,6 +166,18 @@ spec:
     {{- if .Values.multiCluster.memberClusterRequiredHealthyStreak }}
             - name: MDB_MEMBER_CLUSTER_REQUIRED_HEALTHY_STREAK
               value: "{{ .Values.multiCluster.memberClusterRequiredHealthyStreak }}"
+    {{- end }}
+    {{- range .Values.security.managedCertificate.allowedIssuers }}
+    {{- if not .name }}
+    {{- fail "security.managedCertificate.allowedIssuers: every entry needs a name" }}
+    {{- end }}
+    {{- if and .kind (not (has .kind (list "Issuer" "ClusterIssuer"))) }}
+    {{- fail (printf "security.managedCertificate.allowedIssuers: kind must be Issuer or ClusterIssuer, got %q" .kind) }}
+    {{- end }}
+    {{- end }}
+    {{- if .Values.security.managedCertificate.allowedIssuers }}
+            - name: MDB_MANAGED_CERTIFICATE_ALLOWED_ISSUERS
+              value: "{{ range $i, $issuer := .Values.security.managedCertificate.allowedIssuers }}{{ if $i }},{{ end }}{{ $issuer.kind | default "Issuer" }}/{{ $issuer.name }}{{ end }}"
     {{- end }}
     {{- $mongodbEnterpriseDatabaseImageEnv := "MONGODB_ENTERPRISE_DATABASE_IMAGE" -}}
     {{- $initDatabaseImageRepositoryEnv := "INIT_DATABASE_IMAGE_REPOSITORY" -}}
@@ -229,6 +250,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
             - name: MCK_INSTALLER
               valueFrom:
                 fieldRef:

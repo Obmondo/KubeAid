@@ -14,6 +14,9 @@ spec:
     type: parentbased_traceidratio
     argument: {{ .Values.autoinstrumentation.samplingRate | quote }}
   python:
+    {{- with .Values.autoinstrumentation.images.python }}
+    image: {{ . | quote }}
+    {{- end }}
     env:
       - name: OTEL_EXPORTER_OTLP_TRACES_PROTOCOL
         value: http/protobuf
@@ -22,6 +25,9 @@ spec:
       - name: OTEL_LOGS_EXPORTER
         value: otlp_proto_http
       - name: OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED
+        value: {{ .Values.autoinstrumentation.pythonLogsEnabled | quote }}
+      # OpenTelemetry Python 1.40+ captures logs by default and reads this instead.
+      - name: OTEL_PYTHON_LOG_AUTO_INSTRUMENTATION
         value: {{ .Values.autoinstrumentation.pythonLogsEnabled | quote }}
   
 {{- end }}

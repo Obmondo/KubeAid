@@ -1,0 +1,232 @@
+suite: byoh cluster
+templates: ["*.yaml"]
+release: {name: demo, namespace: capi-cluster}
+chart: {version: 1.0.0, appVersion: 1.0.0}
+values: [../values.example.yaml]
+set:
+  global.clusterName: demo
+  global.kubernetes.version: v1.35.6
+  global.pods.cidrBlock: 10.244.0.0/16
+tests:
+  - it: points the Cluster at the ByoCluster and control plane
+    template: Cluster.yaml
+    asserts:
+      - isKind: {of: Cluster}
+      - isAPIVersion: {of: cluster.x-k8s.io/v1beta2}
+      - equal: {path: spec.infrastructureRef.apiGroup, value: infrastructure.cluster.x-k8s.io}
+      - equal: {path: spec.infrastructureRef.kind, value: ByoCluster}
+      - equal: {path: spec.controlPlaneRef.name, value: demo-control-plane}
+
+  - it: fails without a control-plane endpoint
+    template: Cluster.yaml
+    set:
+      controlPlane.endpoint.host: null
+    asserts:
+      - failedTemplate: {errorPattern: "endpoint.host is required"}
+
+  - it: sets the VIP as the ByoCluster endpoint
+    template: ByoCluster.yaml
+    asserts:
+      - equal: {path: spec.controlPlaneEndpoint.host, value: 10.97.0.240}
+      - equal: {path: spec.bundleLookupBaseRegistry, value: quay.io/platform9}
+
+  - it: claims hosts from each pool by label
+    template: ByoMachineTemplate.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.selector.matchLabels
+          value: {kubeaid.io/byoh-pool: control-plane}
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.selector.matchLabels
+          value: {kubeaid.io/byoh-pool: workers}
+        documentIndex: 2
+
+  - it: uses a custom host selector when given
+    template: ByoMachineTemplate.yaml
+    set:
+      controlPlane.hostSelector: {matchLabels: {rack: a}}
+    asserts:
+      - equal:
+          path: spec.template.spec.selector
+          value: {matchLabels: {rack: a}}
+        documentIndex: 0
+
+  - it: drops the installer for golden images
+    template: ByoMachineTemplate.yaml
+    set:
+      installKubernetes: false
+    asserts:
+      - hasDocuments: {count: 2}
+      - notExists: {path: spec.template.spec.installerRef}
+
+  - it: renders kube-vip with the `address` env and the agent's placeholders
+    template: KubeadmControlPlane.yaml
+    asserts:
+      - matchRegex:
+          path: spec.kubeadmConfigSpec.files[0].content
+          pattern: 'name: address\s+value: "10\.97\.0\.240"'
+      - matchRegex:
+          path: spec.kubeadmConfigSpec.files[0].content
+          pattern: '\{\{ \.DefaultNetworkInterfaceName \}\}'
+      - equal:
+          path: spec.kubeadmConfigSpec.initConfiguration.nodeRegistration.name
+          value: "{{ .ByoHostName }}"
+      - contains:
+          path: spec.kubeadmConfigSpec.initConfiguration.skipPhases
+          content: addon/kube-proxy
+
+  - it: replaces control-plane hosts in place with 3 or more replicas
+    template: KubeadmControlPlane.yaml
+    asserts:
+      - equal: {path: spec.rollout.strategy.rollingUpdate.maxSurge, value: 0}
+
+  - it: grows from a spare host with a single control plane
+    template: KubeadmControlPlane.yaml
+    set:
+      controlPlane.replicas: 1
+    asserts:
+      - notExists: {path: spec.rollout}
+
+  - it: renders a MachineDeployment and join config per node group
+    template: MachineDeployment.yaml
+    asserts:
+      - hasDocuments: {count: 2}
+      - equal: {path: spec.replicas, value: 2}
+        documentIndex: 0
+      - equal: {path: spec.template.spec.infrastructureRef.kind, value: ByoMachineTemplate}
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.joinConfiguration.nodeRegistration.name
+          value: "{{ .ByoHostName }}"
+        documentIndex: 1
+
+  - it: passes API server args, volumes and files through
+    template: KubeadmControlPlane.yaml
+    set:
+      controlPlane.apiServer:
+        extraArgs: {audit-policy-file: /etc/kubernetes/audit-policy.yaml}
+        extraVolumes:
+          - {name: audit-policy-file, hostPath: /etc/kubernetes/audit-policy.yaml, mountPath: /etc/kubernetes/audit-policy.yaml, readOnly: true, pathType: FileOrCreate}
+          - {name: audit-log, hostPath: /var/log/kubernetes/audit, mountPath: /var/log/kubernetes/audit, readOnly: false, pathType: DirectoryOrCreate}
+        files:
+          - {path: /etc/kubernetes/audit-policy.yaml, content: "apiVersion: audit.k8s.io/v1"}
+    asserts:
+      - contains:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer.extraArgs
+          content: {name: audit-policy-file, value: /etc/kubernetes/audit-policy.yaml}
+      - equal:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer.extraVolumes[0].readOnly
+          value: true
+      - notExists:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer.extraVolumes[1].readOnly
+      - equal:
+          path: spec.kubeadmConfigSpec.files[0].path
+          value: /etc/kubernetes/audit-policy.yaml
+      - equal:
+          path: spec.kubeadmConfigSpec.files[1].path
+          value: /etc/kubernetes/manifests/kube-vip.yaml
+
+  - it: points the MachineDeployment at a join config named after its content
+    template: MachineDeployment.yaml
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: ^demo-workers-[0-9a-f]{8}$
+        documentIndex: 1
+      - equal:
+          path: spec.template.spec.bootstrap.configRef.name
+          value: demo-workers-cb780d7b
+        documentIndex: 0
+      - equal: {path: metadata.name, value: demo-workers-cb780d7b}
+        documentIndex: 1
+
+  - it: renames the join config when kubelet tuning changes, so the workers roll
+    template: MachineDeployment.yaml
+    set:
+      kubelet: {maxPods: 150}
+    asserts:
+      - notEqual: {path: metadata.name, value: demo-workers-cb780d7b}
+        documentIndex: 1
+
+  - it: keeps the join config name when only the replica count changes
+    template: MachineDeployment.yaml
+    set:
+      nodeGroups:
+        - name: workers
+          replicas: 5
+          labels:
+            node-role.kubernetes.io/worker: ""
+    asserts:
+      - equal: {path: metadata.name, value: demo-workers-cb780d7b}
+        documentIndex: 1
+
+  - it: replaces worker hosts one at a time without a spare host
+    template: MachineDeployment.yaml
+    asserts:
+      - equal:
+          path: spec.rollout.strategy
+          value: {type: RollingUpdate, rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}
+        documentIndex: 0
+
+  - it: adds the new worker first when the node group has a spare host
+    template: MachineDeployment.yaml
+    set:
+      nodeGroups:
+        - {name: workers, replicas: 1, maxSurge: 1}
+    asserts:
+      - equal:
+          path: spec.rollout.strategy
+          value: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+        documentIndex: 0
+
+  - it: renders kubelet tuning as kubelet flags on every node
+    template: MachineDeployment.yaml
+    set:
+      kubelet:
+        maxPods: 150
+        systemReserved: {cpu: 100m, memory: 512Mi}
+        evictionHard: {memory.available: 200Mi}
+    asserts:
+      - contains:
+          path: spec.template.spec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          content: {name: max-pods, value: "150"}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          content: {name: system-reserved, value: "cpu=100m,memory=512Mi"}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          content: {name: eviction-hard, value: "memory.available<200Mi"}
+        documentIndex: 1
+
+  - it: applies kubelet tuning to the control plane too
+    template: KubeadmControlPlane.yaml
+    set:
+      kubelet: {maxPods: 150}
+    asserts:
+      - contains:
+          path: spec.kubeadmConfigSpec.initConfiguration.nodeRegistration.kubeletExtraArgs
+          content: {name: max-pods, value: "150"}
+      - contains:
+          path: spec.kubeadmConfigSpec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          content: {name: max-pods, value: "150"}
+
+  - it: creates the additional users before kubeadm runs
+    template: KubeadmControlPlane.yaml
+    set:
+      global.additionalUsers:
+        - {name: ops, sshPublicKey: "ssh-ed25519 AAAA ops@example"}
+    asserts:
+      - matchRegex:
+          path: spec.kubeadmConfigSpec.preKubeadmCommands[0]
+          pattern: 'useradd --create-home --shell /bin/bash ops'
+      - matchRegex:
+          path: spec.kubeadmConfigSpec.preKubeadmCommands[0]
+          pattern: "ssh-ed25519 AAAA ops@example"
+
+  - it: adds no pre-kubeadm commands without additional users
+    template: KubeadmControlPlane.yaml
+    asserts:
+      - notExists: {path: spec.kubeadmConfigSpec.preKubeadmCommands}

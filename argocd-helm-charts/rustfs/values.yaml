@@ -1,10 +1,8 @@
 rustfs:
   image:
     rustfs:
-      # beta.12 serialises concurrent UploadPart on one upload-ID-scoped lock
-      # and 503s after the 5s lock timeout, breaking every Velero backup.
-      # Fixed by rustfs#5990 in rc.2; rc.5 also carries the follow-up fixes.
-      tag: 1.0.0-rc.5
+      # This pin decides the running version, keep it in step with the subchart.
+      tag: 1.0.6
   resources:
     requests:
       cpu: 200m
@@ -41,6 +39,14 @@ backupCleanup:
   retentionDays: 7
   buckets: []
   excludePrefixes: []
+  # Prefixes where only the latest version of each object is kept and older ones are
+  # deleted. Live objects always survive, so unlike excludePrefixes this is safe for a
+  # prefix whose contents must be kept - a Velero/kopia repository, where kopia deletes
+  # superseded blobs but a versioned bucket retains them for ever.
+  keepOnlyLatestVersion: []
+  # Defaults to retentionDays when unset.
+  keepOnlyLatestRetentionDays: ""
+  keepOnlyLatestBatchSize: ""
   region: us-east-1
   # endpoint: S3-compatible endpoint. Defaults to http://<release-name>-svc.<namespace>.svc.cluster.local:9000
   # secretName: secret providing the credentials. Defaults to rustfs.secret.existingSecret.
@@ -48,4 +54,4 @@ backupCleanup:
   secretSecretAccessKeyKey: RUSTFS_SECRET_KEY
   image:
     repository: ghcr.io/obmondo/s3-backup-cleanup
-    tag: v1.0.3
+    tag: v1.1.0

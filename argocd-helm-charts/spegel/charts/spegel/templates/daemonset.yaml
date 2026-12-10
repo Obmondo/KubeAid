@@ -1,0 +1,229 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "spegel.fullname" . }}
+  namespace: {{ include "spegel.namespace" . }}
+  {{- with .Values.daemonsetAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    app.kubernetes.io/component: spegel
+    {{- include "spegel.labels" . | nindent 4 }}
+spec:
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  updateStrategy:
+    {{- toYaml .Values.updateStrategy | nindent 4 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: spegel
+      {{- include "spegel.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        app.kubernetes.io/component: spegel
+        {{- include "spegel.selectorLabels" . | nindent 8 }}
+        {{- with .Values.commonLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "spegel.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      priorityClassName: {{ .Values.priorityClassName }}
+      {{- if or .Values.spegel.containerdMirrorAdd .Values.extraInitContainers }}
+      initContainers:
+      {{- with .Values.extraInitContainers }}
+        {{- toYaml . | nindent 6 }}
+      {{- end }}
+      {{- if .Values.spegel.containerdMirrorAdd }}
+      - name: configuration
+        image: "{{ include "spegel.image" . }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        securityContext:
+          {{- toYaml .Values.securityContext | nindent 12 }}
+        args:
+          - configuration
+          - --log-level={{ .Values.spegel.logLevel }}
+          - --containerd-registry-config-path={{ .Values.spegel.containerdRegistryConfigPath }}
+          {{- with .Values.spegel.mirroredRegistries }}
+          - --mirrored-registries
+          {{- range . }}
+          - {{ . | quote }}
+          {{- end }}
+          {{- end }}
+          - --mirror-targets
+          - http://$(NODE_IP):{{ .Values.service.registry.nodePort }}
+          {{- with .Values.spegel.additionalMirrorTargets }}
+          {{- range . }}
+          - {{ . | quote }}
+          {{- end }}
+          {{- end }}
+          - --resolve-tags={{ .Values.spegel.resolveTags }}
+          - --prepend-existing={{ .Values.spegel.prependExisting }}
+        env:
+        - name: NODE_IP
+        {{- include "networking.nodeIp" . | nindent 10 }}
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        volumeMounts:
+          - name: containerd-config
+            mountPath: {{ .Values.spegel.containerdRegistryConfigPath }}
+          {{- if .Values.basicAuthSecretName }}
+          - name: basic-auth
+            mountPath: "/etc/secrets/basic-auth"
+            readOnly: true
+          {{- end }}
+      {{- end }}
+      {{- end }}
+      containers:
+      - name: registry
+        image: "{{ include "spegel.image" . }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        securityContext:
+          {{- toYaml .Values.securityContext | nindent 12 }}
+        args:
+          - registry
+          - --log-level={{ .Values.spegel.logLevel }}
+          - --mirror-resolve-retries={{ .Values.spegel.mirrorResolveRetries }}
+          - --mirror-resolve-timeout={{ .Values.spegel.mirrorResolveTimeout }}
+          - --registry-addr=:{{ .Values.service.registry.port }}
+          - --router-addr=:{{ .Values.service.router.port }}
+          - --metrics-addr=:{{ .Values.service.metrics.port }}
+          {{- with .Values.spegel.mirroredRegistries }}
+          - --mirrored-registries
+          {{- range . }}
+          - {{ . | quote }}
+          {{- end }}
+          {{- end }}
+          - --containerd-sock={{ .Values.spegel.containerdSock }}
+          - --containerd-namespace={{ .Values.spegel.containerdNamespace }}
+          - --containerd-registry-config-path={{ .Values.spegel.containerdRegistryConfigPath }}
+          - --bootstrap-kind=dns
+          - --dns-bootstrap-domain={{ include "spegel.fullname" . }}-bootstrap.{{ include "spegel.namespace" . }}.svc.{{ .Values.clusterDomain }}
+          {{- with .Values.spegel.registryFilters }}
+          - --registry-filters
+          {{- range . }}
+          - {{ . | quote }}
+          {{- end }}
+          {{- end }}
+          {{- with .Values.spegel.containerdContentPath }}
+          - --containerd-content-path={{ . }}
+          {{- end }}
+          - --debug-web-enabled={{ .Values.spegel.debugWebEnabled }}
+          {{- with .Values.spegel.persistence }}
+          {{- if .enabled }}
+          - --data-dir={{ .path }}
+          {{- end }}
+          {{- end }}
+        env:
+        {{- if ((.Values.resources).limits).memory }}
+        - name: GOMEMLIMIT
+          valueFrom:
+            resourceFieldRef:
+              resource: limits.memory
+              divisor: 1
+        {{- end }}
+        - name: NODE_IP
+        {{- include "networking.nodeIp" . | nindent 10 }}
+        ports:
+          - name: registry
+            containerPort: {{ .Values.service.registry.port }}
+            protocol: TCP
+          - name: router-tcp
+            containerPort: {{ .Values.service.router.port }}
+            protocol: TCP
+          - name: router-quic
+            containerPort: {{ .Values.service.router.port }}
+            protocol: UDP
+          - name: metrics
+            containerPort: {{ .Values.service.metrics.port }}
+            protocol: TCP
+        # Startup may take a bit longer on bootsrap as Pods need to find each other.
+        # This is why the startup proben is a bit more forgiving, while hitting the endpoint more often.
+        startupProbe:
+          periodSeconds: 3
+          failureThreshold: 60
+          httpGet:
+            path: /readyz
+            port: registry
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: registry
+        {{- if .Values.livenessProbe.enabled }}
+        livenessProbe:
+          httpGet:
+            path: /livez
+            port: registry
+        {{- end }}
+        volumeMounts:
+          {{- if .Values.basicAuthSecretName }}
+          - name: basic-auth
+            mountPath: "/etc/secrets/basic-auth"
+            readOnly: true
+          {{- end }}
+          {{- if .Values.spegel.persistence.enabled }}
+          - name: spegel-data
+            mountPath: {{ .Values.spegel.persistence.path }}
+          {{- end }}
+          - name: containerd-sock
+            mountPath: {{ .Values.spegel.containerdSock }}
+          {{- with .Values.spegel.containerdContentPath }}
+          - name: containerd-content
+            mountPath: {{ . }}
+            readOnly: true
+          {{- end }}
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+      volumes:
+        {{- with .Values.basicAuthSecretName }}
+        - name: basic-auth
+          secret:
+            secretName: {{ . }}
+        {{- end }}
+        {{- if .Values.spegel.persistence.enabled }}
+        - name: spegel-data
+          hostPath:
+            path: {{ .Values.spegel.persistence.hostPath }}
+            type: DirectoryOrCreate
+        {{- end }}
+        - name: containerd-sock
+          hostPath:
+            path: {{ .Values.spegel.containerdSock }}
+            type: Socket
+        {{- with .Values.spegel.containerdContentPath }}
+        - name: containerd-content
+          hostPath:
+            path: {{ . }}
+            type: Directory
+        {{- end }}
+        {{- if .Values.spegel.containerdMirrorAdd }}
+        - name: containerd-config
+          hostPath:
+            path: {{ .Values.spegel.containerdRegistryConfigPath }}
+            type: DirectoryOrCreate
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -4,6 +4,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-logo.svg">
   <img alt="KubeAid" src="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-logo.svg" width="380">
 </picture>
 
@@ -178,6 +179,11 @@ You can find the documentation, guides and tutorials in the [`/docs`](./docs/) d
 Contributions are welcome — bug reports, chart updates, new providers, and documentation alike. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for the workflow; note that commits need a DCO sign-off (`git commit -s`).
 
+Questions or ideas? Come chat with the maintainers and other contributors in the `#kubeaid` channel on the CNCF
+Slack. The channel lives in the CNCF workspace, so join the CNCF Slack first by requesting an invite at
+[slack.cncf.io](https://slack.cncf.io/), then open the
+[#kubeaid channel](https://cloud-native.slack.com/archives/C0BLNEHJY8K).
+
 ## Community and Governance
 
 - [Code of Conduct](CODE_OF_CONDUCT.md) — we follow the CNCF Community Code of Conduct.
@@ -205,3 +211,13 @@ patented, and then turn and litigate companies that use the software.
 The Affero GNU Public License has always been focused on ensuring everyone gets the same privileges, protecting against
 methods like [TiVoization](https://en.wikipedia.org/wiki/Tivoization), which means it's very much aligned with the goals
 of this project, namely to allow everyone to work on a level playing ground.
+
+AGPLv3 isn't just a preference here, either. Some of the charts KubeAid vendors in are themselves licensed under plain
+GPLv3 (`argocd-helm-charts/k8s-event-logger`, for example). Once a GPL component is part of the combined work, that
+work can't be licensed more permissively than GPL, so AGPL is the license this project actually requires. Charts
+KubeAid merely vendors in keep whatever license they originally shipped with; AGPL only covers what Obmondo itself
+wrote (the jsonnet build system, wrapper charts, and bundled operators).
+
+[`kubeaid-cli`](https://github.com/Obmondo/kubeaid-cli) is a separate project under Apache 2.0. It doesn't vendor or
+bundle any of these charts. It just reads a chart repository URL from config and renders whatever's there, so its
+license is independent of what license any given target chart repo uses.

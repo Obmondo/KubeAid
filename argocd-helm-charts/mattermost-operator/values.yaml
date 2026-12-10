@@ -1,12 +1,21 @@
 # Present so `helm lint` can render mattermost-installation.yaml, whose fields all
 # carry their own defaults. Real values come from the per-cluster values file.
 mattermost:
+  # false installs only the operator, without a Mattermost instance.
+  enabled: true
   ingress: {}
   database:
     external: {}
   fileStore:
     external: {}
     local: {}
+    # storageClass (and size, default 10Gi) puts the files on a PVC the chart creates on that
+    # class. accessMode defaults to ReadWriteOnce: run one replica with it. On a
+    # shared-filesystem class such as CephFS set accessMode: ReadWriteMany, so that a rollout
+    # does not hang when the new pod lands on another node than the old one.
+    volume: {}
+  # goes into the CR's spec.podTemplate
+  podTemplate: {}
 
 global:
   netpol:

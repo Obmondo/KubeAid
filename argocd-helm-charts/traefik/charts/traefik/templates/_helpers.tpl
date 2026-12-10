@@ -26,12 +26,13 @@ Install the Traefik Hub distribution. Enabled without a token means proxy mode. 
 {{- end -}}
 
 {{/*
-Image defaults. An explicit image value always wins; otherwise the chart picks the hardened
-default, then the Traefik Hub one when hub is enabled, then Traefik Proxy.
+Image defaults. An explicit image value always wins, then global.imageRegistry for the registry;
+otherwise the chart picks the hardened default, then the Traefik Hub one when hub is enabled,
+then Traefik Proxy.
 */}}
 {{- define "traefik.imageRegistry" -}}
 {{- $default := ternary "ghcr.io" "docker.io" (eq (include "traefik.hub.enabled" .) "true") -}}
-{{- .Values.image.registry | default (ternary "registry.traefik.io" $default .Values.hub.hardened) -}}
+{{- .Values.image.registry | default .Values.global.imageRegistry | default (ternary "registry.traefik.io" $default .Values.hub.hardened) -}}
 {{- end -}}
 
 {{- define "traefik.imageRepository" -}}
@@ -101,11 +102,17 @@ app.kubernetes.io/instance: {{ template "traefik.instance-name" . }}
 {{/* Shared labels used in metada */}}
 {{- define "traefik.labels" -}}
 {{ include "traefik.labelselector" . }}
+app.kubernetes.io/version: {{ include "traefik.appVersion" . | quote }}
 helm.sh/chart: {{ template "traefik.chart" . }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- with .Values.commonLabels }}
 {{ toYaml . }}
 {{- end }}
+{{- end }}
+
+{{/* traefik.labels without helm.sh/chart, to avoid pod restarts on chart-only upgrades */}}
+{{- define "traefik.podlabels" -}}
+{{- omit (include "traefik.labels" . | fromYaml) "helm.sh/chart" | toYaml -}}
 {{- end }}
 
 {{/*
@@ -220,34 +227,41 @@ It requires a dict with "Version" and "Hub".
 {{- define "traefik.proxyVersionFromHub" -}}
  {{- $version := .Version -}}
  {{- if .Hub -}}
-   {{- $hubProxyVersion := "v3.7.12" }}
+   {{- $hubProxyVersion := "v3.7.17" }}
    {{- if regexMatch "v[0-9]+.[0-9]+.[0-9]+" (default "" $version) }}
-     {{- if semverCompare "<v3.19.0-0" $version }}
-        {{- $hubProxyVersion = "v3.6.3" }}
-     {{- else if semverCompare "<v3.20.0-ea.7" $version }}
-        {{- $hubProxyVersion = "v3.6.7" }}
-     {{- else if semverCompare "<v3.20.0-0" $version }}
-        {{- $hubProxyVersion = "v3.7.0-rc.1" }}
-     {{- else if semverCompare "<v3.20.2-0" $version }}
-        {{- $hubProxyVersion = "v3.7.0" }}
-     {{- else if semverCompare "<v3.20.5-0" $version }}
-        {{- $hubProxyVersion = "v3.7.1" }}
-     {{- else if semverCompare "<v3.20.6-0" $version }}
-       {{- $hubProxyVersion = "v3.7.5" }}
-     {{- else if semverCompare "<v3.20.7-0" $version }}
-       {{- $hubProxyVersion = "v3.7.6" }}
-     {{- else if semverCompare "<v3.20.8-0" $version }}
-       {{- $hubProxyVersion = "v3.7.9" }}
-     {{- else if semverCompare "<v3.20.11-0" $version }}
-       {{- $hubProxyVersion = "v3.7.10" }}
-     {{- else if semverCompare "<v3.20.12-0" $version }}
-       {{- $hubProxyVersion = "v3.7.11" }}
+     {{- if semverCompare "<v3.21.1-0" $version }}
+       {{- $hubProxyVersion = "v3.7.12" }}
+     {{- else if semverCompare "<v3.21.7-0" $version }}
+       {{- $hubProxyVersion = "v3.7.14" }}
+     {{- else if semverCompare ">=v3.22.0-0" $version }}
+       {{- $hubProxyVersion = "v3.8.0-rc.1" }}
      {{- end -}}
    {{- end -}}
    {{- $hubProxyVersion }}
  {{- else -}}
    {{- $version }}
  {{- end -}}
+{{- end -}}
+
+
+{{/*
+Gateway API CRD version to install for the effective Proxy version.
+Hub images use the embedded Proxy version resolved by traefik.proxyVersion.
+When the version for the default Proxy changes, review the Gateway provider default in traefik/vks/addon-config-definition.yaml and the Gateway API check in traefik/vks/README.md.
+*/}}
+{{- define "traefik.gatewayAPIVersion" -}}
+  {{- $version := include "traefik.proxyVersion" . -}}
+  {{- if semverCompare ">=v3.8.0-0" $version -}}
+    v1.7.0
+  {{- else if semverCompare ">=v3.7.15-0" $version -}}
+    v1.6.3
+  {{- else if semverCompare ">=v3.7.14-0" $version -}}
+    v1.6.2
+  {{- else if semverCompare ">=v3.7.10-0" $version -}}
+    v1.6.1
+  {{- else -}}
+    v1.5.1
+  {{- end -}}
 {{- end -}}
 
 
@@ -328,6 +342,16 @@ fallback policy (e.g. "v3.99" for floating tags, or skipping non-semver tags).
    {{- $hubVersion = $.Values.versionOverride -}}
  {{- end -}}
  {{- (split "@" (default "" $hubVersion))._0 -}}
+{{- end -}}
+
+{{/* Version of the running Proxy or Hub image, sanitized to be a valid label value */}}
+{{- define "traefik.appVersion" -}}
+{{- $version := include "traefik.proxyVersion" . -}}
+{{- if eq (include "traefik.hub.enabled" .) "true" -}}
+{{- $version = include "traefik.hubVersion" . | default (include "traefik.defaultTag" .) -}}
+{{- end -}}
+{{- $version = regexReplaceAll "[^A-Za-z0-9._-]" $version "_" | trunc 63 -}}
+{{- regexReplaceAll "^[^A-Za-z0-9]+|[^A-Za-z0-9]+$" $version "" -}}
 {{- end -}}
 
 {{/* Generate/load self-signed certificate for admission webhooks */}}
@@ -574,4 +598,38 @@ Define hub token mount path
 */}}
 {{- define "traefik.hubTokenFilePath" }}
 {{- printf "%s/%s" (.Values.hub.tokenMountPath | trimSuffix "/") "token" -}}
+{{- end -}}
+
+{{/*
+Names of the hub.transparencyLogs drivers holding at least one value, space-separated.
+A driver is what enables transparency logs, so this doubles as the feature switch.
+*/}}
+{{- define "traefik.hub.transparencyLogsDrivers" -}}
+    {{- $drivers := list -}}
+    {{- range $name, $config := (.Values.hub.transparencyLogs).driver -}}
+        {{- if and (kindIs "map" $config) (compact (values $config)) -}}
+            {{- $drivers = append $drivers $name -}}
+        {{- end -}}
+    {{- end -}}
+    {{- join " " $drivers -}}
+{{- end -}}
+
+{{/*
+Return "true" when a value is set: not nil and not an empty string. 0 counts as set.
+*/}}
+{{- define "traefik.isSet" -}}
+{{- if and (ne . nil) (ne (toString .) "") -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Return a struct of all enabled ports (as yaml string)
+*/}}
+{{- define "traefik.enabledPorts" }}
+{{- $ports := dict }}
+ {{- range $portName, $config := .Values.ports }}
+  {{- if and $config (dig "enabled" true $config) }}
+   {{- $_ := set $ports $portName $config }}
+  {{- end }}
+ {{- end }}
+{{- toYaml $ports }}
 {{- end -}}

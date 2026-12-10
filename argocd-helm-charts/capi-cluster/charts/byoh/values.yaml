@@ -1,0 +1,58 @@
+# Cluster on bring-your-own hosts, provisioned by Platform9's Cluster API
+# Provider BYOH (https://github.com/platform9/cluster-api-provider-bringyourownhost).
+# Experimental: see "Bring-your-own hosts (BYOH)" in the capi-cluster README.
+#
+# Hosts are not created by this chart. Each host runs the BYOH agent, which
+# registers it as a ByoHost in this namespace with the label
+# `kubeaid.io/byoh-pool: <pool>`. The control plane takes hosts from the
+# `control-plane` pool and each node group from the pool named after it,
+# unless `hostSelector` says otherwise.
+
+# Registry Platform9's Kubernetes bundles are pulled from:
+# <bundleRegistry>/byoh-bundle-<os>_<arch>_k8s:<kubernetes version>.
+bundleRegistry: quay.io/platform9
+
+# Install Kubernetes on the hosts from the bundles above. Disable it for
+# golden images that already have containerd, kubeadm and kubelet for
+# global.kubernetes.version.
+installKubernetes: true
+
+controlPlane:
+  # Virtual IP for the Kubernetes API, held by kube-vip on one control-plane
+  # host at a time. Must be a free address on the hosts' subnet, outside any
+  # DHCP range. Required, and can't change after the cluster is created.
+  endpoint:
+    host: null
+    port: 6443
+  replicas: 1
+  # Label selector for the ByoHosts the control plane may use.
+  # Default: {matchLabels: {kubeaid.io/byoh-pool: control-plane}}.
+  hostSelector: null
+  extraCertSANs: []
+  apiServer:
+    # Extra kube-apiserver flags, as a name: value map.
+    extraArgs: {}
+    # Extra host paths mounted into kube-apiserver:
+    # [{name, hostPath, mountPath, readOnly, pathType}].
+    extraVolumes: []
+    # Files written on every control-plane host before kubeadm runs: [{path, content}].
+    files: []
+  kubeVip:
+    image: ghcr.io/kube-vip/kube-vip:v1.3.2
+
+# Kubelet tuning for every node, like the KubeOne provider's cloud.bare-metal.kubelet :
+#   maxPods: 110
+#   systemReserved: {cpu: 100m, memory: 512Mi}   # rendered as key=value pairs
+#   kubeReserved: {cpu: 100m, memory: 512Mi}
+#   evictionHard: {memory.available: 200Mi}      # rendered as key<value pairs
+# Changing it replaces every node, one at a time (BYOH reinstalls a host to change its kubelet).
+kubelet: {}
+
+# Worker node groups:
+#   - name: workers         # also the default host pool
+#     replicas: 2
+#     maxSurge: 0           # 1 when the pool has a spare host : rollouts add the new node first
+#     labels: {}            # copied onto the Nodes by Cluster API
+#     taints: []            # [{key, value, effect}]
+#     hostSelector: null    # default {matchLabels: {kubeaid.io/byoh-pool: <name>}}
+nodeGroups: []

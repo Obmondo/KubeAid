@@ -34,6 +34,11 @@ garage:
   # https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/#compression_level
   compressionLevel: "1"
 
+  # -- Set to "json" to log one JSON object per line on stderr instead of text.
+  # Any other value is passed to Garage unchanged (empty means the default text format).
+  # https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/#environment-variables
+  logFormat: ""
+
   # -- If this value is set, Garage will automatically take a snapshot of the metadata DB file at a regular interval and save it in the metadata directory.
   # https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/#metadata_auto_snapshot_interval
   metadataAutoSnapshotInterval: ""
@@ -60,6 +65,14 @@ garage:
     api:
       region: "garage"
       rootDomain: ".s3.garage.tld"
+      # -- Publicly reachable S3 endpoint, as a full URI (`https://s3.example.com`).
+      # Used for generated object URLs and reported by the admin API; when empty,
+      # Garage falls back to `rootDomain`. Recommended since v2.5.0.
+      publicEndpoint: ""
+      # -- Whether generated object URLs use path style (`https://endpoint/bucket/key`)
+      # instead of vhost style (`https://bucket.endpoint/key`). When unset, Garage uses
+      # path style only if `rootDomain` is empty; Garage rejects `false` in that case.
+      publicEndpointPathStyle: ""
     web:
       rootDomain: ".web.garage.tld"
       index: "index.html"
@@ -149,6 +162,7 @@ service:
     s3Api: 3900
     rpc: 3901
     s3Web: 3902
+    # -- Admin API and built-in Web UI port
     admin: 3903
 
 ingress:
@@ -207,6 +221,29 @@ ingress:
       #  - secretName: my-garage-cluster-tls
       #    hosts:
       #      - kubernetes.docker.internal
+
+  admin:
+    # -- Flag to control if an Ingress for the admin API and built-in Web UI is created.
+    # The admin API is token-protected but exposes full cluster administration:
+    # only publish it over HTTPS and restrict access with your own proxy if needed.
+    enabled: false
+    # -- Rely _either_ on the className or the annotation below but not both!
+    className: ""
+    annotations: {}
+      # kubernetes.io/ingress.class: "nginx"
+      # kubernetes.io/tls-acme: "true"
+    labels: {}
+    hosts:
+      # -- Admin API and built-in Web UI endpoint. Use HTTPS: the admin token is
+      # sent with every request.
+      - host: "admin.garage.example.com"
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+      # - secretName: garage-admin-tls
+      #   hosts:
+      #     - admin.garage.example.com
 
 # -- Support for gateway api
 gatewayApi:
@@ -273,6 +310,38 @@ gatewayApi:
 
       # -- Any custom rule you want to specify
       additionalRules: {}
+
+  admin:
+    # -- Flag to control if an HTTPRoute for the admin API and built-in Web UI is created.
+    # The admin API is token-protected but exposes full cluster administration:
+    # only publish it over HTTPS and restrict access with your own proxy if needed.
+    enabled: false
+    # -- Additional labels for the HTTPRoute
+    labels: {}
+    # -- Additional annotations for the HTTPRoute
+    annotations: {}
+    # -- Hostnames of the HTTPRoute
+    hostnames:
+      - admin.garage.example.com
+
+    # -- Gateway reference that the HTTPRoute should bind against
+    parentRefs: []
+    # - group: gateway.networking.k8s.io
+    #   kind: Gateway
+    #   name: example-gateway
+    #   namespace: gateway-namespace
+
+    # -- Matches for the default rule
+    matches:
+      - path:
+          type: PathPrefix
+          value: /
+
+    # -- Filters that should be added to the default rule
+    filters: []
+
+    # -- Any custom rule you want to specify
+    additionalRules: {}
 
 resources: {}
   # The following are indicative for a small-size deployement, for anything serious double them.
@@ -442,9 +511,14 @@ clusterConfig:
   # -- Affinity
   affinity: {}
 
-# Garage WebUI configuration
+# Garage WebUI configuration (deprecated)
+# The legacy third-party garage-webui deployment. It is deprecated in favour of
+# Garage v2.6.0's built-in admin UI, which is always served on the admin API port.
+# Disabled by default: leave it false to use the built-in UI, or set it to true
+# to deploy the legacy UI.
 webui:
-  # -- Enable the garage-webui deployment
+  # -- Deploy the deprecated legacy Web UI. Disabled by default; leave false to
+  # use Garage v2.6.0's built-in admin UI on the admin API port.
   enabled: false
 
   # -- Base path or prefix for Web UI

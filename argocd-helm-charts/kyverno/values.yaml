@@ -1,24 +1,48 @@
 harborProxyCache:
   enabled: false
 
+# Rewrite images from the listed upstream registries to a pull-through proxy cache,
+# keeping the full upstream path: docker.io/velero/velero:v1 becomes
+# <proxyRegistry>/docker.io/velero/velero:v1. Tags and digests stay as written.
+pullThroughCache:
+  enabled: false
+  # proxyRegistry: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/my-prefix
+  mutateExistingOnPolicyUpdate: false
+  excludeNamespaces: []
+# Registry hosts, or host/path prefixes, to rewrite. Matched against the canonical
+# image name, so "docker.io" also catches "nginx" and "org/app".
+upstreamRegistries: []
+# - docker.io
+# - ghcr.io
+# - registry.k8s.io
+
 resourceQuotaLimitRangeGenerator:
-  enabled: true
+  enabled: false
   generateExisting: true
   defaultResourceQuotaRuleEnabled: true
+  # cilium is excluded from both, never from one only. The LimitRange's 256Mi
+  # container default OOM-kills the cilium agents on busy nodes once their own
+  # resources are dropped (a Hetzner control-plane join re-applies the cilium
+  # chart without them), and without the LimitRange the ResourceQuota rejects
+  # every cilium pod, because the init containers set no requests or limits.
+  # A cluster that sets these lists replaces the default, so keep cilium in them.
   excludeNamespaces:
-    resourceQuota: []
-    limitRange: []
+    resourceQuota:
+      - cilium
+    limitRange:
+      - cilium
 
   defaults:
     resourceQuota:
       pods: "100"
       jobs: "100"
 
+      # Requests stay unset: summed over all namespaces they fire the quota overcommit alerts.
       cpu:
-        request: "100"
+        request: null
 
       memory:
-        request: 200Gi
+        request: null
         limit: 400Gi
 
       storage:

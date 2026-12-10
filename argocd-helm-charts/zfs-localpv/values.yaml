@@ -1,4 +1,10 @@
 zfs-localpv:
+  # The snapshot-controller chart provides the VolumeSnapshot CRDs and the controller. Bundling them
+  # here too puts two Argo CD apps on the same CRDs and runs two controllers.
+  crds:
+    csi:
+      volumeSnapshots:
+        enabled: false
   zfsNode:
     nodeSelector:
       disk: nvme
@@ -44,8 +50,16 @@ zfs-localpv:
     priorityClass:
       create: true
       name: zfs-csi-controller-critical
+    snapshotController:
+      enabled: false
 
 # poolname must be provided and should be same as the zfs pool created on node for storageclass to be correctly configured.
 storageClass:
   enabled: false
   shared: true
+  # WaitForFirstConsumer picks the node once the pod is scheduled, so pod
+  # (anti-)affinity is honoured. With Immediate the volume lands on a node
+  # first, and a StatefulSet replica can end up pinned next to another one.
+  # The field is immutable: switching an existing StorageClass means deleting
+  # it first (see README).
+  volumeBindingMode: WaitForFirstConsumer

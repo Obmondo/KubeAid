@@ -26,8 +26,17 @@ spec:
         name: openobserve
         app: openobserve
         role: o2ai
+        {{- with include "openobserve.podLabels" (list .Values.podLabels .Values.enterprise.o2ai.podLabels) }}
+        {{- . | trim | nindent 8 }}
+        {{- end }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/o2ai-configmap.yaml") . | sha256sum }}
+        {{- with include "openobserve.secretChecksumAnnotation" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.auth.O2_AI_INTERNAL_SECRET }}
+        checksum/o2-ai-internal-secret: {{ printf "%s-%s" $.Release.Name . | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations.o2ai }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -71,6 +80,14 @@ spec:
                 secretKeyRef:
                   name: {{ if .Values.externalSecret.enabled }}{{ .Values.externalSecret.name }}{{ else }}{{ include "openobserve.fullname" . }}{{ end }}
                   key: O2_MCP_PASSWORD
+            {{- end }}
+            {{- if or .Values.auth.O2_AI_INTERNAL_SECRET .Values.externalSecret.enabled }}
+            - name: O2_INTERNAL_API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ if .Values.externalSecret.enabled }}{{ .Values.externalSecret.name }}{{ else }}{{ include "openobserve.fullname" . }}{{ end }}
+                  key: O2_AI_INTERNAL_SECRET
+                  optional: true
             {{- end }}
             {{- with .Values.enterprise.o2ai.extraEnv }}
             {{- toYaml . | nindent 12 }}

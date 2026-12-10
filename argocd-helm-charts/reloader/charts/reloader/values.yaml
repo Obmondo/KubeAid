@@ -19,8 +19,9 @@ fullnameOverride: ""
 image:
   name: stakater/reloader
   repository: ghcr.io/stakater/reloader
-  tag: v1.4.21
+  tag: v1.4.25
   # digest: sha256:1234567
+  # repository, tag and digest are rendered with tpl, so they may reference other values.
   pullPolicy: IfNotPresent
 
 reloader:
@@ -55,6 +56,14 @@ reloader:
   namespaces: []
   # Set to true to enable leadership election allowing you to run multiple replicas
   enableHA: false
+  # Leader election timings, only applied when enableHA is true. Leave empty to keep the
+  # client-go defaults (leaseDuration 15s, renewDeadline 10s, retryPeriod 2s).
+  # leaseDuration must be a whole number of seconds and greater than renewDeadline, and
+  # renewDeadline must be greater than retryPeriod multiplied by the jitter factor (1.2).
+  leaderElection:
+    leaseDuration: ""
+    renewDeadline: ""
+    retryPeriod: ""
   # Set to true to enable pprof for profiling
   enablePProf: false
   enableCSIIntegration: false
@@ -143,7 +152,7 @@ reloader:
     labels:
       provider: stakater
       group: com.stakater.platform
-      version: v1.4.21
+      version: v1.4.25
     # Support for extra environment variables.
     env:
       # Open supports Key value pair as environment variables.
@@ -351,7 +360,15 @@ reloader:
     # - podSelector:
     #     matchLabels:
     #       app.kubernetes.io/name: prometheus
+    # Deprecated: use reloader.netpol.egress with custom to blocks instead
     to: []
+    egress:
+      - ports:
+          - port: 443
+            protocol: TCP
+      #   to:
+      #     - ipBlock:
+      #         cidr: 0.0.0.0/0
 
   # Enable vertical pod autoscaler
   verticalPodAutoscaler:

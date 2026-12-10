@@ -1,3 +1,4 @@
+{{- $spd := include "openobserve.statusPageDomainsCfg" . | fromJson -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,10 +22,25 @@ spec:
         {{- end }}
         checksum/specific-config: {{ include (print $.Template.BasePath "/router-configmap.yaml") . | sha256sum }}
         checksum/generic-config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with include "openobserve.secretChecksumAnnotation" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.auth.O2_AI_INTERNAL_SECRET }}
+        checksum/o2-ai-internal-secret: {{ printf "%s-%s" $.Release.Name . | sha256sum }}
+        {{- end }}
+        {{- if and .Values.enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY (not .Values.externalSecret.enabled) }}
+        checksum/master-encryption-key: {{ printf "%s-%s" $.Release.Name .Values.enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY | sha256sum }}
+        {{- end }}
       labels:
         {{- include "openobserve.selectorLabels" . | nindent 8 }}
         role: router
+        {{- with include "openobserve.podLabels" (list .Values.podLabels .Values.router.podLabels) }}
+        {{- . | trim | nindent 8 }}
+        {{- end }}
     spec:
+      {{- if $spd.enabled }}
+      terminationGracePeriodSeconds: {{ include "openobserve.statusPageDomainsGracePeriod" $spd }}
+      {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -62,6 +78,9 @@ spec:
               containerPort: {{ .Values.config.ZO_HTTP_PORT }}
             - name: grpc
               containerPort: {{ .Values.config.ZO_GRPC_PORT }}
+            {{- if $spd.enabled }}
+            {{- include "openobserve.statusPageDomainsPorts" $spd | nindent 12 }}
+            {{- end }}
           {{- if .Values.probes.router.enabled }}
           livenessProbe:
             httpGet:
@@ -72,7 +91,12 @@ spec:
             timeoutSeconds: {{ .Values.probes.router.config.livenessProbe.timeoutSeconds | default 10 }}
             successThreshold: {{ .Values.probes.router.config.livenessProbe.successThreshold | default 1 }}
             failureThreshold: {{ .Values.probes.router.config.livenessProbe.failureThreshold | default 3 }}
+            {{- if $spd.enabled }}
+            {{- /* The probe's own grace period replaces the pod's on a liveness restart, so it must cover the preStop sleep. */}}
+            terminationGracePeriodSeconds: {{ max (.Values.probes.router.config.livenessProbe.terminationGracePeriodSeconds | default 30 | int) (include "openobserve.statusPageDomainsGracePeriod" $spd | int) }}
+            {{- else }}
             terminationGracePeriodSeconds: {{ .Values.probes.router.config.livenessProbe.terminationGracePeriodSeconds | default 30 }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: {{ .Values.config.ZO_BASE_URI | default "" }}/healthz
@@ -91,6 +115,9 @@ spec:
             timeoutSeconds: {{ .Values.probes.router.config.startupProbe.timeoutSeconds | default 10 }}
             successThreshold: {{ .Values.probes.router.config.startupProbe.successThreshold | default 1 }}
             failureThreshold: {{ .Values.probes.router.config.startupProbe.failureThreshold | default 3 }}
+          {{- end }}
+          {{- if $spd.enabled }}
+          {{- include "openobserve.statusPageDomainsLifecycle" $spd | nindent 10 }}
           {{- end }}
           resources:
             {{- toYaml .Values.resources.router | nindent 12 }}

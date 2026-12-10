@@ -93,17 +93,33 @@
        ClusterRole under global.seaweedfs.createClusterRole is a leftover from a
        migration and is not exercised by any component. */}}
 {{- if .Values.admin.enabled }}
-{{-   $targets = append $targets (dict "component" "admin" "ports" (list .Values.admin.port .Values.admin.grpcPort)) }}
+{{-   $ports := list .Values.admin.port .Values.admin.grpcPort }}
+{{-   if gt (int .Values.admin.legacyPort) 0 }}
+{{-     $ports = concat $ports (list .Values.admin.legacyPort (add (int .Values.admin.legacyPort) 10000)) }}
+{{-   end }}
+{{-   $targets = append $targets (dict "component" "admin" "ports" $ports) }}
 {{- end }}
 {{- if .Values.worker.enabled }}
 {{-   $ports := list }}
 {{-   if .Values.worker.metricsPort }}
 {{-     $ports = append $ports .Values.worker.metricsPort }}
 {{-   end }}
-{{-   if and .Values.worker.lanceMetricsPort (include "seaweedfs.worker.lanceNamespaceUrl" .) }}
+{{-   if and .Values.worker.lanceMetricsPort (include "seaweedfs.worker.lanceEnabled" .) }}
 {{-     $ports = append $ports .Values.worker.lanceMetricsPort }}
 {{-   end }}
 {{-   $targets = append $targets (dict "component" "worker" "ports" $ports) }}
+{{- end }}
+
+{{- if .Values.vector.enabled }}
+{{-   $ports := list .Values.vector.port }}
+{{-   if .Values.vector.metricsPort }}
+{{-     $ports = append $ports .Values.vector.metricsPort }}
+{{-   end }}
+{{-   $targets = append $targets (dict "component" "vector" "ports" $ports) }}
+{{- end }}
+
+{{- if and .Values.vector.enabled .Values.vector.createBuckets }}
+{{-   $targets = append $targets (dict "component" "vector-bucket-hook" "ports" (list)) }}
 {{- end }}
 
 {{- if .Values.cosi.enabled }}
@@ -139,7 +155,7 @@
        every component the chart can produce rather than the ones enabled here,
        so one values file can still carry overrides for a component this release
        leaves off. */}}
-{{- $known := list "master" "filer" "s3" "sftp" "admin" "worker" "volume" "bucket-hook" "volume-resize-hook" "objectstorage-provisioner" "seaweedfs-all-in-one" }}
+{{- $known := list "vector" "vector-bucket-hook" "master" "filer" "s3" "sftp" "admin" "worker" "volume" "bucket-hook" "volume-resize-hook" "objectstorage-provisioner" "seaweedfs-all-in-one" }}
 {{- range $vname, $_ := (.Values.volumes | default dict) }}
 {{-   $known = append $known (trimSuffix "-" (printf "volume-%s" $vname)) }}
 {{- end }}
@@ -157,13 +173,14 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ include "seaweedfs.componentName" (list $ ($target.name | default $component)) }}
-  namespace: {{ $.Release.Namespace }}
+  namespace: {{ include "seaweedfs.namespace" $ | quote }}
   labels:
     app.kubernetes.io/name: {{ include "seaweedfs.name" $ | quote }}
     helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version | replace "+" "_" }}
     app.kubernetes.io/managed-by: {{ $.Release.Service | quote }}
     app.kubernetes.io/instance: {{ $.Release.Name | quote }}
     app.kubernetes.io/component: {{ $component | quote }}
+    {{- with include "seaweedfs.commonLabels" $ }}{{ . | nindent 4 }}{{ end }}
 {{- if $target.hook }}
   annotations:
     {{- /* Only before-hook-creation: the policy has to outlive the Job it

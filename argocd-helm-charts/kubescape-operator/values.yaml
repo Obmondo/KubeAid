@@ -130,9 +130,29 @@ kubescape-operator:
     manageWorkloads: enable
     syncSBOM: enable
 
+    # Required if you have Kubescape server hosted somewhere outside the cluster.
+    nodeProfileService: disable
+
   # Use the default set of rules provided by KubeScape, for runtime threat detection.
   alertCRD:
     installDefault: true
 
+  # Hourly service authentication scan: the operator probes every Service port and writes
+  # ServiceScanResult CRs, which only the configuration scan and the cloud synchronizer read.
+  # Its postgres probe (lib/pq) allocates a buffer sized from the peer's first bytes, so ceph mon,
+  # nats and rabbitmq ports make it allocate 1-2 GiB each and the operator gets OOMKilled every
+  # cycle. Upstream ships it disabled. Enable per cluster only together with configurationScan.
+  # REFER : https://github.com/kubescape/operator/issues/382.
   serviceScanConfig:
-    enabled: true
+    enabled: false
+
+  nodeAgent:
+    config:
+      extra:
+        # Host OS CVE scanning. node-agent runs Syft over the node's root filesystem (/host)
+        # and stores the result as a host SBOMSyft, re-scanned every 24h
+        # (hostSBOMRescanInterval); kubevuln then matches it against its vulnerability DB.
+        # Needs nodeSbomGeneration enabled, node-agent >= v0.3.241 and kubevuln >= v0.3.545.
+        # The upstream chart does not expose this flag by name, hence the extra passthrough.
+        # REFER : https://github.com/kubescape/node-agent/blob/main/docs/features/host-monitoring-completion.md
+        hostMonitoringEnabled: true

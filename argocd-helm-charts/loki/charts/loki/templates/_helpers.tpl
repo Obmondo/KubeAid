@@ -228,14 +228,6 @@ Generated storage config for loki common config
 {{- $bucketName := required "Please define loki.storage.bucketNames.chunks" (dig "storage" "bucketNames" "chunks" "" .Values.loki) }}
 object_store:
   {{- include "loki.thanosStorageConfig" (dict "ctx" . "bucketName" $bucketName) | nindent 2 }}
-{{- else if .Values.minio.enabled -}}
-s3:
-  endpoint: {{ include "loki.minio" $ }}
-  bucketnames: chunks
-  secret_access_key: {{ $.Values.minio.rootPassword }}
-  access_key_id: {{ $.Values.minio.rootUser }}
-  s3forcepathstyle: true
-  insecure: true
 {{- else if (eq (include "loki.isUsingObjectStorage" . ) "true")  -}}
 {{- $bucketName := "" }}
 {{- if not (or (dig "aws" "s3" "" .Values.loki.storage_config) (dig "aws" "bucketnames" "" .Values.loki.storage_config)) -}}
@@ -254,10 +246,6 @@ Storage config for ruler
 {{- define "loki.rulerStorageConfig" -}}
 {{- if eq (dig "storage" "type" "" .Values.loki.rulerConfig) "local" -}}
 type: "local"
-{{- else if .Values.minio.enabled -}}
-type: "s3"
-s3:
-  bucketnames: ruler
 {{- else if (eq (include "loki.isUsingObjectStorage" . ) "true") }}
 type: {{ .Values.loki.storage.type | quote }}
 {{- $bucketName := required "Please define loki.storage.bucketNames.ruler" (dig "storage" "bucketNames" "ruler" "" .Values.loki) }}
@@ -414,10 +402,24 @@ chunk_delimiter: {{ . }}
 {{- end -}}
 {{- end -}}
 
+{{/* Return "true" when the ruler evaluates rules through its own ruler-query-frontend, ruler-query-scheduler and ruler-querier */}}
+{{- define "loki.ruler.dedicatedQueryPathEnabled" -}}
+{{- and (eq (include "loki.deployment.isDistributed" .) "true") .Values.ruler.enabled .Values.ruler.remoteEvaluationDedicatedQueryPath -}}
+{{- end }}
+
 {{/* Loki ruler config */}}
 {{- define "loki.rulerConfig" }}
+{{- $rulerConfig := dict "storage" (include "loki.rulerStorageConfig" . | fromYaml) -}}
+{{- if eq (include "loki.ruler.dedicatedQueryPathEnabled" .) "true" -}}
+{{- $_ := set $rulerConfig "evaluation" (dict
+  "mode" "remote"
+  "query_frontend" (dict
+    "address" (printf "dns:///%s" (include "loki.rulerQueryFrontendAddress" .))
+  )
+) -}}
+{{- end -}}
 ruler:
-{{- mergeOverwrite (dict "storage" (include "loki.rulerStorageConfig" . | fromYaml)) (.Values.loki.rulerConfig | default dict) | toYaml | nindent 2 }}
+{{- mergeOverwrite $rulerConfig (deepCopy (.Values.loki.rulerConfig | default dict)) | toYaml | nindent 2 }}
 {{- end }}
 
 {{/* Ruler Thanos Storage Config */}}
@@ -529,15 +531,6 @@ Params:
       name: {{ $.serviceName }}
       port:
         number: {{ $.ctx.Values.loki.server.http_listen_port }}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Create the service endpoint including port for MinIO.
-*/}}
-{{- define "loki.minio" -}}
-{{- if .Values.minio.enabled -}}
-{{- .Values.minio.address | default (printf "%s-%s.%s.svc:%s" .Release.Name "minio" (include "loki.namespace" .) (.Values.minio.service.port | toString)) -}}
 {{- end -}}
 {{- end -}}
 
@@ -668,6 +661,12 @@ http {
       {{- with .Values.gateway.nginxConfig.locationSnippet }}
       {{- tpl . $ | nindent 6 }}
       {{- end }}
+      return 200 'OK';
+      auth_basic off;
+    }
+
+    location = /livez {
+      access_log off;
       return 200 'OK';
       auth_basic off;
     }
@@ -1037,6 +1036,16 @@ enableServiceLinks: {{ $ctx.Values.loki.enableServiceLinks }}
 {{- printf "%s" $querierAddress }}
 {{- end }}
 
+{{/* Determine ruler-query-scheduler address */}}
+{{- define "loki.rulerQuerySchedulerAddress" -}}
+{{- printf "%s-headless.%s.svc.%s:%s" (include "loki.resourceName" (dict "ctx" . "component" "ruler-query-scheduler")) (include "loki.namespace" .) .Values.global.clusterDomain (.Values.loki.server.grpc_listen_port | toString) -}}
+{{- end }}
+
+{{/* Determine ruler-query-frontend address */}}
+{{- define "loki.rulerQueryFrontendAddress" -}}
+{{- printf "%s-headless.%s.svc.%s:%s" (include "loki.resourceName" (dict "ctx" . "component" "ruler-query-frontend")) (include "loki.namespace" .) .Values.global.clusterDomain (.Values.loki.server.grpc_listen_port | toString) -}}
+{{- end }}
+
 {{/* Determine index-gateway address */}}
 {{- define "loki.indexGatewayAddress" -}}
 {{- $idxGatewayAddress := ""}}
@@ -1083,17 +1092,6 @@ enableServiceLinks: {{ $ctx.Values.loki.enableServiceLinks }}
 checksum/config: {{ include "loki.configMapOrSecretContentHash" (dict "ctx" . "name" "/config.yaml") }}
 {{- end -}}
 
-
-{{/*
-Return the object store type for use with the test schema.
-*/}}
-{{- define "loki.testSchemaObjectStore" -}}
-  {{- if .Values.minio.enabled -}}
-    s3
-  {{- else -}}
-    filesystem
-  {{- end -}}
-{{- end -}}
 
 {{/*
 compute a ConfigMap or Secret checksum only based on its .data content.
@@ -1158,17 +1156,23 @@ Build the env block for a Loki component, auto-injecting GOMEMLIMIT and GOGC.
 Arguments (passed as a dict):
   extraEnv  - already-concatenated extraEnv list for this component
   resources - the component's resources block (.Values.<component>.resources)
-  factor    - fraction of memory limit for GOMEMLIMIT (default 0.85)
-  gogc      - value for GOGC env var (default 80)
+  factor    - fraction of memory limit for GOMEMLIMIT (default 0.85, 0 disables)
+  gogc      - value for GOGC env var (default 80, 0 disables)
 
-When the memory limit is not set, or GOMEMLIMIT is already defined in extraEnv,
-the list is returned unchanged so users retain full control.
+GOMEMLIMIT is not injected when the memory limit is not set, the factor is 0,
+or GOMEMLIMIT is already defined in extraEnv. GOGC is not injected when gogc is
+0 or GOGC is already defined in extraEnv. This lets users retain full control.
+
+The defaults only apply when a value is unset: Sprig's `default` treats 0 as
+empty, so it can't be used here without making 0 impossible to set.
 */}}
 {{- define "loki.componentEnv" -}}
 {{- $envList := .extraEnv | default list -}}
 {{- $resources := .resources | default dict -}}
-{{- $factor := .factor | default 0.85 | float64 -}}
-{{- $gogc := .gogc | default 80 | int -}}
+{{- $factor := 0.85 -}}
+{{- if not (kindIs "invalid" .factor) -}}{{- $factor = .factor | float64 -}}{{- end -}}
+{{- $gogc := 80 -}}
+{{- if not (kindIs "invalid" .gogc) -}}{{- $gogc = .gogc | int -}}{{- end -}}
 {{- $hasGomemlimit := false -}}
 {{- $hasGogc := false -}}
 {{- range $envList -}}
@@ -1176,12 +1180,12 @@ the list is returned unchanged so users retain full control.
   {{- if eq .name "GOGC" -}}{{- $hasGogc = true -}}{{- end -}}
 {{- end -}}
 {{- $memLimit := dig "limits" "memory" "" $resources -}}
-{{- if and (not $hasGomemlimit) $memLimit -}}
+{{- if and (not $hasGomemlimit) $memLimit (gt $factor 0.0) -}}
   {{- $mib := include "loki.memoryToMiB" $memLimit | int -}}
   {{- $goMemMib := mulf ($mib | float64) $factor | int -}}
   {{- $envList = append $envList (dict "name" "GOMEMLIMIT" "value" (printf "%dMiB" $goMemMib)) -}}
 {{- end -}}
-{{- if not $hasGogc -}}
+{{- if and (not $hasGogc) (gt $gogc 0) -}}
   {{- $envList = append $envList (dict "name" "GOGC" "value" ($gogc | toString)) -}}
 {{- end -}}
 env:
@@ -1192,6 +1196,13 @@ env:
     valueFrom:
       fieldRef:
         fieldPath: status.podIP
+{{- end -}}
+
+{{/*
+The argument with the first date of the logline index
+*/}}
+{{- define "loki.logline.minDateArg" -}}
+{{- printf "-logline-store.min-date=%s" (.Values.loki.logline.store.min_date | toString) -}}
 {{- end -}}
 
 {{/*

@@ -1,3 +1,14 @@
+{{- if .Values.redis.config }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.redis.name }}-config
+data:
+  # The redis image's entrypoint appends this file to redis.conf.
+  redis-additional.conf: |
+    {{- .Values.redis.config | nindent 4 }}
+---
+{{- end }}
 apiVersion: redis.redis.opstreelabs.in/v1beta2
 kind: Redis
 metadata:
@@ -10,12 +21,11 @@ spec:
     image: quay.io/opstree/redis:v8.0.2
     imagePullPolicy: IfNotPresent
     resources:
-      requests:
-        cpu: null
-        memory: 128Mi
-      limits:
-        cpu: 101m
-        memory: 256Mi
+      {{- toYaml .Values.redis.resources | nindent 6 }}
+  {{- if .Values.redis.config }}
+  redisConfig:
+    additionalRedisConfig: {{ .Values.redis.name }}-config
+  {{- end }}
   redisExporter:
     enabled: true
     image: quay.io/opstree/redis-exporter:v1.48.0

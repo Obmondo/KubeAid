@@ -60,6 +60,103 @@ spec:
                     description: AppLabelsExpression is a predicate expression used
                       to allow/deny access to Apps.
                     type: string
+                  app_resources:
+                    description: AppResources is a list of rules controlling access
+                      to an app's resources on each HTTP request. It is valid only
+                      in role version v9 and above, and only under allow. A request
+                      is allowed when any rule matches it.  A rule authorizes one
+                      HTTP request. A request that upgrades the connection, a WebSocket
+                      handshake for example, is authorized once, and no rule applies
+                      to the traffic that connection then sends.
+                    items:
+                      properties:
+                        allow_all:
+                          description: AllowAll grants unrestricted access to every
+                            path and method. It cannot be combined with any other
+                            field.
+                          type: boolean
+                        allow_code:
+                          description: AllowCode is the code recorded on the allow
+                            audit event when the rule matches. If it is not set, no
+                            allow audit event is recorded. A code may not start with
+                            the reserved "teleport_" prefix.
+                          type: string
+                        allow_reason:
+                          description: AllowReason is the explanation recorded alongside
+                            AllowCode. A rule sets it only together with AllowCode.
+                          type: string
+                        allow_unsafe:
+                          description: 'AllowUnsafe lists options that can extend
+                            what the rule allows. They can be unsafe, so use them
+                            with care. For example:  `paths: ["/api/v4/projects/{project}/**"]`
+                            `allow_unsafe: {encoded: {project: "/"}}`  Set `encoded`
+                            only for an application that reads the encoded slash (%2F)
+                            as part of one path segment''s content and does not auto-decode
+                            it to a literal /.'
+                          nullable: true
+                          properties:
+                            encoded:
+                              additionalProperties:
+                                type: string
+                              description: Encoded maps a capture name to the characters
+                                a request path may contain in percent-encoded form
+                                inside that captured segment. The only supported value
+                                is "/", which allows the encoded slash (%2F or %2f).
+                              nullable: true
+                              type: object
+                          type: object
+                        deny_code_hint:
+                          description: DenyCodeHint is the code added to the deny
+                            decision when the rule's path and method match but the
+                            Where predicate does not. A denied request collects a
+                            code from every such rule, so one decision can record
+                            several codes. A code may not start with the reserved
+                            "teleport_" prefix.
+                          type: string
+                        deny_reason_hint:
+                          description: DenyReasonHint is the explanation recorded
+                            alongside DenyCodeHint. A rule sets it only together with
+                            DenyCodeHint.
+                          type: string
+                        methods:
+                          description: Methods are the HTTP methods the rule matches,
+                            compared case-insensitively. A rule may list only GET,
+                            HEAD, POST, PUT, PATCH, DELETE, and OPTIONS. An empty
+                            list matches any of them. Any other method is rejected
+                            before any rule is evaluated.
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                        paths:
+                          description: 'Paths are the path patterns the rule matches,
+                            for example:  `paths: ["/api/projects/{project}/**"]`  The
+                            `{project}` segment is captured, and the rule''s Where
+                            reads it as `vars.project`. A rule sets either Paths or
+                            AllowAll.'
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                        where:
+                          description: 'Where is a predicate over the caller identity
+                            and the rule''s path captures, for example matching a
+                            captured project against a user''s traits:  `where: contains(user.traits["projects"],
+                            vars.project)`'
+                          type: string
+                      type: object
+                    type: array
+                  app_resources_expressions:
+                    description: AppResourcesExpressions is a list of string predicates
+                      controlling access to an app's resources on each HTTP request.
+                      It is valid only in role version v9 and above, and only under
+                      allow. Every structured AppResource rule has an equivalent predicate,
+                      but some predicates express more than rules can. A request is
+                      allowed when any expression evaluates to true.
+                    items:
+                      type: string
+                    nullable: true
+                    type: array
                   aws_role_arns:
                     description: AWSRoleARNs is a list of AWS role ARNs this role
                       is allowed to assume.
@@ -157,6 +254,26 @@ spec:
                       type: string
                     nullable: true
                     type: array
+                  delegation:
+                    description: Delegation specifies how users are allowed to delegate
+                      their privileges to other identities (e.g. Beams or AI Agents).
+                    nullable: true
+                    properties:
+                      roles:
+                        description: Roles is a list of roles that users are permitted
+                          to delegate to another identity (e.g. bot or beam), if they
+                          are held by the delegator.  It's important to note that
+                          allowing a user to delegate a subset of their roles is,
+                          in effect, permitting them to "drop" their other roles and
+                          any permission-limiting effects they might have. To mitigate
+                          this, we do not allow users to drop roles containing any
+                          deny conditions, but it's worth considering options with
+                          more subtle effects (e.g. `options.client_idle_timeout`).
+                        items:
+                          type: string
+                        nullable: true
+                        type: array
+                    type: object
                   desktop_groups:
                     description: DesktopGroups is a list of groups for created desktop
                       users to be added to
@@ -558,6 +675,18 @@ spec:
                               type: string
                           type: object
                         type: array
+                      grantable_traits:
+                        description: 'GrantableTraits is an allowlist of traits a
+                          reviewer holding this role may grant to the requester when
+                          approving. Empty means no traits may be granted. Has no
+                          effect in deny rules. UNSTABLE: This field is experimental
+                          and might be subject to breaking changes in the future.
+                          This has no effect unless the experimental flag TELEPORT_UNSTABLE_REVIEW_TRAITS
+                          is set.'
+                        items:
+                          type: string
+                        nullable: true
+                        type: array
                       preview_as_roles:
                         description: PreviewAsRoles is a list of extra roles which
                           should apply to a reviewer while they are viewing a Resource
@@ -593,8 +722,9 @@ spec:
                     items:
                       properties:
                         actions:
-                          description: Actions specifies optional actions taken when
-                            this rule matches
+                          description: 'Actions specifies optional actions taken when
+                            this rule matches. Deprecated: Actions are no longer supported
+                            and are ignored.'
                           items:
                             type: string
                           nullable: true
@@ -713,6 +843,103 @@ spec:
                     description: AppLabelsExpression is a predicate expression used
                       to allow/deny access to Apps.
                     type: string
+                  app_resources:
+                    description: AppResources is a list of rules controlling access
+                      to an app's resources on each HTTP request. It is valid only
+                      in role version v9 and above, and only under allow. A request
+                      is allowed when any rule matches it.  A rule authorizes one
+                      HTTP request. A request that upgrades the connection, a WebSocket
+                      handshake for example, is authorized once, and no rule applies
+                      to the traffic that connection then sends.
+                    items:
+                      properties:
+                        allow_all:
+                          description: AllowAll grants unrestricted access to every
+                            path and method. It cannot be combined with any other
+                            field.
+                          type: boolean
+                        allow_code:
+                          description: AllowCode is the code recorded on the allow
+                            audit event when the rule matches. If it is not set, no
+                            allow audit event is recorded. A code may not start with
+                            the reserved "teleport_" prefix.
+                          type: string
+                        allow_reason:
+                          description: AllowReason is the explanation recorded alongside
+                            AllowCode. A rule sets it only together with AllowCode.
+                          type: string
+                        allow_unsafe:
+                          description: 'AllowUnsafe lists options that can extend
+                            what the rule allows. They can be unsafe, so use them
+                            with care. For example:  `paths: ["/api/v4/projects/{project}/**"]`
+                            `allow_unsafe: {encoded: {project: "/"}}`  Set `encoded`
+                            only for an application that reads the encoded slash (%2F)
+                            as part of one path segment''s content and does not auto-decode
+                            it to a literal /.'
+                          nullable: true
+                          properties:
+                            encoded:
+                              additionalProperties:
+                                type: string
+                              description: Encoded maps a capture name to the characters
+                                a request path may contain in percent-encoded form
+                                inside that captured segment. The only supported value
+                                is "/", which allows the encoded slash (%2F or %2f).
+                              nullable: true
+                              type: object
+                          type: object
+                        deny_code_hint:
+                          description: DenyCodeHint is the code added to the deny
+                            decision when the rule's path and method match but the
+                            Where predicate does not. A denied request collects a
+                            code from every such rule, so one decision can record
+                            several codes. A code may not start with the reserved
+                            "teleport_" prefix.
+                          type: string
+                        deny_reason_hint:
+                          description: DenyReasonHint is the explanation recorded
+                            alongside DenyCodeHint. A rule sets it only together with
+                            DenyCodeHint.
+                          type: string
+                        methods:
+                          description: Methods are the HTTP methods the rule matches,
+                            compared case-insensitively. A rule may list only GET,
+                            HEAD, POST, PUT, PATCH, DELETE, and OPTIONS. An empty
+                            list matches any of them. Any other method is rejected
+                            before any rule is evaluated.
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                        paths:
+                          description: 'Paths are the path patterns the rule matches,
+                            for example:  `paths: ["/api/projects/{project}/**"]`  The
+                            `{project}` segment is captured, and the rule''s Where
+                            reads it as `vars.project`. A rule sets either Paths or
+                            AllowAll.'
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                        where:
+                          description: 'Where is a predicate over the caller identity
+                            and the rule''s path captures, for example matching a
+                            captured project against a user''s traits:  `where: contains(user.traits["projects"],
+                            vars.project)`'
+                          type: string
+                      type: object
+                    type: array
+                  app_resources_expressions:
+                    description: AppResourcesExpressions is a list of string predicates
+                      controlling access to an app's resources on each HTTP request.
+                      It is valid only in role version v9 and above, and only under
+                      allow. Every structured AppResource rule has an equivalent predicate,
+                      but some predicates express more than rules can. A request is
+                      allowed when any expression evaluates to true.
+                    items:
+                      type: string
+                    nullable: true
+                    type: array
                   aws_role_arns:
                     description: AWSRoleARNs is a list of AWS role ARNs this role
                       is allowed to assume.
@@ -810,6 +1037,26 @@ spec:
                       type: string
                     nullable: true
                     type: array
+                  delegation:
+                    description: Delegation specifies how users are allowed to delegate
+                      their privileges to other identities (e.g. Beams or AI Agents).
+                    nullable: true
+                    properties:
+                      roles:
+                        description: Roles is a list of roles that users are permitted
+                          to delegate to another identity (e.g. bot or beam), if they
+                          are held by the delegator.  It's important to note that
+                          allowing a user to delegate a subset of their roles is,
+                          in effect, permitting them to "drop" their other roles and
+                          any permission-limiting effects they might have. To mitigate
+                          this, we do not allow users to drop roles containing any
+                          deny conditions, but it's worth considering options with
+                          more subtle effects (e.g. `options.client_idle_timeout`).
+                        items:
+                          type: string
+                        nullable: true
+                        type: array
+                    type: object
                   desktop_groups:
                     description: DesktopGroups is a list of groups for created desktop
                       users to be added to
@@ -1211,6 +1458,18 @@ spec:
                               type: string
                           type: object
                         type: array
+                      grantable_traits:
+                        description: 'GrantableTraits is an allowlist of traits a
+                          reviewer holding this role may grant to the requester when
+                          approving. Empty means no traits may be granted. Has no
+                          effect in deny rules. UNSTABLE: This field is experimental
+                          and might be subject to breaking changes in the future.
+                          This has no effect unless the experimental flag TELEPORT_UNSTABLE_REVIEW_TRAITS
+                          is set.'
+                        items:
+                          type: string
+                        nullable: true
+                        type: array
                       preview_as_roles:
                         description: PreviewAsRoles is a list of extra roles which
                           should apply to a reviewer while they are viewing a Resource
@@ -1246,8 +1505,9 @@ spec:
                     items:
                       properties:
                         actions:
-                          description: Actions specifies optional actions taken when
-                            this rule matches
+                          description: 'Actions specifies optional actions taken when
+                            this rule matches. Deprecated: Actions are no longer supported
+                            and are ignored.'
                           items:
                             type: string
                           nullable: true

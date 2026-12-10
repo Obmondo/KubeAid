@@ -1,114 +1,54 @@
-# Strimzi kafka operator
+# Strimzi Kafka operator
 
-Wraps the [Strimzi](https://strimzi.io/) operator chart, which runs and manages Apache Kafka (brokers,
-ZooKeeper, topics, users, TLS) on Kubernetes via CRDs (`Kafka`, `KafkaTopic`, `KafkaUser`).
+Wraps the [Strimzi](https://strimzi.io/) operator chart. Strimzi runs Apache Kafka on Kubernetes in
+KRaft mode and manages clusters, topics and users through custom resources.
 
 ## Why it's in KubeAid
 
-Gives clusters a self-hosted Kafka option, provisioned and rotated declaratively (CRDs + sealed secrets)
-instead of depending on a managed Kafka service. The chart also carries KubeAid-specific templates
-(see `templates/`) for `KafkaTopic`/`KafkaUser`/ingress objects, driven from `values.yaml`.
+It gives clusters a self-hosted Kafka that is declared in Git instead of bought as a managed service.
+The operator issues the cluster certificates and the user credentials itself. Besides the operator,
+this chart renders Kafka resources from its values, so a Kafka cluster, its topics and its users sit
+next to the rest of the cluster's configuration.
 
-## Setting up the strimzi kafka operator
+## What the values render
 
-### Configuration
+| Values key | Renders, per entry |
+| --- | --- |
+| `kafka` | a `Kafka` and its `KafkaNodePool` |
+| `kafkaTopics` | a `KafkaTopic` |
+| `kafkaUser` | a `KafkaUser` |
 
-The current ready-to-go configuration provided in the [values file](./values.yaml) is the default configuration required
-to run kafka with tls enabled.
+The `name` of a `kafka` entry is the cluster name; topics and users point at it with `cluster`. Each
+cluster gets one node pool named `kafka`, whose nodes are both KRaft controllers and brokers, sized by
+the entry's `kafka.replicas` and `kafka.storage`. Pods are named `<cluster>-kafka-<n>`. Because the
+pool name is fixed, a release runs one Kafka cluster.
 
-more configuration examples can be found in the [examples folder](./examples/)
+The default [values file](./values.yaml) runs a single-node cluster with a TLS listener, one topic,
+and a user that authenticates with a client certificate. The [examples](./examples/) show a
+SCRAM-SHA-512 user, and an `ingress` listener for clients outside the cluster. Strimzi has deprecated
+the `ingress` listener type: it needs the Ingress NGINX Controller, now archived, with TLS passthrough
+enabled.
 
-### Install
-
-- To install the kafka-operator locally in a cluster(f.ex minikube) go to the chart directory `argocd-helm-charts/strimzi-kafka-operator` and run the below command
+## Check it
 
 ```bash
-helm install kafka-operator . -n default
+kubectl get kafka,kafkanodepool,kafkatopic,kafkauser -n <namespace>
 ```
 
-- Once deployed ensure that all the CRDs (kafka, kafkaUser, kafkaTopic) and ingress(if enabled) are created
-- After all the pods are created as shown below
+`Kafka`, `KafkaTopic` and `KafkaUser` show `READY` as `True` once the operator has set them up.
 
-![alt text](./images/image.png)
+## Connect a client
 
-- Verify that the secrets which contain all the necessary certificates including kafka user certificate are created as shown below
+Clients inside the cluster bootstrap from `<cluster>-kafka-bootstrap.<namespace>.svc:<listener port>`.
+The operator keeps the credentials in Secrets in the same namespace:
 
-![alt text](./images/image1.png)
+| Secret | Keys | Holds |
+| --- | --- | --- |
+| `<cluster>-cluster-ca-cert` | `ca.crt` | the CA that signs the broker certificates |
+| `<user>`, TLS user | `user.crt`, `user.key` | the client certificate and key |
+| `<user>`, SCRAM user | `password` | the password; the username is `<user>` |
 
-## Using confluent kafka go
-
-- These steps are for the config provided in the [default values file](./values.yaml).
-- If golang service is running outside the cluster, ensure that the `listener` is not of type `internal` in the config.
-- Repository - https://github.com/confluentinc/confluent-kafka-go/
-
-### Producer config -
-
-#### TLS authentication -
-
-```go
-p, err := kafka.NewProducer(&kafka.ConfigMap{
-        "bootstrap.servers":                     "192.168.49.2:30486",
-        "security.protocol":                     "SSL",
-        "ssl.endpoint.identification.algorithm": "none",
-        "ssl.ca.location":                       "/home/ananth/Desktop/kafka-local/ca/cluster.crt",
-        "ssl.certificate.location":              "/home/ananth/Desktop/kafka-local/ca/user.crt",
-        "ssl.key.location":                      "/home/ananth/Desktop/kafka-local/ca/user.key",
-    })
-```
-
-- `ssl.ca.location` - `cluster.crt` certificate can be found in the secret `strimzi-kafka-cluster-ca-cert` (required)
-- `ssl.certificate.location` - client certificate stored in secret created for `KafkaUser` (required)
-- `ssl.key.location` - client's private key stored in secret created for `KafkaUser` (required)
-- `"ssl.endpoint.identification.algorithm": "none"` - for more info - https://github.com/confluentinc/librdkafka/issues/4349#issuecomment-1640196425 (required)
-- `security.protocol` - `SSL` (required)
-- `bootstrap.servers` - `<internal/external IP>:<port>` (required)
-
-#### SCRAM-SHA-512 authentication -
-
-```go
-p, err := kafka.NewProducer(&kafka.ConfigMap{
-        "bootstrap.servers": "192.168.49.2:30263",
-        "sasl.mechanisms":   "SCRAM-SHA-512",
-        "security.protocol": "SASL_PLAINTEXT",
-        "sasl.username": "my-user",
-        "sasl.password": "UkPeaYQDJSnj1kLKVd96kXh9C60Mf6Uo",
-    })
-```
-
-- `sasl.password` - password found in the secret created for `KafkaUser` (required)
-- `sasl.username` - username of the `KafkaUser` (required)
-- `sasl.mechanisms` - `SCRAM-SHA-512` (required)
-- `security.protocol` - `SASL_PLAINTEXT` (required)
-
-### Consumer config -
-
-#### TLS authentication -
-
-```go
-c, err := kafka.NewConsumer(&kafka.ConfigMap{
-        "bootstrap.servers":                     "192.168.49.2:30486",
-        "group.id":                              "my-consumer-group",
-        "auto.offset.reset":                     "earliest",
-        "security.protocol":                     "SSL",
-        "ssl.endpoint.identification.algorithm": "none",
-        "ssl.ca.location":                       "/home/ananth/Desktop/kafka-local/ca/cluster.crt",
-        "ssl.certificate.location":              "/home/ananth/Desktop/kafka-local/ca/user.crt",
-        "ssl.key.location":                      "/home/ananth/Desktop/kafka-local/ca/user.key",
-    })
-```
-
-#### SCRAM-SHA-512 authentication -
-
-```go
-c, err := kafka.NewConsumer(&kafka.ConfigMap{
-        "bootstrap.servers":                     "192.168.49.2:30486",
-        "group.id":                              "my-consumer-group",
-        "auto.offset.reset":                     "earliest",
-        "sasl.mechanisms":   "SCRAM-SHA-512",
-        "security.protocol": "SASL_PLAINTEXT",
-        "sasl.username": "my-user",
-        "sasl.password": "UkPeaYQDJSnj1kLKVd96kXh9C60Mf6Uo",
-    })
-```
-
-*NOTE* - Ensure that the `KafkaUser` has the required permissions for the resource group `my-consumer-group`.
+Keep hostname verification on. The broker certificates include the bootstrap and broker Service
+names, and the hosts set on an `ingress` listener. For client settings, see Strimzi's
+[Setting up client access to a Kafka cluster](https://strimzi.io/docs/operators/latest/deploying#deploy-client-access-str)
+and [Configuring user authentication](https://strimzi.io/docs/operators/latest/deploying#con-securing-client-authentication-str).

@@ -301,9 +301,9 @@ function compare_version() {
 # so we dont have to helm repo search, since it was update today locally
 # on the node, so next re-run is faster
 function get_repo_last_update_date() {
-  # Note: we only need to check if chart is present or not, if someone add duplicate entry
-  # it should not fail
-  UPDATE_DATE=$(grep "$HELM_CHART_NAME$" "$HELM_VERSION_LAST_UPDATE_FILE" | uniq | awk '{print $1}' || true)
+  # Only a line for the pinned version counts, the same key the cache lookup uses,
+  # so a blank version still gets its repo. A duplicate entry should not fail
+  UPDATE_DATE=$(grep " $HELM_CHART_CURRENT_VERSION $HELM_CHART_NAME$" "$HELM_VERSION_LAST_UPDATE_FILE" | uniq | awk '{print $1}' || true)
 
   if [ -z "$UPDATE_DATE" ]; then
     date -d "1 day ago" '+%Y-%m-%d'
@@ -322,17 +322,34 @@ function get_helm_latest_version_from_cache() {
   # in the cache file
   HELM_CHART_NEW_VERSION_FROM_CACHE=$(grep "$_NEW_VERSION" "$HELM_VERSION_LAST_UPDATE_FILE" | uniq | cut -d ' ' -f2 || true )
   if [ -z "$HELM_CHART_NEW_VERSION_FROM_CACHE" ]; then
-    if [ "$HELM_REPOSITORY_URL" = "null" ] || [[ "$HELM_REPOSITORY_URL" =~ ^oci:// ]]; then
-      # helm4 with OCI support does not support search in helm repo
-      # so lets stick to current version, one has to manually change the chart.yaml
-      # to get it updated.
+    if [ "$HELM_REPOSITORY_URL" = "null" ]; then
       HELM_CHART_NEW_VERSION=$HELM_CHART_CURRENT_VERSION
+    elif [[ "$HELM_REPOSITORY_URL" =~ ^oci:// ]]; then
+      # helm search does not work against OCI registries (not even on helm 4),
+      # but helm show chart without --version resolves the highest semver tag,
+      # skipping pre-releases and v-prefixed tags.
+      HELM_CHART_NEW_VERSION=$(helm show chart "$HELM_REPOSITORY_URL/$HELM_CHART_NAME" 2>/dev/null | yq eval '.version' - || true)
+      if [ -z "$HELM_CHART_NEW_VERSION" ] || [ "$HELM_CHART_NEW_VERSION" = "null" ]; then
+        echo "Could not look up the latest $HELM_CHART_NAME version in $HELM_REPOSITORY_URL, keeping $HELM_CHART_CURRENT_VERSION"
+        HELM_CHART_NEW_VERSION=$HELM_CHART_CURRENT_VERSION
+      elif [ "$(get_update_type "$HELM_CHART_CURRENT_VERSION" "$HELM_CHART_NEW_VERSION")" = "none" ]; then
+        # Only move forward: the pinned version can be a v-prefixed tag helm
+        # ignores, or a release upstream has since deleted.
+        if [ "${HELM_CHART_NEW_VERSION#v}" != "${HELM_CHART_CURRENT_VERSION#v}" ]; then
+          echo "Latest $HELM_CHART_NAME in $HELM_REPOSITORY_URL is $HELM_CHART_NEW_VERSION, older than $HELM_CHART_CURRENT_VERSION, not downgrading"
+        fi
+        HELM_CHART_NEW_VERSION=$HELM_CHART_CURRENT_VERSION
+      fi
     else
       if [ -n "$HELM_REPOSITORY_URL" ]; then
         # FIX: Use standard search and filter strictly with yq for exact name match
         # This avoids regex issues and correctly distinguishes 'traefik/traefik' from 'traefik/traefikee'
         SEARCH_QUERY="${HELM_CHART_NAME}/${HELM_CHART_NAME}"
         HELM_CHART_NEW_VERSION=$(helm search repo "$SEARCH_QUERY" --output yaml | yq eval ".[] | select(.name == \"$SEARCH_QUERY\") | .version" -)
+        if [ -z "$HELM_CHART_NEW_VERSION" ]; then
+          echo "Could not look up the latest $HELM_CHART_NAME version in $HELM_REPOSITORY_URL, keeping $HELM_CHART_DEP_CURRENT_VERSION"
+          HELM_CHART_NEW_VERSION=$HELM_CHART_DEP_CURRENT_VERSION
+        fi
       else
         HELM_CHART_NEW_VERSION="$HELM_CHART_DEP_CURRENT_VERSION"
       fi
@@ -350,7 +367,7 @@ function add_last_update_date() {
     echo "$HELM_CHART_LINE" >> "$HELM_VERSION_LAST_UPDATE_FILE"
   else
     # Remove duplicate line if its present for any reason
-    sed -i "/$HELM_CHART_NAME/d" "$HELM_VERSION_LAST_UPDATE_FILE"
+    sed -i "/ $HELM_CHART_NAME\$/d" "$HELM_VERSION_LAST_UPDATE_FILE"
     echo "$HELM_CHART_LINE" >> "$HELM_VERSION_LAST_UPDATE_FILE"
   fi
 }
@@ -383,6 +400,26 @@ function prune_vendored_paths() {
   done < <(sed 's/#.*//' "$prune_file" | awk 'NF {print $1}')
 }
 
+# Function to move linuxaid-agents to the latest LinuxAid release, which the
+# chart pins in values.yaml rather than as a chart dependency
+function update_linuxaid_agents() {
+  local values="$1/values.yaml"
+  local current latest
+
+  current=$(yq eval '.controlRepo.ref' "$values")
+  latest=$(gh api repos/Obmondo/linuxaid/releases/latest --jq .tag_name 2>/dev/null || true)
+
+  if [ -z "$latest" ]; then
+    echo "Could not look up the latest LinuxAid release, keeping linuxaid-agents on $current"
+  elif [ "$latest" != "$current" ]; then
+    echo "Updating linuxaid-agents from LinuxAid $current to $latest"
+    sed -i "s/^  ref: ${current}\$/  ref: ${latest}/" "$values"
+    UPDATE_LINE="Updated linuxaid-agents LinuxAid from version $current to $latest"
+    PATCH_UPDATES+=("$UPDATE_LINE")
+    HAS_PATCH=true
+  fi
+}
+
 function update_helm_chart {
 
   HELM_CHART_PATH="$1"
@@ -393,6 +430,10 @@ function update_helm_chart {
   if ! test -f "$HELM_CHART_YAML"; then
     echo "No $HELM_CHART_YAML present, please fix it"
     return
+  fi
+
+  if [ "$(basename "$HELM_CHART_PATH")" = "linuxaid-agents" ]; then
+    update_linuxaid_agents "$HELM_CHART_PATH"
   fi
 
   HELM_CHART_DEP_PRESENT=$(yq eval '.dependencies | length' "$HELM_CHART_YAML")
@@ -407,8 +448,10 @@ function update_helm_chart {
       HELM_REPOSITORY_URL=$(yq eval ".dependencies[$i].repository" "$HELM_CHART_YAML")
       HELM_CHART_CURRENT_VERSION=$(yq eval ".dependencies[$i].version" "$HELM_CHART_YAML")
 
-      # skip if the helm chart is locally available and not on a repo
-      if [[ "$HELM_REPOSITORY_URL" =~ ^file:// ]]; then
+      # skip if the helm chart is locally available and not on a repo:
+      # file://, an empty repository, or none at all (yq prints null)
+      if [[ -z "$HELM_REPOSITORY_URL" || "$HELM_REPOSITORY_URL" = "null" \
+        || "$HELM_REPOSITORY_URL" =~ ^file:// ]]; then
         continue
       fi
 
@@ -428,7 +471,7 @@ function update_helm_chart {
         # Compare the dates first, if date is not matching current date, update the cache file
         # Add the repo
         if ! compare_dates; then
-          if ! helm repo list -o yaml | yq eval -e '.[].name'| grep "$HELM_CHART_NAME" >/dev/null 2>&1; then
+          if ! helm repo list -o yaml | yq eval '.[].name' | grep -Fx "$HELM_CHART_NAME" >/dev/null 2>&1; then
             echo "Adding Helm repository $HELM_REPOSITORY_URL"
             helm repo add "$HELM_CHART_NAME" "$HELM_REPOSITORY_URL" >/dev/null || {
               echo "Failed to add repository $HELM_REPOSITORY_URL for chart $HELM_CHART_NAME. Skipping."
@@ -575,6 +618,7 @@ function main (){
 
   if [ -n "$UPDATE_HELM_CHART" ]; then
     update_helm_chart "$ARGOCD_CHART_PATH/$UPDATE_HELM_CHART" "$CHART_VERSION"
+    BUMP_TYPE=""
     if [ "$HAS_MAJOR" = true ]; then
       BUMP_TYPE="major"
     elif [ "$HAS_MINOR" = true ]; then
@@ -584,22 +628,17 @@ function main (){
     fi
 
     {
-      echo "chore($BUMP_TYPE update): $UPDATE_LINE"
+      # No update type is recorded for a chart that is not in the latest
+      # release tag, or whose version matches it
+      if [ -n "$BUMP_TYPE" ]; then
+        echo "chore($BUMP_TYPE update): $UPDATE_LINE"
+      else
+        echo "chore(update): Updated helm chart $UPDATE_HELM_CHART"
+      fi
     } > "$COMMIT_MSG_FILE"
   fi
 
   if "$UPDATE_ALL"; then
-
- # Update kubeaid_apps list at build/kube-prometheus/lib/default_kubeaid_apps_vars.libsonnet
-
-  DEFAULT_KUBEAID_APPS_VARS="./build/kube-prometheus/lib/default_kubeaid_apps_vars.yaml"
-
-  kubeaid_apps=$(find "$ARGOCD_CHART_PATH" -mindepth 1 -maxdepth 1 -type d -exec basename {} \;)
-  export kubeaid_apps
-  yq -n '.kubeaid_apps = (strenv(kubeaid_apps) | split("\n"))' > "${DEFAULT_KUBEAID_APPS_VARS}"
-
-  echo "Updated kubeaid_apps in ${DEFAULT_KUBEAID_APPS_VARS}"
-
     # Determine KubeAid version bump
     echo "Current KubeAid version: $CURRENT_VERSION"
 
@@ -658,8 +697,10 @@ function main (){
     git add VERSION .helm_version_last_update
   fi
 
-  if [[ -n "$(git status --porcelain)" ]]; then
-    git add -A "$ARGOCD_CHART_PATH"
+  git add -A "$ARGOCD_CHART_PATH"
+  # .helm_version_last_update changes on every run, so commit only when
+  # something is staged
+  if ! git diff --cached --quiet; then
     git commit -F "$COMMIT_MSG_FILE"
   fi
 

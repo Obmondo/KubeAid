@@ -19,8 +19,14 @@
 ##
 image:
   registry: registry.gitlab.com
-  image: gitlab-org/gitlab-runner
+  repository: gitlab-org/gitlab-runner
   # tag: alpine-v{{.Chart.AppVersion}}
+
+  ## DEPRECATED: use `image.repository` instead.
+  ## Kept for backward compatibility: when `image.image` is set it overrides
+  ## `image.repository`, so existing overrides keep working across upgrades.
+  ## Remove it from your values once you have switched to `image.repository`.
+  # image: gitlab-org/gitlab-runner
 
 ## When using GitLab Runner Helm Chart with gitlab-runner-ubi-images (https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry)
 ## the installation fails because `dumb-init` is not packaged in the image. However, `tini` is present.
@@ -28,7 +34,7 @@ image:
 useTini: false
 
 ## Specify a imagePullPolicy for the main runner deployment
-## 'Always' if imageTag is 'latest', else set to 'IfNotPresent'
+## 'Always' if image.tag is 'latest', else set to 'IfNotPresent'
 ##
 ## Note: it does not apply to job containers launched by this executor.
 ## Use `pull_policy` in [runners.kubernetes] to change it.
@@ -47,8 +53,11 @@ imagePullPolicy: IfNotPresent
 ## Timeout, in seconds, for liveness and readiness probes of a runner pod.
 # probeTimeoutSeconds: 4
 
-## Configure the livenessProbe
+## Configure the livenessProbe. The probe runs `gitlab-runner verify` and
+## fails when GitLab is unreachable; set enabled to false to keep an
+## unreachable GitLab from restarting the runner pod.
 livenessProbe: {}
+#   enabled: true
 #   initialDelaySeconds: 60
 #   periodSeconds: 60
 #   successThreshold: 1
@@ -186,6 +195,7 @@ checkInterval: 3
 sessionServer:
   enabled: false
   # annotations: {}
+  # labels: {}
   # timeout: 1800
   # internalPort: 8093
   # externalPort: 9000
@@ -236,6 +246,7 @@ rbac:
   ## - apiGroups: default "" (indicates the core API group) if missing or empty.
   ## - resources: default "*" if missing or empty.
   ## - verbs: default "*" if missing or empty.
+  ## Rendering fails if a rule sets another key, such as resourceNames or nonResourceURLs.
   ##
   ## Read more about the recommended rules on the following link
   ##
@@ -335,6 +346,14 @@ metrics:
   ## Provide a port number for the integrated Prometheus metrics exporter
   ##
   port: 9252
+
+  ## Add prometheus.io/scrape and prometheus.io/port annotations to the
+  ## runner pod. Disable when a podMonitor or serviceMonitor scrapes the pod,
+  ## so Prometheus does not scrape it twice. A key set in podAnnotations
+  ## overrides the matching default annotation.
+  ##
+  prometheusAnnotations:
+    enabled: true
 
   ## Configure a prometheus-operator serviceMonitor to allow autodetection of
   ## the scraping target. Requires enabling the service resource below.
@@ -533,11 +552,38 @@ runners:
   #
   # tpl: https://helm.sh/docs/howto/charts_tips_and_tricks/#using-the-tpl-function
   # runner configuration: https://docs.gitlab.com/runner/configuration/advanced-configuration.html
+  # Example: to enable user namespaces under [runners.kubernetes]:
+  #   host_users = false
+  #   host_users_overwrite_allowed = false
   config: |
     [[runners]]
       [runners.kubernetes]
         namespace = "{{ default .Release.Namespace .Values.runners.jobNamespace }}"
         image = "alpine"
+
+  ## Enable or disable user namespaces for Kubernetes executor build pods.
+  ## When set to false, build pods run in separate user namespaces.
+  ## When set to true, build pods share the host's user namespace.
+  ## When unset, the cluster default is used.
+  ## Requires the UserNamespacesSupport feature gate (on by default in Kubernetes 1.33+)
+  ## and a node runtime that supports user namespaces (introduced in Kubernetes 1.25).
+  ## If the gate is off, this setting is ignored without an error.
+  ## Note: when 'host_users' is defined in runners.config or when runners.configOverride
+  ## is used, this setting is ignored in favor of the configuration TOML.
+  ## ref: https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/
+  ##
+  # hostUsers: false
+
+  ## Authorize builds to overwrite runner 'host_users' configuration via KUBERNETES_HOST_USERS variable.
+  ## When set to true, allows CI jobs to set KUBERNETES_HOST_USERS.
+  ## Setting to false does not inject an environment variable because false is the default
+  ## in GitLab Runner and cannot override host_users_overwrite_allowed = true in runners.config.
+  ## To disable overwrite when runners.config defines it, set host_users_overwrite_allowed = false
+  ## directly in runners.config.
+  ## Note: this setting has no effect when runners.configOverride is used;
+  ## configure host_users_overwrite_allowed under [runners.kubernetes] in the configOverride TOML instead.
+  ##
+  # hostUsersOverwriteAllowed: false
 
   ## Absolute path for an existing runner configuration file
   ## Can be used alongside "volumes" and "volumeMounts" to use an external config file
@@ -560,7 +606,8 @@ runners:
   ##   - runners.config, runners.configPath
   ##   - runners.name, runners.tags, runners.locked, runners.protected,
   ##     runners.runUntagged, runners.maximumTimeout, runners.executor,
-  ##     runners.jobNamespace
+  ##     runners.jobNamespace, runners.hostUsers,
+  ##     runners.hostUsersOverwriteAllowed
   ##   - gitlabUrl  (set `url = "..."` under [[runners]])
   ##   - runnerRegistrationToken / runnerToken  (the token lives in the TOML or
   ##     is injected via extraEnv / extraEnvFromRefs / secrets)
@@ -584,6 +631,8 @@ runners:
   #     [runners.kubernetes]
   #       namespace = "gitlab-runner"
   #       image = "alpine"
+  #       host_users = false
+  #       host_users_overwrite_allowed = false
 
   ## Which executor should be used
   ##
@@ -705,6 +754,15 @@ podSecurityContext:
   ## Note: values for the ubuntu image:
   # runAsUser: 999
   # fsGroup: 999
+
+## Configure hostUsers for the runner manager pod
+## When set to false, enables User Namespaces for the pod.
+## Requires the UserNamespacesSupport feature gate (on by default in Kubernetes 1.33+)
+## and a node runtime that supports user namespaces (introduced in Kubernetes 1.25).
+## If the gate is off, this setting is ignored without an error.
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/
+##
+# hostUsers: false
 
 ## Configure resource requests and limits
 ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/

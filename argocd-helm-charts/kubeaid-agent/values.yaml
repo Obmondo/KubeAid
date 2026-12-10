@@ -8,7 +8,7 @@ appConfig:
     # under the "token" key.
     authTokenSecretName: argocd-project-role-kubeaid-agent
 
-    plainText: false
+    plainText: true
 
   server:
     port: 4000
@@ -19,6 +19,16 @@ appConfig:
       keyFile: /etc/kubeaid-agent/obmondo-api/tls.key
       certFile: /etc/kubeaid-agent/obmondo-api/tls.crt
       caCertFile: /etc/kubeaid-agent/obmondo-api/ca.crt
+
+  # -- Prometheus address (host:port) the agent queries. The wait-for-prometheus
+  # initContainer probes the same address.
+  prometheus:
+    url: prometheus-k8s.monitoring:9090
+
+  nodeCount:
+    # -- How often the node count is sent to Obmondo API. Each send carries the
+    # 24h average up to 00:01 UTC that day.
+    fetchInterval: 12h
 
   puppetConfigDetails:
     url:
@@ -60,7 +70,7 @@ appConfig:
     # -- In-cluster URL of the security exporter. A bare Service name
     # resolves within the agent's own namespace; qualify it if the two charts
     # deploy to different namespaces.
-    exporterURL: http://security-exporter
+    exporterURL: http://kubeaid-security-exporter
 
     # -- How often the agent polls the exporter. Cheap, because the exporter
     # serves a cached snapshot and the agent skips the submit when collectedAt
@@ -73,6 +83,29 @@ appConfig:
     # is timed; a window opening and closing entirely between two checks is
     # missed. Each check is one Obmondo API call, not a cluster scan.
     windowCheckInterval: 15m
+
+# Exporters. Each is a subchart, so Helm keys its values by the chart's name and
+# both the switch and the settings live under that key. All three are off by
+# default; the comments on each say what turning it on costs.
+#
+# Renaming one of these charts moves its key, and Helm offers no fallback: a
+# cluster's values must be renamed in the same change that moves it to a
+# release carrying the rename.
+
+# Cluster and image scanning. Off by default: it holds cluster-wide read across
+# eight API groups.
+kubeaid-security-exporter:
+  enabled: false
+
+# Node package CVE scanning, reported to a Vuls server. Off by default: it puts
+# a pod on every node and needs a Vuls server to report to.
+linuxaid-security-exporter:
+  enabled: false
+
+# Backup health. Off by default: every backend it reports on needs S3
+# credentials, so enabling it without those deploys a pod that cannot work.
+kubeaid-backup-exporter:
+  enabled: false
 
 # -- Kubernetes Secret name containing the TLS certificate key-pair, used to communicate with
 # Obmondo API.
@@ -110,6 +143,20 @@ deployment:
     # disagree -- as they did until v1.1.2, when appVersion still read 0.0.3.
     tag: ""
     pullPolicy: Always
+
+  # -- Holds the agent until Prometheus answers /-/ready at appConfig.prometheus.url.
+  # After timeoutSeconds the probe fails and the kubelet restarts it. Turn off on a
+  # cluster without Prometheus.
+  waitForPrometheus:
+    enabled: true
+    image: docker.io/curlimages/curl:8.14.1
+    timeoutSeconds: 300
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        memory: 32Mi
 
   env: []
 

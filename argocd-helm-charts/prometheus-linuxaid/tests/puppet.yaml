@@ -7,93 +7,128 @@ rule_files:
 tests:
   - interval: 1m
     input_series:
-      - series: 'puppet_report{host="atat.example",environment="1_0_0"}'
+      # last run at t=0, never again
+      - series: 'puppet_report{host="atat.example",environment="v1_0_0"}'
         values: 0x3000
-      - series: 'puppet_status{state="failed",host="atat01.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat02.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat03.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat04.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat05.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat06.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat07.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat08.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat09.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat10.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat11.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat12.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat13.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat14.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat15.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat16.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat17.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat18.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat19.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat20.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat21.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat22.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat23.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat24.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat25.example",environment="master"}'
-        values: 1x3000
-      - series: 'puppet_status{state="failed",host="atat26.example",environment="master"}'
-        values: 1x3000  # 2 days
+      # last run at t=3600 (1h), never again
+      - series: 'puppet_report{host="bantha.example",environment="v1_0_0"}'
+        values: 3600x3000
+      # recent run: should not appear
+      - series: 'puppet_report{host="fresh.example",environment="v1_0_0"}'
+        values: 170000x3000
+      # excluded customer niwyocdmk2: should not appear
+      - series: 'puppet_report{host="web01.niwyocdmk2",environment="v1_0_0"}'
+        values: 0x3000
+      # failing in a release environment
+      - series: 'puppet_status{state="failed",host="fail.example",environment="v1_0_0"}'
+        values: 1x1600
+      - series: 'puppet_status{state="failed",host="fail2.example",environment="v1_8_13"}'
+        values: 1x1600
+      # healthy node
+      - series: 'puppet_status{state="failed",host="ok.example",environment="v1_0_0"}'
+        values: 0x1600
+      # failing outside a release environment: ignored
+      - series: 'puppet_status{state="failed",host="branch.example",environment="master"}'
+        values: 1x1600
 
     alert_rule_test:
       - alertname: 'monitor::system::puppet::last_run'
-        # time function take this as a value, rather than local time
-        eval_time: 50h
+        eval_time: 47h
+        exp_alerts: []
+      - alertname: 'monitor::system::puppet::last_run'
+        eval_time: 49h30m
         exp_alerts:
           - exp_labels:
               severity: warning
-              host: atat.example
               alert_id: 'monitor::system::puppet::last_run'
-              environment: "1_0_0"
             exp_annotations:
-              summary: 'Puppet has not run on **atat.example** for more than 2d 2h 0m 0s'
+              summary: 'Puppet has not run on servers for more than 2 days'
               description: |-2
-                Last Puppet run on **atat.example** was on 1970-01-01 00:00:00 +0000 UTC, more than the limit of 2 days ago.
+                Puppet has not run on the following servers for more than 2 days:
 
-                This could be due to any number of things, e.g. Puppet crashing or hanging, or cron/systemd timers being broken.
-      - alertname: 'monitor::system::puppet::total_resources'
-        eval_time: 50h
+                - **atat.example** ⸱ v1_0_0 ⸱ 1970-01-01 00:00:00 +0000 UTC
+                - **bantha.example** ⸱ v1_0_0 ⸱ 1970-01-01 01:00:00 +0000 UTC
+      - alertname: 'monitor::system::puppet::run_failed'
+        eval_time: 2h
+        exp_alerts: []
+      - alertname: 'monitor::system::puppet::run_failed'
+        eval_time: 4h
         exp_alerts:
           - exp_labels:
               severity: warning
-              alert_id: 'monitor::system::puppet::total_resources'
+              alert_id: 'monitor::system::puppet::run_failed'
             exp_annotations:
-              summary: 'Puppet run has failed on more than 26 nodes'
+              summary: 'Puppet runs are failing on servers'
               description: |-2
-                Most likely this is due to Puppet failing with an error on the node.
+                Puppet runs are failing on the following servers for more than 3 hours:
 
-                You can get the list of nodes on prom dashboard by running this query
-                ```sh
-                sum by (host) (puppet_status{environment="master",state="failed"} == 1)
-                ```
+                - **fail.example** (v1_0_0)
+                - **fail2.example** (v1_8_13)
 
-                Puppetboard for the corresponding node should show that the past
-                Puppet runs has resulted in failures:
+                Check the failed resources on Puppetboard:
                 https://dashboard.obmondo.com/nodes?status=failed
+
+  # 6 servers with pending changes: fires and lists them
+  - interval: 1m
+    input_series:
+      - series: 'puppet_report_events{name="Total",host="srv1.example",environment="v1_8_13"}'
+        values: 6x400
+      - series: 'puppet_report_events{name="Total",host="srv2.example",environment="v1_8_13"}'
+        values: 5x400
+      - series: 'puppet_report_events{name="Total",host="srv3.example",environment="v1_8_13"}'
+        values: 4x400
+      - series: 'puppet_report_events{name="Total",host="srv4.example",environment="v1_8_13"}'
+        values: 3x400
+      - series: 'puppet_report_events{name="Total",host="srv5.example",environment="v1_8_12"}'
+        values: 2x400
+      - series: 'puppet_report_events{name="Total",host="srv6.example",environment="v1_8_13"}'
+        values: 1x400
+      # no pending changes
+      - series: 'puppet_report_events{name="Total",host="clean.example",environment="v1_8_13"}'
+        values: 0x400
+      # not a release environment: ignored
+      - series: 'puppet_report_events{name="Total",host="branch.example",environment="master"}'
+        values: 9x400
+
+    alert_rule_test:
+      - alertname: 'monitor::system::puppet::pending_changes'
+        eval_time: 2h
+        exp_alerts: []
+      - alertname: 'monitor::system::puppet::pending_changes'
+        eval_time: 4h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              alert_id: 'monitor::system::puppet::pending_changes'
+            exp_annotations:
+              summary: 'Puppet has pending changes on more than 5 servers'
+              description: |-2
+                Puppet has pending changes on 6 servers for more than 3 hours:
+
+                - **srv1.example** (v1_8_13): 6 pending changes
+                - **srv2.example** (v1_8_13): 5 pending changes
+                - **srv3.example** (v1_8_13): 4 pending changes
+                - **srv4.example** (v1_8_13): 3 pending changes
+                - **srv5.example** (v1_8_12): 2 pending changes
+                - **srv6.example** (v1_8_13): 1 pending changes
+
+  # only 5 servers with pending changes: no alert
+  - interval: 1m
+    input_series:
+      - series: 'puppet_report_events{name="Total",host="srv1.example",environment="v1_8_13"}'
+        values: 1x400
+      - series: 'puppet_report_events{name="Total",host="srv2.example",environment="v1_8_13"}'
+        values: 1x400
+      - series: 'puppet_report_events{name="Total",host="srv3.example",environment="v1_8_13"}'
+        values: 1x400
+      - series: 'puppet_report_events{name="Total",host="srv4.example",environment="v1_8_13"}'
+        values: 1x400
+      - series: 'puppet_report_events{name="Total",host="srv5.example",environment="v1_8_13"}'
+        values: 1x400
+      - series: 'puppet_report_events{name="Total",host="branch.example",environment="master"}'
+        values: 1x400
+
+    alert_rule_test:
+      - alertname: 'monitor::system::puppet::pending_changes'
+        eval_time: 4h
+        exp_alerts: []

@@ -17,6 +17,14 @@ rook-ceph:
       tag: v3.17.1
 
 rook-ceph-cluster:
+  # Ceph Tentacle. 34.0.1 pinned Squid (v19.2.7) for two Tentacle OSD bugs that are handled now:
+  # Rook >= 1.21.0 keeps the OSD activate `lvs` scan off krbd devices (rook/rook#18489), and
+  # v20.2.5 fixes the crash on partitions under 4 KiB (ceph/ceph#69971). That pin downgraded
+  # every cluster already on v20; Rook does not refuse a downgrade, and the older mons cannot
+  # read Tentacle's on-disk format. A cluster still on Squid sets `tag: v19.2.7` until it upgrades.
+  cephImage:
+    tag: v20.2.5
+
   # Velero selects a snapshot class by this label plus a driver match. Without a
   # class for a driver in use, every backup touching such a PVC errors with
   # "failed to get VolumeSnapshotClass for provisioner ...", leaving the backup
@@ -58,13 +66,18 @@ rook-ceph-cluster:
         requests:
           cpu: "1000m"
           memory: "512Mi"
+      # No cpu limit on purpose: the mon idles around 50m but bursts on map
+      # updates, and a 200m limit kept it throttled 20-30% of the time.
+      # Upstream rook sets no mon cpu limit either.
+      # Memory as upstream rook: Ceph autotunes the mon's caches towards
+      # mon_memory_target (2 GiB by default; rook does not set it), so a lower
+      # limit ends in an OOM kill. At 512Mi all three mons were killed together.
       mon:
         limits:
-          cpu: "200m"
-          memory: "512Mi"
+          memory: "2Gi"
         requests:
           cpu: "200m"
-          memory: "200Mi"
+          memory: "1Gi"
       osd:
         limits:
           memory: "1500Mi"
@@ -183,12 +196,22 @@ rook-ceph-cluster:
         metadataServer:
           activeCount: 1
           activeStandby: true
+          # The MDS is sized against mds_cache_memory_limit, which Ceph defaults
+          # to 4Gi. The cache limit is a soft target the daemon routinely
+          # overshoots, so the container needs headroom above it - Ceph's own
+          # guidance is to keep the cache well under the container limit. At the
+          # 700Mi this used to be, the MDS reached up:active and was then
+          # OOMKilled within seconds, taking CephFS provisioning down with it
+          # (ProvisioningFailed / DeadlineExceeded on every new PVC) and leaving
+          # the filesystem with no standby.
+          #
+          # Lower this only together with mds_cache_memory_limit.
           resources:
             limits:
-              memory: "700Mi"
+              memory: "4Gi"
             requests:
               cpu: "200m"
-              memory: "500Mi"
+              memory: "2Gi"
           priorityClassName: system-cluster-critical
       storageClass:
         enabled: true
@@ -276,6 +299,11 @@ ceph-csi-drivers:
     # from rook-ceph-cluster point at <operatorNamespace>.<driver>.csi.ceph.com.
     rbd:
       name: rook-ceph.rbd.csi.ceph.com
+      # The subchart defaults RBD to "none", which leaves the csi-snapshotter
+      # sidecar out of the RBD controller. VolumeSnapshots of RBD PVCs then never
+      # get a snapshot handle, and Velero's CSI backups wait on them until they
+      # time out. cephfs already defaults to volumeSnapshot.
+      snapshotPolicy: volumeSnapshot
     cephfs:
       name: rook-ceph.cephfs.csi.ceph.com
     nfs:

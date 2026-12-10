@@ -1,9 +1,99 @@
 # SonarQube Chart Changelog
 All changes to this chart will be documented in this file.
 
-## [2026.4.1]
-* Upgrade Chart's version to 2026.4.1
-* Upgrade SonarQube Server to 2026.4.1
+## [2026.5.1008]
+* Upgrade Chart's version to 2026.5.1008
+* Upgrade SonarQube Server to 2026.5.6
+* Upgrade the Agent Orchestrator to 2026.5.6
+* Upgrade the Remediation Agent, Vortex and MCP Server to 2026.5.2
+
+## [2026.5.1007]
+* Upgrade Chart's version to 2026.5.1007
+* Upgrade the Agent Orchestrator to 2026.5.5
+
+## [2026.5.1006]
+* Upgrade Chart's version to 2026.5.1006
+* Upgrade the Agent Orchestrator to 2026.5.4
+
+## [2026.5.1005]
+* Upgrade Chart's version to 2026.5.1005
+* Upgrade SonarQube Server to 2026.5.5
+* Upgrade the Agent Orchestrator to 2026.5.3
+* Improve the gVisor installer's cleanup of its temporary files on the node
+* Warn at install time when `prometheusExporter` is at version 1.6.0 with no `downloadURL`: scrape `/metrics`, and built-in JVM metrics use OpenMetrics names (`jvm_info` is now `jvm_runtime_info`; the `*_created` series are no longer exported). Set `prometheusExporter.prometheusAcknowledged` to hide the note
+* Document the gVisor files and node labels that `helm uninstall` leaves behind when the installer created them
+* Restart the gVisor installer pods on chart upgrades and gVisor value changes, so they always run the current scripts
+
+## [2026.5.1004]
+* Upgrade Chart's version to 2026.5.1004
+* Upgrade SonarQube Server to 2026.5.4
+* Upgrade the Agent Orchestrator and Hunter Agent to 2026.5.2
+
+## [2026.5.1003]
+* Upgrade Chart's version to 2026.5.1003
+* Upgrade SonarQube Server to 2026.5.3
+* Upgrade the Agentic Runtimes (Agent Orchestrator, Hunter Agent, Remediation Agent) to 2026.5.1
+* Upgrade Vortex to 2026.5.1
+* Upgrade the MCP server to 2026.5.1
+* Upgrade the Agent Egress Proxy image to ubuntu/squid 7.2-26.04_edge (Squid 7.7)
+
+## [2026.5.1002]
+* Upgrade Chart's version to 2026.5.1002
+* Upgrade SonarQube Server to 2026.5.2
+
+## [2026.5.1001]
+* Upgrade Chart's version to 2026.5.1001
+* Upgrade SonarQube Server to 2026.5.1
+
+## [2026.5.1000]
+* Upgrade Chart's version to 2026.5.1000
+* Decouple the chart's `version` from `appVersion`: it now follows `<SonarQube major>.<minor>.<patch counter>`, with the counter starting at `1000` per minor line
+* Upgrade SonarQube Server to 2026.5.0
+* Upgrade SonarQube Community build to 26.9.0.129388
+* **Breaking**: The chart now manages liveness/readiness probe handlers; legacy `exec`/`httpGet`/`tcpSocket`/`grpc` values are ignored, use `overrideCommand` instead
+* Set a default MCP pod `securityContext` (`fsGroup: 0`), `HOME=/data` and an optional `mcp.initContainers` hook so the non-root MCP server can write to `/data`
+* **Breaking**: Remove the deprecated `ingress-nginx.enabled`/`nginx.enabled` bundled ingress-nginx controller subchart dependency. `ingress.enabled` remains supported for use with a self-managed ingress controller; `httproute.enabled` (Gateway API) is also available
+* Add `gateway-api-migration-scripts/nginx-to-istio-migration.sh` to help migrate from the bundled ingress-nginx controller to Gateway API
+* Update MCP image to `sonarsource/sonarqube-mcp:2026.5.0`
+* Add the Agent Orchestrator image `sonarsource/sonarqube-agent-orchestrator:2026.5.0`
+* Add the Hunter Agent image `sonarsource/sonarqube-hunter-agent:2026.5.0`
+* Add the Remediation Agent image `sonarsource/sonarqube-remediation-agent:2026.5.0`
+* Add the Vortex image `sonarsource/sonar-vortex:2026.5.0`
+* Add optional gVisor (runsc) sandboxing for the agent runtimes
+* Add the SonarQube Agent Orchestrator, Hunter Agent and Remediation Agent via `agentOrchestrator.enabled`, `hunterAgent.enabled` and `remediationAgent.enabled`; the agent runtimes get their own ServiceAccount by default (`<hunterAgent|remediationAgent>.serviceAccount.create`), not the top-level one
+* Set the Hunter Agent's `SCRIPT_PATH` (detection mode) from `hunterAgent.scriptPath`
+* Default the Hunter Agent's `PLAYBOOK_KEY`/`PLAYBOOK_VERSION` to `appsec`/`stable` via `hunterAgent.playbookKey`/`playbookVersion`
+* Add `agentOrchestrator.env`/`extraVolumes`/`extraVolumeMounts` and a FILESYSTEM/NFS backend for the shared agentic job storage (`agentOrchestrator.storage.type`)
+* Add autoscaling for the Agent Orchestrator (CPU/memory HPA) and the Hunter/Remediation Agent runtimes (KEDA `ScaledObject`) via `<component>.autoscaling`
+* Add an optional KEDA operator subchart dependency (`keda.enabled`) to install KEDA together with the release
+* Ship default resource requests and limits for the Hunter Agent and Vortex so neither runs in the BestEffort QoS class
+* Point the Agent Orchestrator and agent runtime probes at `/readyz`/`/livez` instead of `/health`, and add `agentOrchestrator.terminationGracePeriodSeconds`
+* Add `<hunterAgent|remediationAgent>.storage` to scope each agent runtime to its own subtree of a shared FILESYSTEM/NFS job storage
+* Upgrade the bundled JMX Prometheus Exporter to 1.6.0; versions 1.1.0 and later download from GitHub Releases, earlier ones from Maven Central
+* Add `prometheusExporter.metricsPath` (default `/metrics`) and optional `prometheusExporter.sha256` download verification
+* Default exporter downloads from GitHub require access to `github.com` and `release-assets.githubusercontent.com`
+* **Breaking**: Built-in JVM metrics use OpenMetrics names (e.g. `jvm_memory_bytes_used` is now `jvm_memory_used_bytes`); `config.rules` metrics are unaffected
+* **Breaking**: The default exporter scrape path is now `/metrics` instead of `/`; set `prometheusExporter.metricsPath: /` to keep the old path
+* Sandbox the agent runtimes with Kata Containers instead of gVisor on OpenShift via `OpenShift.agentRuntimeClassName` (default `kata`); the RuntimeClass must exist
+* Target `openshift-dns` on port 5353 (UDP/TCP) in the NetworkPolicy DNS egress rules when `OpenShift.enabled` is `true`; the `kube-dns` rule never matched there
+* Add KEDA-based autoscaling for Vortex (`vortexAnalysis.autoscaling`) on its concurrent-request metric; requires KEDA `>= 2.20.0`
+* Allow a fractional `vortexAnalysis.autoscaling.targetConcurrentRequests` (e.g. `1.5`), as KEDA parses it as a float
+* Stop emitting the Vortex `ScaledObject`'s `spec.fallback` with `aggregateAcrossReplicas: false`, where KEDA < 2.17 scaled the fleet down on scrape failure
+* Fix `caCerts.configMap` mounting a single certificate; omitting `configMap.key`/`path` now imports every key, and `path` without `key` fails fast
+* Add `istio.enabled` to run every chart-owned workload under STRICT mTLS, and `istio.meshSidecar.enabled` to give sandboxed agent runtimes a mesh identity
+* Add `mcp.nodeSelector`/`affinity`/`tolerations` (falling back to the chart-wide values) and `mcp.topologySpreadConstraints`; `priorityClassName` now also applies to MCP
+* Add `topologySpreadConstraints` for Vortex, the Agent Orchestrator and the agent runtimes, and apply the chart-wide `priorityClassName` to them
+* Fix `jvmOpts`/`jvmCeOpts` being dropped instead of merged when `sonar.web.javaOpts`/`sonar.ce.javaOpts` is also set in `sonarProperties`
+* Raise the default probe `timeoutSeconds` to `5` so the `sh`/`curl` exec probe is not killed under CPU contention
+* Agent runtimes reach the Agent Egress Proxy by ClusterIP instead of DNS, dropping their kube-dns egress; recreating the proxy Service requires restarting them
+* Add `istio.istiodClusterIP` (default `auto`) to pin istiod's address in agent runtime pods and drop their kube-dns egress; `helm template` needs it set
+* Add `istio.revision` to target a revisioned (canary) Istio control plane's `istiod-<revision>` Service
+* `vortexAnalysis.enabled` now defaults to `true` when `remediationAgent.enabled` is `true`
+* Raise the Remediation Agent's default `runAsUser`/`runAsGroup` from `1000` to `10001`, fixing incomplete generated PR content
+* Support Oracle and Microsoft SQL Server for the Agent Orchestrator: it now gets the full JDBC URL (`CORE_DB_JDBC_URL`, overridable with `agentOrchestrator.coreDb.jdbcUrl`), and the Oracle driver from `jdbcOverwrite.oracleJdbcDriver.url` is installed in its pod
+* Fix the `install-oracle-jdbc-driver` init container keeping `runAsUser`/`runAsGroup` on OpenShift, which kept the restricted-v2 SCC from admitting the SonarQube pod
+* Raise the default `resources.requests.memory` to `4096M` and `resources.limits.memory` to `10240M` to fit the higher SonarQube Server 2026.5 Web/CE heap defaults
+* Supported Kubernetes versions are now 1.34 to 1.37 and OpenShift 4.19 to 4.22
 
 ## [2026.4.0]
 * Upgrade Chart's version to 2026.4.0

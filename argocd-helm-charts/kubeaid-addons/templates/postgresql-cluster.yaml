@@ -13,8 +13,17 @@ metadata:
 spec:
   instances: {{ $postgresql.instances }}
 
+  {{- with $postgresql.imageName }}
+  imageName: {{ . }}
+  {{- end }}
+
   affinity:
     podAntiAffinityType: {{ $postgresql.podAntiAffinityType }}
+
+  {{- with $postgresql.podSecurityContext }}
+  podSecurityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 
   {{- if $postgresql.env }}
   env:
@@ -52,6 +61,14 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 
+  {{- with $postgresql.parameters }}
+  postgresql:
+    parameters:
+      {{- range $name, $value := . }}
+      {{ $name }}: {{ $value | toString | quote }}
+      {{- end }}
+  {{- end }}
+
   storage:
     size: {{ $postgresql.size }}
     {{- if $postgresql.storageClass }}
@@ -78,6 +95,10 @@ spec:
       {{- with $postgresql.existingSecret }}
       secret:
         name: {{ . }}
+      {{- end }}
+      {{- with .Values.global.postgresql.postInitApplicationSQL }}
+      postInitApplicationSQL:
+        {{- toYaml . | nindent 8 }}
       {{- end }}
     {{- end }}
 

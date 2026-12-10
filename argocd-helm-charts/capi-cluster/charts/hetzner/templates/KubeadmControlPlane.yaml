@@ -1,3 +1,7 @@
+{{- $cpOnPrivateNetwork := and (ne .Values.mode "bare-metal") (or (eq .Values.mode "hybrid") (eq .Values.network.type "private")) }}
+{{- $cpOnly := and (not .Values.nodeGroups.hcloud) (not .Values.nodeGroups.bareMetal) }}
+{{- $pinNodeIP := and (eq .Values.mode "bare-metal") .Values.bareMetal.vSwitch }}
+{{- $hcloudPrivateIP := "{{ds.meta_data.private_networks[0].ip}}" }}
 apiVersion: controlplane.cluster.x-k8s.io/v1beta2
 kind: KubeadmControlPlane
 metadata:
@@ -17,14 +21,10 @@ spec:
         # layer for enforcement, not chart-side flag pinning.
         extraArgs:
           # InternalIP is prepended to upstream CAPH's order
-          # (ExternalIP,Hostname,InternalDNS,ExternalDNS) which assumes
-          # HCloud servers always have a public IP. CP-only VPN clusters
-          # don't, so the API server's kubelet proxy would otherwise fall
-          # through to Hostname → host-resolver lookup → "no such host"
-          # (the resolver from connect-nat-gateway.sh doesn't know
-          # internal node names), breaking exec / port-forward /
-          # log-streaming. InternalIP is always populated by HCloud CCM
-          # and is harmless for clusters that do have a public IP.
+          # (ExternalIP,Hostname,InternalDNS,ExternalDNS), so the API
+          # server reaches kubelets over the private network whenever a
+          # node has one, instead of over its public IP. InternalIP is
+          # always populated by HCloud CCM.
           - name: kubelet-preferred-address-types
             value: InternalIP,ExternalIP,Hostname,InternalDNS,ExternalDNS
         {{- /* Operator-supplied apiserver flags rendered by kubeaid-cli into
@@ -116,14 +116,6 @@ spec:
         rotateCertificates: true
         serverTLSBootstrap: true
         staticPodPath: /etc/kubernetes/manifests
-        {{- if and (eq .Values.mode "bare-metal") .Values.bareMetal.vSwitch }}
-        {{/* CPs share this KubeadmConfigSpec across every Machine the KCP
-             creates, so the per-host privateIP can't be baked in at chart-
-             render time. The placeholder below is sed-replaced at boot by
-             the preKubeadm vSwitch block with the IP from the DMI chassis-
-             serial lookup. */}}
-        nodeIP: __KUBEAID_NODE_IP__
-        {{- end }}
         tlsCipherSuites:
           - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
           - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
@@ -133,69 +125,6 @@ spec:
           - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
           - TLS_RSA_WITH_AES_256_GCM_SHA384
           - TLS_RSA_WITH_AES_128_GCM_SHA256
-
-    {{- if and (ne .Values.mode "bare-metal") (or (eq .Values.mode "hybrid") (eq .Values.network.type "private")) }}
-    {{/* NAT gateway script is only needed when HCloud nodes run on a
-         private network (and the HCloud side of hybrid). Pure bare-metal
-         is excluded: those hosts have their own public connectivity and
-         no NAT gateway — network.type defaults to "private", so without
-         the mode guard they'd ship and run this script for nothing.
-         Gateway IP + DNS resolver come from values so non-default private
-         networks work; the interface name is discovered at runtime so the
-         script isn't pinned to HCloud's enp7s0. */}}
-    - content: |
-        set -eu
-        NAT_GATEWAY_IP="{{ .Values.hcloud.natGatewayIP }}"
-        DNS_SERVER="{{ .Values.hcloud.dnsServer }}"
-
-        # The private NIC toward the NAT gateway. Discovered at runtime so we
-        # don't pin HCloud's enp7s0 vs bare-metal eno1/enp3s0; it resolves
-        # from the connected private-subnet route before any default route
-        # exists. Retry while the private network comes up.
-        IFACE=""
-        for i in $(seq 1 30); do
-          IFACE=$(ip route get "$NAT_GATEWAY_IP" 2>/dev/null | awk '{print $3; exit}')
-          [ -n "$IFACE" ] && break
-          sleep 10
-        done
-        if [ -z "$IFACE" ]; then
-          echo "FATAL: could not find the interface toward $NAT_GATEWAY_IP after 30 retries" >&2
-          exit 1
-        fi
-
-        # Default route + DNS via netplan: persists across reboots (networkd
-        # re-applies it on every boot) and is applied now too, so the rest of
-        # preKubeadm (apt, binary downloads) has egress and DNS.
-        cat <<EOF > /etc/netplan/70-nat-gateway.yaml
-        network:
-          version: 2
-          renderer: networkd
-          ethernets:
-            ${IFACE}:
-              routes:
-                - to: default
-                  via: ${NAT_GATEWAY_IP}
-              nameservers:
-                addresses:
-                  - ${DNS_SERVER}
-        EOF
-        chmod 0600 /etc/netplan/70-nat-gateway.yaml
-
-        # Apply now and wait until the default route is actually installed
-        # before continuing (networkd can lag a moment after apply).
-        for i in $(seq 1 30); do
-          netplan apply 2>/dev/null || true
-          ip route show default | grep -q "via $NAT_GATEWAY_IP" && break
-          sleep 10
-        done
-        if ! ip route show default | grep -q "via $NAT_GATEWAY_IP"; then
-          echo "FATAL: default route via $NAT_GATEWAY_IP not up after netplan apply" >&2
-          exit 1
-        fi
-      owner: "root:root"
-      path: /connect-nat-gateway.sh
-      permissions: "0744"
-    {{- end }}
 
     {{- if eq .Values.mode "bare-metal" }}
     - content: |
@@ -336,22 +265,97 @@ spec:
     {{- if ((.Values.controlPlane).apiServer).files }}
     {{- ((.Values.controlPlane).apiServer).files | toYaml | nindent 4 }}
     {{- end }}
+    {{- if and (ne .Values.mode "bare-metal") .Values.controlPlane.hcloud.floatingIPs }}
+    {{/* Bind the HCloud Floating IP(s) on every control-plane node's public NIC
+         (eth0). hcloud-fip-controller moves the API-level assignment between
+         nodes on failover, but the kernel only answers for an IP configured
+         locally (Hetzner: "you must configure the Floating IP inside the OS of
+         the server"). Every CP binds it; Hetzner routes it only to the
+         assigned node, so the CPs don't conflict. Cilium's egress gateway
+         also needs its egressIP on a local device of the gateway node.
+
+         `Scope=link` keeps it out of source-address selection. Cilium picks
+         the device's "primary" address for BPF masquerade by ranking global
+         before link scope, and only then by lowest IP. A global-scope Floating
+         IP that is numerically lower than the node's own IP would become the
+         masquerade source, so pod replies would be routed to whichever node
+         holds the Floating IP and get lost. The kernel likewise never picks a
+         link-scope address as the source of host-originated traffic.
+
+         A systemd-networkd drop-in for the netplan-generated eth0 network,
+         because netplan has no way to set an address scope. */}}
+    - content: |
+        {{- range .Values.controlPlane.hcloud.floatingIPs }}
+        [Address]
+        Address={{ . }}/32
+        Scope=link
+        {{- end }}
+      owner: root:root
+      path: /etc/systemd/network/10-netplan-eth0.network.d/60-floating-ip.conf
+      permissions: "0644"
+    {{- end }}
     initConfiguration:
+      {{- if $cpOnPrivateNetwork }}
+      {{/* etcd derives its peer and client URLs from advertiseAddress, and
+           kubeadm defaults it by returning the FIRST global address on the
+           default-route interface (apimachinery ChooseHostInterface), not by
+           asking the kernel for a source address. On an HCloud control-plane
+           node that interface is the public NIC, so etcd would advertise the
+           public address. Pin it to the HCloud private-network IP instead:
+           etcd peers over the private network, which is also where the
+           control-plane load balancer sends apiserver traffic. */}}
+      localAPIEndpoint:
+        advertiseAddress: {{ $hcloudPrivateIP | quote }}
+      {{- end }}
       skipPhases:
         - addon/kube-proxy
       nodeRegistration:
+        {{- if $cpOnly }}
+        {{/* With no node-groups there is nowhere but the control plane for
+             workloads to run, so kubeadm's default
+             node-role.kubernetes.io/control-plane:NoSchedule taint would
+             leave every pod Pending. An explicitly EMPTY list means "no
+             taints"; omitting the field means "apply the default", so this
+             cannot be left to default. Registration-time only, so it governs
+             how nodes are born — existing nodes keep whatever they have, and
+             a cluster that later gains node-groups keeps its already-
+             untainted control plane. Clusters with node-groups are
+             untouched. */}}
+        taints: []
+        {{- end }}
         kubeletExtraArgs:
           - name: cloud-provider
             value: external
           - name: config
             value: /etc/kubernetes/kubelet/config.yaml
+          {{- if $pinNodeIP }}
+          {{/* kubelet reads its node IP only from this flag; KubeletConfiguration
+               has no such field. The CP spec is shared across Machines, so the
+               per-host vSwitch IP is filled in at boot by a preKubeadm step.
+               HCloud control planes need no flag: ccm-hcloud sets their
+               InternalIP from the private network. */}}
+          - name: node-ip
+            value: __KUBEAID_NODE_IP__
+          {{- end }}
     joinConfiguration:
+      {{- if $cpOnPrivateNetwork }}
+      controlPlane:
+        localAPIEndpoint:
+          advertiseAddress: {{ $hcloudPrivateIP | quote }}
+      {{- end }}
       nodeRegistration:
+        {{- if $cpOnly }}
+        taints: []
+        {{- end }}
         kubeletExtraArgs:
           - name: cloud-provider
             value: external
           - name: config
             value: /etc/kubernetes/kubelet/config.yaml
+          {{- if $pinNodeIP }}
+          - name: node-ip
+            value: __KUBEAID_NODE_IP__
+          {{- end }}
     {{- if (gt (len $.Values.global.additionalUsers) 0) }}
     users:
       {{- range $index, $additionalUser := $.Values.global.additionalUsers }}
@@ -363,14 +367,14 @@ spec:
     preKubeadmCommands:
       - set -x
 
-      {{/* The NAT-gateway hop only exists for HCloud machines on a
-           private network (and the HCloud side of hybrid). network.type
-           defaults to "private", so without the mode guard a pure
-           bare-metal node — which has its own public connectivity and
-           no 10.0.0.1 gateway — spent 5 minutes retrying an impossible
-           default route on every boot. */}}
-      {{- if and (ne .Values.mode "bare-metal") (or (eq .Values.mode "hybrid") (eq .Values.network.type "private")) }}
-      - chmod +x /connect-nat-gateway.sh && /connect-nat-gateway.sh
+      {{- if and (ne .Values.mode "bare-metal") .Values.controlPlane.hcloud.floatingIPs }}
+      {{/* Bind the Floating IP(s) now. The networkd drop-in in `files` only
+           takes effect on the next boot, and running `netplan apply` here
+           would restart systemd-networkd mid-cloud-init. See the drop-in for
+           why the address is `scope link`. */}}
+      {{- range .Values.controlPlane.hcloud.floatingIPs }}
+      - ip addr replace {{ . }}/32 dev eth0 scope link
+      {{- end }}
       {{- end }}
 
       {{- if eq .Values.mode "bare-metal" }}
@@ -417,8 +421,8 @@ spec:
         )
       {{- end }}
 
-      - export CONTAINERD=2.2.3
-      - export RUNC=1.2.5
+      - export CONTAINERD=2.2.9
+      - export RUNC=1.2.9
       - export KUBERNETES_VERSION=$(echo {{ $.Values.global.kubernetes.version }} | sed 's/^v//')
       - export TRIMMED_KUBERNETES_VERSION=$(echo ${KUBERNETES_VERSION} | sed 's/^v//' | awk -F . '{print $1 "." $2}')
       - ARCH="$(dpkg --print-architecture)"
@@ -530,49 +534,19 @@ spec:
         chmod 0600 /etc/netplan/60-vlan.yaml
         netplan apply
 
-        # Substitute the nodeIP placeholder in the shared KubeletConfiguration
-        # file (written by the files: block above) with this host's vSwitch
-        # privateIP. Workers set the equivalent --node-ip via kubeletExtraArgs
-        # at chart-render time because they have a per-host KubeadmConfig;
-        # the CP KubeadmConfigSpec is shared, so the field stays as the
-        # placeholder until boot. kubelet reads the file when kubeadm
-        # init/join starts it for the first time, so its first registration
-        # already carries the vSwitch IP as InternalIP.
-        sed -i "s|__KUBEAID_NODE_IP__|${MY_PRIVATE_IP}|" /etc/kubernetes/kubelet/config.yaml
+        # Fill in kubelet's --node-ip in the kubeadm config. The backup at
+        # /kubeadm-join-config.yaml is copied back over the original before
+        # 'kubeadm join', so it needs the same substitution.
+        for kubeadm_config in /run/kubeadm/kubeadm.yaml /run/kubeadm/kubeadm-join-config.yaml /kubeadm-join-config.yaml; do
+          if [ -f "$kubeadm_config" ]; then
+            sed -i "s|__KUBEAID_NODE_IP__|${MY_PRIVATE_IP}|g" "$kubeadm_config"
+          fi
+        done
 
         # cloud-init folds every runcmd entry into ONE script, so the `set -eu`
         # at the top of this block would otherwise leak into the post-kubeadm
         # commands (e.g. the `$HOME` kubeconfig chain) and abort them. Reset it.
         set +eu
-      {{- end }}
-
-      {{- if and (ne .Values.mode "bare-metal") .Values.controlPlane.hcloud.floatingIPs }}
-      {{/* Bind the HCloud Floating IP(s) on every control-plane node's primary
-           interface. hcloud-fip-controller moves the *API-level* assignment
-           between nodes on failover, but the kernel only answers for an IP that
-           is actually configured on an interface (Hetzner: "you must configure
-           the Floating IP inside the OS of the server"). Every CP binds it;
-           hcloud routes it (L3) only to the assigned node, so there is no
-           conflict between CPs. Used for NetBird Coturn (host-network STUN/TURN)
-           to survive CP failures at a stable public IP. This is NOT the
-           apiserver endpoint (that is the pre-provisioned LB), so (unlike the
-           bare-metal floating IP above) it needs no first-master-only /
-           loopback handling. */}}
-      - |
-        NETWORK_INTERFACE="$(ip route get 8.8.8.8 | awk '{print $5; exit}')"
-        cat <<EOF > /etc/netplan/60-hcloud-floating-ip.yaml
-        network:
-          version: 2
-          renderer: networkd
-          ethernets:
-            ${NETWORK_INTERFACE}:
-              addresses:
-        {{- range .Values.controlPlane.hcloud.floatingIPs }}
-                - {{ . }}/32
-        {{- end }}
-        EOF
-        chmod 0600 /etc/netplan/60-hcloud-floating-ip.yaml
-        netplan apply
       {{- end }}
 
       - sed -i '/swap/d' /etc/fstab
@@ -688,17 +662,23 @@ spec:
       - API_SERVER_HOST=$(echo "$API_SERVER_URL" | awk -F[/:] '{print $4}')
       - API_SERVER_PORT=$(echo "$API_SERVER_URL" | awk -F[/:] '{print $5}')
 
+      # The add-ons below are installed only by the node that ran 'kubeadm
+      # init'. Cluster API writes /run/kubeadm/kubeadm.yaml on that one
+      # machine; every control plane that joins later (scale-up, rollout,
+      # rebuilt node) gets kubeadm-join-config.yaml instead, and must not
+      # re-apply chart defaults over the add-ons ArgoCD manages.
       - |
-        helm template cilium kubeaid/argocd-helm-charts/cilium \
-          --namespace cilium \
-          --values kubeaid/argocd-helm-charts/cilium/values.yaml \
-          --set cilium.kubeProxyReplacement=true \
-          --set cilium.k8sServiceHost=${API_SERVER_HOST} \
-          --set cilium.k8sServicePort=${API_SERVER_PORT} \
-          --set-string cilium.extraArgs[0]="--devices=vswitch+\,eth0\,enp+\,eno+" \
-          | kubectl apply -f -
-
-      - kubectl -n cilium rollout status daemonset/cilium --timeout=5m
+        if [ -f /run/kubeadm/kubeadm.yaml ]; then
+          helm template cilium kubeaid/argocd-helm-charts/cilium \
+            --namespace cilium \
+            --values kubeaid/argocd-helm-charts/cilium/values.yaml \
+            --set cilium.kubeProxyReplacement=true \
+            --set cilium.k8sServiceHost=${API_SERVER_HOST} \
+            --set cilium.k8sServicePort=${API_SERVER_PORT} \
+            --set-string 'cilium.extraArgs[0]=--devices=vswitch+\,eth0\,enp+\,eno+' \
+            > /tmp/cilium.yaml \
+          && kubectl apply -f /tmp/cilium.yaml
+        fi
 
       # Hetzner Cloud Controller Manager(s). Both apps install the SAME
       # upstream chart (argocd-helm-charts/ccm-hetzner) with a different
@@ -721,30 +701,40 @@ spec:
 
       {{- if or (eq .Values.mode "hcloud") (eq .Values.mode "hybrid") }}
       - |
-        helm template ccm-hcloud kubeaid/argocd-helm-charts/ccm-hetzner \
-          --namespace kube-system \
-          --values kubeaid/argocd-helm-charts/ccm-hetzner/values.yaml \
-          --set ccm-hetzner.nameOverride=ccm-hcloud \
-          --set ccm-hetzner.networking.enabled=true \
-          --set ccm-hetzner.robot.enabled=false \
-          --set ccm-hetzner.additionalTolerations[0].key=node.kubernetes.io/not-ready \
-          --set ccm-hetzner.additionalTolerations[0].operator=Exists \
-          --set ccm-hetzner.additionalTolerations[0].effect=NoSchedule \
-          | kubectl apply -f -
+        if [ -f /run/kubeadm/kubeadm.yaml ]; then
+          helm template ccm-hcloud kubeaid/argocd-helm-charts/ccm-hetzner \
+            --namespace kube-system \
+            --values kubeaid/argocd-helm-charts/ccm-hetzner/values.yaml \
+            --set ccm-hetzner.nameOverride=ccm-hcloud \
+            --set ccm-hetzner.networking.enabled=true \
+            --set ccm-hetzner.robot.enabled=false \
+            --set 'ccm-hetzner.additionalTolerations[0].key=node.kubernetes.io/not-ready' \
+            --set 'ccm-hetzner.additionalTolerations[0].operator=Exists' \
+            --set 'ccm-hetzner.additionalTolerations[0].effect=NoSchedule' \
+            --set env.HCLOUD_LOAD_BALANCERS_ENABLED.value=false \
+            > /tmp/ccm-hcloud.yaml \
+          && kubectl apply -f /tmp/ccm-hcloud.yaml
+        fi
       {{- end }}
 
       {{- if or (eq .Values.mode "bare-metal") (eq .Values.mode "hybrid") }}
       - |
-        helm template ccm-hetzner kubeaid/argocd-helm-charts/ccm-hetzner \
-          --namespace kube-system \
-          --values kubeaid/argocd-helm-charts/ccm-hetzner/values.yaml \
-          --set ccm-hetzner.additionalTolerations[0].key=node.kubernetes.io/not-ready \
-          --set ccm-hetzner.additionalTolerations[0].operator=Exists \
-          --set ccm-hetzner.additionalTolerations[0].effect=NoSchedule \
-          {{- if eq .Values.mode "hybrid" }}
-          --set-string 'ccm-hetzner.args.controllers=cloud-node\,cloud-node-lifecycle' \
-          {{- end }}
-          | kubectl apply -f -
+        if [ -f /run/kubeadm/kubeadm.yaml ]; then
+          helm template ccm-hetzner kubeaid/argocd-helm-charts/ccm-hetzner \
+            --namespace kube-system \
+            --values kubeaid/argocd-helm-charts/ccm-hetzner/values.yaml \
+            --set ccm-hetzner.networking.enabled=true \
+            --set ccm-hetzner.robot.enabled=true \
+            --set 'ccm-hetzner.additionalTolerations[0].key=node.kubernetes.io/not-ready' \
+            --set 'ccm-hetzner.additionalTolerations[0].operator=Exists' \
+            --set 'ccm-hetzner.additionalTolerations[0].effect=NoSchedule' \
+            --set env.HCLOUD_NETWORK_ROUTES_ENABLED.value=false \
+            --set env.HCLOUD_LOAD_BALANCERS_NETWORK_ZONE.value={{ .Values.hcloud.zone }} \
+            --set env.HCLOUD_LOAD_BALANCERS_DISABLE_PUBLIC_NETWORK.value=true \
+            --set env.HCLOUD_LOAD_BALANCERS_USE_PRIVATE_IP.value=true \
+            > /tmp/ccm-hetzner.yaml \
+          && kubectl apply -f /tmp/ccm-hetzner.yaml
+        fi
       {{- end }}
 
       {{- if or (eq .Values.mode "bare-metal") (eq .Values.mode "hybrid") }}
@@ -774,10 +764,13 @@ spec:
       # replace it because of the structural vSwitch blind spot. Also
       # remove the matching opt-out / TODO in kubeaid-cli at that point.
       - |
-        helm template kubelet-csr-approver kubeaid/argocd-helm-charts/kubelet-csr-approver \
-          --namespace kube-system \
-          --values kubeaid/argocd-helm-charts/kubelet-csr-approver/values.yaml \
-          | kubectl apply -f -
+        if [ -f /run/kubeadm/kubeadm.yaml ]; then
+          helm template kubelet-csr-approver kubeaid/argocd-helm-charts/kubelet-csr-approver \
+            --namespace kube-system \
+            --values kubeaid/argocd-helm-charts/kubelet-csr-approver/values.yaml \
+            > /tmp/kubelet-csr-approver.yaml \
+          && kubectl apply -f /tmp/kubelet-csr-approver.yaml
+        fi
       {{- end }}
 
       {{- if and (eq .Values.mode "bare-metal") .Values.controlPlane.bareMetal.endpoint.isFailoverIP }}
@@ -798,11 +791,14 @@ spec:
       # logic is active from the first kubeadm-init onward, including
       # the window before ArgoCD itself is fully reconciled.
       - |
-        helm template hetzner-robot kubeaid/argocd-helm-charts/hetzner-robot \
-          --namespace kube-system \
-          --values kubeaid/argocd-helm-charts/hetzner-robot/values.yaml \
-          --set failoverIP={{ .Values.controlPlane.bareMetal.endpoint.host }} \
-          | kubectl apply -f -
+        if [ -f /run/kubeadm/kubeadm.yaml ]; then
+          helm template hetzner-robot kubeaid/argocd-helm-charts/hetzner-robot \
+            --namespace kube-system \
+            --values kubeaid/argocd-helm-charts/hetzner-robot/values.yaml \
+            --set failoverIP={{ .Values.controlPlane.bareMetal.endpoint.host }} \
+            > /tmp/hetzner-robot.yaml \
+          && kubectl apply -f /tmp/hetzner-robot.yaml
+        fi
       {{- end }}
 
       - apt-get -y install socat mtr
@@ -835,11 +831,15 @@ spec:
        accepted trade-off on fixed hardware. HCloud control-planes keep
        the default surge rollout: a temporary 4th server is cheap and
        avoids the n-1 window entirely. */}}
+  {{/* Cluster API rejects maxSurge 0 below 3 replicas, so a smaller control
+       plane keeps the default. */}}
+  {{- if ge (len .Values.controlPlane.bareMetal.bareMetalHosts) 3 }}
   rollout:
     strategy:
       type: RollingUpdate
       rollingUpdate:
         maxSurge: 0
+  {{- end }}
   {{- else }}
   machineTemplate:
     spec:

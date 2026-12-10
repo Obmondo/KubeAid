@@ -2,21 +2,20 @@ apiVersion: v2
 name: pixelfed
 version: 1.0.0
 description: A Helm chart for deploying Pixelfed - a federated social media app focused on photos
-# Note: The upstream chart (v0.23.0) has bugs in templates/configmap_env.yaml
-# We include a patched version in charts/
-# Bug 1: Line 50-51 uses .Values inside a `with` block for contact_email
-#   Original: {{- with .Values.pixelfed.instance.contact_email }}
-#   Patched:  {{- if .Values.pixelfed.instance.contact_email }}
-# Bug 2: Line 143 sets REDIS_HOST to port instead of host
-#   Original: REDIS_HOST: {{ .Values.externalValkey.port | quote }}
-#   Patched:  REDIS_HOST: {{ .Values.externalValkey.host | quote }}
-# dependencies:
-#   - name: pixelfed
-#     version: 0.23.0
-# Manually patched from upstream https://github.com/small-hack/pixelfed-chart
-# Chart has template bugs that have been fixed locally
-# Chart has template bugs that have been fixed locally
+# charts/pixelfed is a locally patched copy of upstream v0.23.0
+# (https://github.com/small-hack/pixelfed-chart), carrying two fixes to
+# templates/configmap_env.yaml:
+#   1. contact_email used .Values inside a `with` block; now an `if`.
+#   2. REDIS_HOST was set from externalValkey.port; now from .host.
+# It is declared below with an empty repository, which is how Helm is told a
+# subchart already lives in charts/: `helm dependency update` then leaves it
+# alone ("did not declare a repository. Assuming it exists in the charts
+# directory") instead of refetching upstream over the patches. Leaving it
+# undeclared instead makes `helm lint` fail on missing dependency metadata.
 dependencies:
   - name: kubeaid-addons
-    version: 0.1.0
+    version: 1.1.0
     repository: file://../kubeaid-addons
+  - name: pixelfed
+    version: 0.23.0
+    repository: ""

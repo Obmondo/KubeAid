@@ -1,3 +1,4 @@
+{{- /* Deprecated: legacy garage-webui deployment, kept for backwards compatibility. */ -}}
 {{- if .Values.webui.enabled -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -13,8 +14,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: {{ include "garage.config.content" . | sha256sum }}
-        checksum/secret: {{ include "garage.secret.content" . | sha256sum }}
+        {{- include "garage.checksumAnnotations" . | nindent 8 }}
       {{- with .Values.webui.podAnnotations }}
         {{- toYaml . | nindent 8 }}
       {{- end }}

@@ -239,23 +239,40 @@ Get ConfigMap name if existingName is defined, otherwise use default name for ge
 Create ConfigMap checksum annotation if configMap.existingPath is defined, otherwise use default templates
 */}}
 {{- define "opentelemetry-collector.configTemplateChecksumAnnotation" -}}
-  {{- if .Values.configMap.existingPath -}}
-  checksum/config: {{ include (print $.Template.BasePath "/" .Values.configMap.existingPath) . | sha256sum }}
+  {{- if .Values.configMap.existingTemplate -}}
+  checksum/config: {{ include "opentelemetry-collector.configChecksum" (dict "context" . "template" .Values.configMap.existingTemplate) }}
+  {{- else if .Values.configMap.existingPath -}}
+  checksum/config: {{ include "opentelemetry-collector.configChecksum" (dict "context" . "path" (print "/" .Values.configMap.existingPath)) }}
   {{- else -}}
     {{- if eq .Values.mode "daemonset" -}}
-    checksum/config: {{ include (print $.Template.BasePath "/configmap-agent.yaml") . | sha256sum }}
+    checksum/config: {{ include "opentelemetry-collector.configChecksum" (dict "context" . "path" "/configmap-agent.yaml") }}
     {{- else if eq .Values.mode "deployment" -}}
-    checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    checksum/config: {{ include "opentelemetry-collector.configChecksum" (dict "context" . "path" "/configmap.yaml") }}
     {{- else if eq .Values.mode "statefulset" -}}
-    checksum/config: {{ include (print $.Template.BasePath "/configmap-statefulset.yaml") . | sha256sum }}
+    checksum/config: {{ include "opentelemetry-collector.configChecksum" (dict "context" . "path" "/configmap-statefulset.yaml") }}
     {{- end -}}
   {{- end }}
+{{- end }}
+
+{{/*
+Hash only the data of a rendered ConfigMap, so that the chart labels on the manifest do not change the checksum
+*/}}
+{{- define "opentelemetry-collector.configChecksum" -}}
+{{- $config := "" -}}
+{{- if .template -}}
+  {{- $config = include .template .context -}}
+{{- else -}}
+  {{- $config = include (print .context.Template.BasePath .path) .context -}}
+{{- end -}}
+{{- pick ($config | fromYaml) "data" "stringData" | toYaml | sha256sum -}}
 {{- end }}
 
 {{- define "opentelemetry-collector.deprecatedComponentRenames" -}}
 components:
   receivers:
     filelog: file_log
+    hostmetrics: host_metrics
+    kubeletstats: kubelet_stats
   processors:
     k8sattributes: k8s_attributes
   exporters:

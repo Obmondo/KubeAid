@@ -1,3 +1,4 @@
+{{- if .Values.mattermost.enabled }}
 apiVersion: installation.mattermost.com/v1beta1
 kind: Mattermost
 metadata:
@@ -6,26 +7,37 @@ spec:
   image: {{ .Values.mattermost.image | default "mattermost/mattermost-enterprise-edition" }}
   imagePullPolicy: {{ .Values.mattermost.imagePullPolicy | default "IfNotPresent" }}
   version: {{ .Values.mattermost.version | default "10.9.4" }}
-  size: {{ .Values.mattermost.size | default "5000users" }}
+  {{- with .Values.mattermost.size }}
+  size: {{ . }}
+  {{- end }}
+  {{- with .Values.mattermost.replicas }}
+  replicas: {{ . }}
+  {{- end }}
+  {{- with .Values.mattermost.podTemplate }}
+  podTemplate:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.mattermost.extraPorts }}
   podExtensions:
-    {{- if .Values.mattermost.extraPorts }}
     containerPorts:
-      {{- range .Values.mattermost.extraPorts }}
+      {{- range . }}
       - name: {{ .name }}
         containerPort: {{ .containerPort }}
         protocol: {{ .protocol | default "TCP" }}
       {{- end }}
-    {{- end }}
+  {{- end }}
+  {{- with .Values.mattermost.resources }}
   scheduling:
     resources:
-{{ toYaml .Values.mattermost.resources | indent 6 }}
-  useServiceLoadBalancer: {{ .Values.mattermost.useServiceLoadBalancer | default false }}
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+  {{- if .Values.mattermost.useServiceLoadBalancer }}
+  useServiceLoadBalancer: true
+  {{- end }}
+  {{- with .Values.mattermost.serviceAnnotations }}
   serviceAnnotations:
-    {{- if .Values.mattermost.serviceAnnotations }}
-{{ toYaml .Values.mattermost.serviceAnnotations | indent 4 }}
-    {{- else }}
-    {}
-    {{- end }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   ingress:
     enabled: {{ .Values.mattermost.ingress.enabled | default true }}
     {{- if .Values.mattermost.ingress.host }}
@@ -54,8 +66,12 @@ spec:
       url: {{ .Values.mattermost.fileStore.external.url | default "s3.obmondo.com" }}
       bucket: {{ .Values.mattermost.fileStore.external.bucket | default "kbm-postgres-backups" }}
       secret: {{ .Values.mattermost.fileStore.external.secret | default "mattermost-pgsql-filestore-creds" }}
+  {{- else if .Values.mattermost.fileStore.volume.storageClass }}
+    externalVolume:
+      volumeClaimName: {{ .Values.mattermost.name | default "mattermost" }}-files
   {{- else }}
     local:
       enabled: {{ .Values.mattermost.fileStore.local.enabled | default true }}
       storageSize: {{ .Values.mattermost.fileStore.local.storageSize | default "10Gi" }}
   {{- end }}
+{{- end }}

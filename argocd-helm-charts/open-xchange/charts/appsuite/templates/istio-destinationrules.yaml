@@ -17,12 +17,42 @@ spec:
     {{- if ((((.Values).istio).destinationRules).appsuite).tls }}
     tls: {{ toYaml .Values.istio.destinationRules.appsuite.tls | nindent 6 }}
     {{- end }}
+    {{- if ((((.Values).istio).destinationRules).appsuite).outlierDetection }}
+    outlierDetection: {{ toYaml .Values.istio.destinationRules.appsuite.outlierDetection | nindent 6 }}
+    {{- end }}
     loadBalancer:
       consistentHash:
         httpCookie:
           name: {{ $fullname }}-http-api-route
           path: /
           ttl: 720h # 30 days
+    {{- with ((((.Values).istio).destinationRules).appsuite).localityLbSetting }}
+      localityLbSetting: {{ toYaml . | nindent 8 }}
+    {{- end }}
+{{- if ((((.Values).istio).destinationRules).appsuite).tls }}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ $fullname }}-admin-route
+  namespace: {{ .Release.Namespace | quote }}
+spec:
+  host: {{ $fullname }}-admin.{{ .Release.Namespace }}.svc.cluster.local
+  trafficPolicy:
+    tls: {{ toYaml .Values.istio.destinationRules.appsuite.tls | nindent 6 }}
+{{- if include "appsuite.provisioningGatewayEnabled" . }}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ $fullname }}-provisioning-gateway-route
+  namespace: {{ .Release.Namespace | quote }}
+spec:
+  host: {{ $fullname }}-provisioning-gateway.{{ .Release.Namespace }}.svc.cluster.local
+  trafficPolicy:
+    tls: {{ toYaml .Values.istio.destinationRules.appsuite.tls | nindent 6 }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
@@ -35,9 +65,15 @@ spec:
     {{- if ((((.Values).istio).destinationRules).dav).tls }}
     tls: {{ toYaml .Values.istio.destinationRules.dav.tls | nindent 6 }}
     {{- end }}
+    {{- if ((((.Values).istio).destinationRules).dav).outlierDetection }}
+    outlierDetection: {{ toYaml .Values.istio.destinationRules.dav.outlierDetection | nindent 6 }}
+    {{- end }}
     loadBalancer:
       consistentHash:
         httpHeaderName: authorization
+    {{- with ((((.Values).istio).destinationRules).dav).localityLbSetting }}
+      localityLbSetting: {{ toYaml . | nindent 8 }}
+    {{- end }}
 {{- if .Values.istio.virtualServices.businessmobility.enabled }}
 ---
 apiVersion: networking.istio.io/v1
@@ -51,9 +87,15 @@ spec:
     {{- if ((((.Values).istio).destinationRules).businessmobility).tls }}
     tls: {{ toYaml .Values.istio.destinationRules.businessmobility.tls | nindent 6 }}
     {{- end }}
+    {{- if ((((.Values).istio).destinationRules).businessmobility).outlierDetection }}
+    outlierDetection: {{ toYaml .Values.istio.destinationRules.businessmobility.outlierDetection | nindent 6 }}
+    {{- end }}
     loadBalancer:
       consistentHash:
         httpHeaderName: authorization
+    {{- with ((((.Values).istio).destinationRules).businessmobility).localityLbSetting }}
+      localityLbSetting: {{ toYaml . | nindent 8 }}
+    {{- end }}
 {{- end }}
 {{- end -}}
 {{- end -}}

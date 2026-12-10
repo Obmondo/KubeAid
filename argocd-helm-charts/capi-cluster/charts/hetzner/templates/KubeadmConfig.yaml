@@ -181,55 +181,6 @@ spec:
     - |
       {{- include "hetzner.efiBootOrderScript" . | nindent 6 }}
 
-    - export NETWORK_INTERFACE=$(ip route get 8.8.8.8 | awk '{print $5; exit}')
-
-    {{- if or (eq $.Values.mode "hybrid") (and (eq $.Values.mode "bare-metal") $.Values.bareMetal.vSwitch) }}
-    {{/* Bring up the VLAN sub-interface for the Hetzner vSwitch.
-         Required for both hybrid (vSwitch bridges bare-metal nodes onto
-         the HCloud network) and pure bare-metal with vSwitch (inter-
-         node private path). Without this address the node has no
-         InternalIP — kubelet only advertises Hostname + ExternalIP,
-         which means every apiserver→kubelet call (port-forward, exec,
-         logs) is dialled via the worker's public IP and lands on
-         kubelet's serving cert whose SAN doesn't cover that path.
-         Pure-bare-metal previously skipped this block entirely; the
-         resulting node has no 10.0.1.x address and kubeaid-cli's
-         workload-cluster steps (ArgoCD install in particular) fail
-         with "SPDY upgrade failed: 401 Unauthorized" coming from
-         the apiserver's streamtunnel.
-
-         The NAT-gateway-egress routes (10.0.0.0/16 + default via
-         10.0.1.1) belong only to hybrid — pure bare-metal nodes
-         keep their default route on the public NIC. */}}
-    - |
-      cat <<EOF > /etc/netplan/60-vlan.yaml
-      network:
-        version: 2
-        renderer: networkd
-        vlans:
-          vswitch.{{ $.Values.bareMetal.vSwitch.vlanID }}:
-            id: {{ $.Values.bareMetal.vSwitch.vlanID }}
-            link: ${NETWORK_INTERFACE}
-            mtu: 1400
-            addresses:
-              - {{ $host.privateIP }}/24
-      {{- if (eq $.Values.mode "hybrid") }}
-            routes:
-              - to: 10.0.0.0/16
-                via: 10.0.1.1
-              - to: 0.0.0.0/0
-                via: 10.0.1.1
-                metric: 200
-            nameservers:
-              addresses:
-                - 185.12.64.1
-                - 185.12.64.2
-      {{- end }}
-      EOF
-      chmod 0600 /etc/netplan/60-vlan.yaml
-      netplan apply
-    {{- end -}}
-
     {{/*
       User provided commands used to setup the disk layout.
       We recommend the following :
@@ -264,8 +215,8 @@ spec:
         )
 
     - grep VERSION= /etc/os-release; uname -a
-    - export CONTAINERD=2.2.3
-    - export RUNC=1.2.5
+    - export CONTAINERD=2.2.9
+    - export RUNC=1.2.9
     - export KUBERNETES_VERSION=$(echo {{ $.Values.global.kubernetes.version }} | sed 's/^v//')
     - export TRIMMED_KUBERNETES_VERSION=$(echo {{ $.Values.global.kubernetes.version }} | sed 's/^v//'
       | awk -F . '{print $1 "." $2}')
@@ -274,6 +225,57 @@ spec:
     - localectl set-locale LANGUAGE=en_US.UTF-8
     - apt-get update -y
     - apt-get -y install at jq unzip wget socat mtr logrotate apt-transport-https
+
+    {{- if or (eq $.Values.mode "hybrid") (and (eq $.Values.mode "bare-metal") $.Values.bareMetal.vSwitch) }}
+    {{/* Bring up the VLAN sub-interface for the Hetzner vSwitch.
+         Required for both hybrid (vSwitch bridges bare-metal nodes onto
+         the HCloud network) and pure bare-metal with vSwitch (inter-
+         node private path). Without this address the node has no
+         InternalIP — kubelet only advertises Hostname + ExternalIP,
+         which means every apiserver→kubelet call (port-forward, exec,
+         logs) is dialled via the worker's public IP and lands on
+         kubelet's serving cert whose SAN doesn't cover that path.
+         Pure-bare-metal previously skipped this block entirely; the
+         resulting node has no 10.0.1.x address and kubeaid-cli's
+         workload-cluster steps (ArgoCD install in particular) fail
+         with "SPDY upgrade failed: 401 Unauthorized" coming from
+         the apiserver's streamtunnel.
+
+         The route to the HCloud network (10.0.0.0/16 via the vSwitch
+         gateway 10.0.1.1) belongs only to hybrid. There is deliberately
+         no default route via 10.0.1.1: a bare-metal server always has
+         its own public NIC with a default route, so internet egress
+         stays there and never depends on the NAT gateway. */}}
+    - |
+      set -eu
+      until ip route get 8.8.8.8 >/dev/null 2>&1; do sleep 5; done
+      NETWORK_INTERFACE="$(ip route get 8.8.8.8 | awk '{print $5; exit}')"
+      cat <<EOF > /etc/netplan/60-vlan.yaml
+      network:
+        version: 2
+        renderer: networkd
+        vlans:
+          vswitch.{{ $.Values.bareMetal.vSwitch.vlanID }}:
+            id: {{ $.Values.bareMetal.vSwitch.vlanID }}
+            link: ${NETWORK_INTERFACE}
+            mtu: 1400
+            addresses:
+              - {{ $host.privateIP }}/24
+      {{- if (eq $.Values.mode "hybrid") }}
+            routes:
+              - to: 10.0.0.0/16
+                via: 10.0.1.1
+            nameservers:
+              addresses:
+                - 185.12.64.1
+                - 185.12.64.2
+      {{- end }}
+      EOF
+      chmod 0600 /etc/netplan/60-vlan.yaml
+      netplan apply
+      # cloud-init runs every runcmd entry as one script; don't leak set -eu.
+      set +eu
+    {{- end }}
     - sed -i '/swap/d' /etc/fstab
     - swapoff -a
     - modprobe overlay && modprobe br_netfilter && sysctl --system

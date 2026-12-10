@@ -1,6 +1,6 @@
 
 ---
-{{- if .Values.gatewayApi.s3.api.enabled -}}
+{{ if .Values.gatewayApi.s3.api.enabled -}}
 {{- $fullName := include "garage.fullname" . -}}
 {{- $svcPort := .Values.service.ports.s3Api -}}
 apiVersion: gateway.networking.k8s.io/v1
@@ -42,7 +42,7 @@ spec:
       {{- end -}}
 {{- end }}
 ---
-{{- if .Values.gatewayApi.s3.web.enabled -}}
+{{ if .Values.gatewayApi.s3.web.enabled -}}
 {{- $fullName := include "garage.fullname" . -}}
 {{- $svcPort := .Values.service.ports.s3Web -}}
 apiVersion: gateway.networking.k8s.io/v1
@@ -80,6 +80,48 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with .Values.gatewayApi.s3.web.filters }}
+        {{- toYaml . | nindent 8 }}
+      {{- end -}}
+{{- end }}
+---
+{{ if .Values.gatewayApi.admin.enabled -}}
+{{- $fullName := include "garage.fullname" . -}}
+{{- $svcPort := .Values.service.ports.admin -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullName }}-admin
+  labels:
+    {{- include "garage.labels" . | nindent 4 }}
+    {{- with .Values.gatewayApi.admin.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.gatewayApi.admin.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.gatewayApi.admin.hostnames }}
+  hostnames:
+    {{- tpl (toYaml .) $ | nindent 4 }}
+  {{- end }}
+  {{- with .Values.gatewayApi.admin.parentRefs }}
+  parentRefs:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- if .Values.gatewayApi.admin.additionalRules }}
+    {{- tpl (toYaml .Values.gatewayApi.admin.additionalRules) $ | nindent 4 }}
+    {{- end }}
+    - backendRefs:
+        - name: {{ $fullName }}
+          port: {{ $svcPort }}
+          weight: 100
+      {{- with .Values.gatewayApi.admin.matches }}
+      matches:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gatewayApi.admin.filters }}
         {{- toYaml . | nindent 8 }}
       {{- end -}}
 {{- end }}

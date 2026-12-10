@@ -26,19 +26,40 @@ local blackboxProbe = function(probe) {
     targets: {
       staticConfig: {
         [if std.objectHas(probe, 'labels') then 'labels']: probe.labels,
-        static: ['https://' + probe.host],
+        // An explicit url (e.g. the in-cluster service) wins over the ingress host.
+        static: [std.get(probe, 'url', 'https://' + std.get(probe, 'host', ''))],
       },
     },
   },
 };
 
 local default_vars = import 'lib/default_vars.libsonnet';
-local default_kubeaid_apps_vars = std.parseYaml(importstr 'lib/default_kubeaid_apps_vars.yaml');
 
-local vars = default_vars + ext_vars + default_kubeaid_apps_vars;
+local vars = default_vars + ext_vars;
 
 local etcdMetrics = vars.etcd_metrics;
 local etcdMetricsResources = (import 'lib/etcd-metrics.libsonnet')(etcdMetrics);
+
+// Merge with the defaults so clusters only set what they change
+local loki = default_vars.loki + vars.loki;
+// loki-<tenant> per tenant, or a single 'loki' when there are no tenants
+local lokiDatasources = if !loki.enable then [] else [
+  {
+    name: if tenant == null then 'loki' else 'loki-' + tenant,
+    orgId: 1,
+    type: 'loki',
+    url: 'http://loki-query-frontend.monitoring.svc.cluster.local:3100',
+    version: 1,
+    access: 'proxy',
+    editable: false,
+  } + (
+    if tenant == null then {} else {
+      jsonData: { httpHeaderName1: 'X-Scope-OrgID' },
+      secureJsonData: { httpHeaderValue1: tenant },
+    }
+  ) + loki.settings
+  for tenant in (if std.length(loki.tenants) == 0 then [null] else loki.tenants)
+];
 
 local _validationErrors = validate(vars);
 assert std.length(_validationErrors) == 0 :
@@ -57,7 +78,8 @@ local mixins = remove_nulls([
   ),
   addMixin(
     'etcd',
-    (import 'github.com/etcd-io/etcd/contrib/mixin/mixin.libsonnet'),
+    (import 'github.com/etcd-io/etcd/contrib/mixin/mixin.libsonnet') +
+    (import 'mixins/etcd-metrics-absent/mixin.libsonnet'),
     vars,
   ),
   addMixin(
@@ -101,6 +123,11 @@ local mixins = remove_nulls([
   addMixin(
     'opensearch',
     (import 'github.com/grafana/jsonnet-libs/opensearch-mixin/mixin.libsonnet'),
+    vars,
+  ),
+  addMixin(
+    'cilium-enterprise',
+    (import 'github.com/grafana/jsonnet-libs/cilium-enterprise-mixin/mixin.libsonnet'),
     vars,
   ),
   (
@@ -153,6 +180,11 @@ local mixins = remove_nulls([
     (import 'mixins/orphan-pvc/mixin.libsonnet'),
     vars,
   ),
+  addMixin(
+    'keycloak',
+    (import 'mixins/keycloak/mixin.libsonnet'),
+    vars,
+  ),
 ]);
 
 local scrape_namespaces = std.uniq(std.sort(std.flattenArrays(
@@ -180,7 +212,40 @@ local scrape_namespaces = std.uniq(std.sort(std.flattenArrays(
 
 local relabelings = import 'kube-prometheus/addons/dropping-deprecated-metrics-relabelings.libsonnet';
 
-local kp =
+// Drops the alerts named in excluded_alerts from a list of rule groups, and any
+// group left without rules.
+local dropExcludedAlerts(groups) =
+  if std.length(vars.excluded_alerts) == 0 then groups else std.filter(
+    function(group) std.length(group.rules) > 0,
+    [
+      group {
+        rules: std.filter(
+          function(rule) !std.objectHas(rule, 'alert') || !std.member(vars.excluded_alerts, rule.alert),
+          group.rules
+        ),
+      }
+      for group in groups
+    ]
+  );
+
+// KubeJobFailed skips Velero's repo maintenance jobs (<repo>-maintain-job-<millis>).
+// Velero retries a failed one a few minutes later by itself, but the failed Job is
+// kept with the last few jobs, so a single slow bucket response kept KubeJobFailed
+// firing for hours. kubeaid-backup-exporter's VeleroRepoMaintenanceFailing alerts
+// when a repo really keeps failing. https://github.com/velero-io/velero/issues/9225
+local skipVeleroMaintenanceJobs(groups) = [
+  group {
+    rules: [
+      if std.objectHas(rule, 'alert') && rule.alert == 'KubeJobFailed' then
+        rule { expr: std.strReplace(rule.expr, 'kube_job_failed{', 'kube_job_failed{job_name!~".+-maintain-job-[0-9]+",') }
+      else rule
+      for rule in group.rules
+    ],
+  }
+  for group in groups
+];
+
+local kpBase =
   (import 'kube-prometheus/main.libsonnet') +
   // Uncomment the following imports to enable its patches
   (import 'kube-prometheus/addons/anti-affinity.libsonnet') +
@@ -195,37 +260,6 @@ local kp =
       import 'kube-prometheus/addons/custom-metrics.libsonnet'
     ) else {}
   ) +
-  {
-    argocdApplications+: {
-      prometheusRuleExample+: {
-        apiVersion: 'monitoring.coreos.com/v1',
-        kind: 'PrometheusRule',
-        metadata: {
-          name: 'kubeaid-managed-apps',
-          namespace: $.values.common.namespace,
-        },
-        spec: {
-          groups: [
-            {
-              name: 'kubeaidManagedApps',
-              rules: [
-                {
-                  record: 'kubeaidManagedApps',
-                  expr: 0,
-                  labels: {
-                    name: argocdApps,
-                    // TODO: maybe add support for other projects
-                    project: 'kubeaid',
-                  },
-                }
-                for argocdApps in vars.kubeaid_apps + vars.kubeaid_users_apps
-              ],
-            },
-          ],
-        },
-      },
-    },
-  } +
   {
     grafana+: {
       networkPolicy+: {
@@ -254,6 +288,8 @@ local kp =
   } +
   {
     prometheus+: {
+      // The namespaces this component gives Prometheus RBAC in (roleSpecificNamespaces).
+      local rbacNamespaces = self._config.namespaces,
       prometheus+: {
         spec+: {
           externalUrl: if std.objectHas(vars, 'prometheus_ingress_host') then (
@@ -274,7 +310,6 @@ local kp =
               certname: certname,
             }
           ) else {},
-          replicas: if std.objectHas(vars.prometheus, 'replicas') then vars.prometheus.replicas else 1,
           resources: vars.prometheus_resources,
           retention: vars.prometheus.retention,
           storage: {
@@ -297,6 +332,22 @@ local kp =
                 values: scrape_namespaces,
               }],
           },
+        } + {
+          // Prometheus has RBAC only in rbacNamespaces; monitors anywhere else
+          // could never be discovered, so it does not select them.
+          [field]: {
+            matchExpressions: [{
+              key: 'kubernetes.io/metadata.name',
+              operator: 'In',
+              values: rbacNamespaces,
+            }],
+          }
+          for field in [
+            'serviceMonitorNamespaceSelector',
+            'podMonitorNamespaceSelector',
+            'probeNamespaceSelector',
+            'scrapeConfigNamespaceSelector',
+          ]
         } + (
           // Opt-in remote-write receiver + wider TSDB out-of-order window
           // for backdated samples (migrations, backfills). Off by default.
@@ -514,9 +565,29 @@ local kp =
         namespace: 'monitoring',
       },
 
+      kubernetesControlPlane+: {
+        mixin+: {
+          _config+: {
+            [if vars.alert_namespace_selector != null then 'namespaceSelector']: vars.alert_namespace_selector,
+          },
+        },
+      },
+
+      // Replica counts belong here and not on the component's CR spec:
+      // kube-prometheus gates PodDisruptionBudget creation on the component
+      // replica count, so a CR-only override still renders a PDB that a
+      // single replica can never satisfy, making the node undrainable.
+      alertmanager+: {
+        replicas: vars.alertmanager_replicas,
+      },
+
       prometheus+: {
         // [ i for i in scrape_namespaces if std.get(defaults.mixins, i) == true ],
-        namespaces+: scrape_namespaces,
+        // std.set sorts and dedupes across the merge. kube-prometheus's own namespaces
+        // already contain monitoring and scrape_namespaces adds it again, so appending
+        // with +: rendered a second identical prometheus-k8s Role and RoleBinding there.
+        namespaces: std.set(super.namespaces + scrape_namespaces),
+        replicas: if std.objectHas(vars.prometheus, 'replicas') then vars.prometheus.replicas else 1,
       },
 
       prometheusOperator+: {
@@ -543,6 +614,11 @@ local kp =
             scopes=std.get(vars.blackbox_exporter_oauth_modules[name], 'scopes', ['openid']),
           )
           for name in std.objectFields(vars.blackbox_exporter_oauth_modules)
+        } + {
+          [name]: utils.blackboxClientCertModule(
+            mountPath='/etc/blackbox_exporter/' + vars.blackbox_exporter_client_cert_modules[name].secretName,
+          )
+          for name in std.objectFields(vars.blackbox_exporter_client_cert_modules)
         },
       },
       // This is ONLY supported in release-0.11+ and main
@@ -566,7 +642,7 @@ local kp =
         plugins: vars.grafana_plugins,
         resources: vars.grafana_resources,
         dashboards+: {
-          [dashboard]: mixin.grafanaDashboards[dashboard]
+          [std.asciiLower(dashboard)]: mixin.grafanaDashboards[dashboard]
           for mixin in mixins
           if mixin.grafanaDashboards != null
           for dashboard in std.objectFields(mixin.grafanaDashboards)
@@ -583,7 +659,8 @@ local kp =
               access: 'proxy',
               editable: false,
             },
-          ] + if std.objectHas(vars, 'grafana_external_datasources') then vars.grafana_external_datasources else []
+          ] + lokiDatasources
+          + if std.objectHas(vars, 'grafana_external_datasources') then vars.grafana_external_datasources else []
         ),
         analytics+: {
           check_for_updates: false,
@@ -626,6 +703,7 @@ local kp =
             },
             server: {
               root_url: vars.grafana_root_url,
+              enable_gzip: vars.grafana_enable_gzip,
             },
           } + (
             if vars.grafana_keycloak_enable then
@@ -656,12 +734,21 @@ local kp =
     alertmanager+: {
       alertmanager+: {
         spec+: {
-          replicas: 1,
           resources: vars.alertmanager_resources,
           secrets: (
             if std.objectHas(vars, 'connect_obmondo') && vars.connect_obmondo then [
               'obmondo-clientcert',
               'alertmanager-main',
+            ] else []
+          ),
+          // Without this, alertmanager_notifications_total/_failed_total only carry an
+          // `integration` label (webhook/email/...), not which receiver - so
+          // AlertmanagerClusterFailedToSendAlerts can't tell the "obmondo" webhook apart
+          // from any other webhook receiver on the same cluster. See
+          // https://github.com/prometheus/alertmanager/issues/2527.
+          additionalArgs: (
+            if std.objectHas(vars, 'connect_obmondo') && vars.connect_obmondo then [
+              { name: 'enable-feature', value: 'receiver-name-in-metrics' },
             ] else []
           ),
           storage+: {
@@ -840,20 +927,24 @@ local kp =
         },
       } else {}
   ) + (
-    local oauthSecretNames = std.set([
+    // the secrets the oauth and client certificate modules read, mounted once each
+    local moduleSecretNames = std.set([
       vars.blackbox_exporter_oauth_modules[m].secretName
       for m in std.objectFields(vars.blackbox_exporter_oauth_modules)
+    ] + [
+      vars.blackbox_exporter_client_cert_modules[m].secretName
+      for m in std.objectFields(vars.blackbox_exporter_client_cert_modules)
     ]);
-    if vars['blackbox-exporter'] && std.length(oauthSecretNames) > 0 then {
+    if vars['blackbox-exporter'] && std.length(moduleSecretNames) > 0 then {
       blackboxExporter+: {
         deployment+: {
           spec+: {
             template+: {
               spec+: {
-                volumes+: [{ name: s, secret: { secretName: s } } for s in oauthSecretNames],
+                volumes+: [{ name: s, secret: { secretName: s } } for s in moduleSecretNames],
                 containers: [
                   if c.name == 'blackbox-exporter' then c {
-                    volumeMounts+: [{ name: s, mountPath: '/etc/blackbox_exporter/' + s, readOnly: true } for s in oauthSecretNames],
+                    volumeMounts+: [{ name: s, mountPath: '/etc/blackbox_exporter/' + s, readOnly: true } for s in moduleSecretNames],
                   } else c
                   for c in super.containers
                 ],
@@ -863,7 +954,45 @@ local kp =
         },
       },
     } else {}
+  ) +
+  // *_probe_target ({ url, port }) points a probe at the in-cluster service
+  // instead of the ingress. Blackbox-exporter then reaches the pod directly,
+  // not through Traefik, so it needs a NetworkPolicy rule for that pod port.
+  local blackboxIngressRule(component) =
+    local t = vars[component + '_probe_target'];
+    assert std.objectHas(t, 'url') && std.objectHas(t, 'port') :
+           component + '_probe_target needs both url and port (the pod port the probe hits)';
+    {
+      networkPolicy+: { spec+: { ingress+: [{
+        from: [{ podSelector: { matchLabels: { 'app.kubernetes.io/name': 'blackbox-exporter' } } }],
+        ports: [{ port: t.port, protocol: 'TCP' }],
+      }] } },
+    };
+  {
+    [if std.objectHas(vars, 'grafana_probe_target') then 'grafana']+: blackboxIngressRule('grafana'),
+    [if std.objectHas(vars, 'prometheus_probe_target') then 'prometheus']+: blackboxIngressRule('prometheus'),
+    [if std.objectHas(vars, 'alertmanager_probe_target') then 'alertmanager']+: blackboxIngressRule('alertmanager'),
+  } +
+  // scrape_scheduler_and_controller_manager: false applies kube-prometheus' managed-cluster
+  // addon, which drops both ServiceMonitors and their alert groups. It has to come after the
+  // kubeadm ServiceMonitor patch above. The kubeadm discovery Services go too: nothing
+  // selects them any more.
+  (
+    if vars.scrape_scheduler_and_controller_manager then {} else
+      (import 'kube-prometheus/addons/managed-cluster.libsonnet') + {
+        kubernetesControlPlane+: {
+          kubeSchedulerPrometheusDiscoveryService:: null,
+          kubeControllerManagerPrometheusDiscoveryService:: null,
+        },
+      }
   );
+
+// excluded_alerts applies to the alert rules of every component that has any.
+local kp = kpBase {
+  [component]+: { prometheusRule+: { spec+: { groups: skipVeleroMaintenanceJobs(dropExcludedAlerts(super.groups)) } } }
+  for component in std.objectFields(kpBase)
+  if std.isObject(kpBase[component]) && std.objectHasAll(kpBase[component], 'prometheusRule')
+};
 
 {
   'setup/0namespace-namespace': kp.kubePrometheus.namespace +
@@ -883,6 +1012,10 @@ local kp =
 { 'prometheus-operator-prometheusRule': kp.prometheusOperator.prometheusRule } +
 { 'kube-prometheus-prometheusRule': kp.kubePrometheus.prometheusRule } +
 { ['alertmanager-' + name]: kp.alertmanager[name] for name in std.objectFields(kp.alertmanager) } +
+// Ordering matters! This next object **has** to come after the blanket
+// inclusion of `kp.alertmanager` above -- otherwise we'll overwrite the object
+// and remove our filtering. See alertmanager-receiver-scoping.jsonnet for why.
+(import 'alertmanager-receiver-scoping.jsonnet')(vars, kp) +
 (if vars['blackbox-exporter'] then { ['blackbox-exporter-' + name]: kp.blackboxExporter[name] for name in std.objectFields(kp.blackboxExporter) } else {}) +
 { ['grafana-' + name]: kp.grafana[name] for name in std.objectFields(kp.grafana) } +
 { ['kube-state-metrics-' + name]: if name == 'deployment' then kp.kubeStateMetrics[name] {
@@ -968,7 +1101,10 @@ local kp =
           else
             group
       ),
-      kp.kubernetesControlPlane.prometheusRule.spec.groups
+      std.filter(
+        function(group) !(std.member(['aks', 'eks'], vars.platform) && group.name == 'kube-apiserver-slos'),
+        kp.kubernetesControlPlane.prometheusRule.spec.groups
+      )
     ),
   },
 } } +
@@ -996,7 +1132,6 @@ local kp =
   }
 else kp.nodeExporter[name] for name in std.objectFields(kp.nodeExporter) } +
 { ['prometheus-' + name]: kp.prometheus[name] for name in std.objectFields(kp.prometheus) } +
-{ ['argocd-application-prometheus-rules' + name]: kp.argocdApplications[name] for name in std.objectFields(kp.argocdApplications) } +
 (
   // Need to figure out elseif
   // if vars != 'gke' || vars != 'azure' didnt worked
@@ -1012,13 +1147,16 @@ else kp.nodeExporter[name] for name in std.objectFields(kp.nodeExporter) } +
     || std.objectHas(vars, 'alertmanager_ingress_host')
  then { [name + '-ingress']: kp.ingress[name] for name in std.objectFields(kp.ingress) } else {}) +
 // Rendering prometheusRules object. This is an object compatible with prometheus-operator CRD definition for prometheusRule
-{ [o._config.name + '-prometheus-rules']: o.prometheusRules for o in std.filter((function(o) o.prometheusRules != null), mixins) } +
+{ [o._config.name + '-prometheus-rules']: o.prometheusRules { spec+: { groups: dropExcludedAlerts(super.groups) } } for o in std.filter((function(o) o.prometheusRules != null), mixins) } +
 (if std.objectHas(vars, 'prometheus_ingress_host') && vars.prometheus_blackbox_probe_enabled then {
-   'blackbox-probe-prometheus': blackboxProbe({ name: 'prometheus', host: vars.prometheus_ingress_host, module: vars.prometheus_probe_module }),
+   'blackbox-probe-prometheus': blackboxProbe({ name: 'prometheus', host: vars.prometheus_ingress_host, module: vars.prometheus_probe_module, interval: '30m' }
+                                              + (if std.objectHas(vars, 'prometheus_probe_target') then { url: vars.prometheus_probe_target.url } else {})),
  } else {}) +
 (if std.objectHas(vars, 'grafana_ingress_host') && vars.grafana_blackbox_probe_enabled then {
-   'blackbox-probe-grafana': blackboxProbe({ name: 'grafana', host: vars.grafana_ingress_host }),
+   'blackbox-probe-grafana': blackboxProbe({ name: 'grafana', host: vars.grafana_ingress_host, interval: '30m' }
+                                           + (if std.objectHas(vars, 'grafana_probe_target') then { url: vars.grafana_probe_target.url } else {})),
  } else {}) +
 (if std.objectHas(vars, 'alertmanager_ingress_host') && vars.alertmanager_blackbox_probe_enabled then {
-   'blackbox-probe-alertmanager': blackboxProbe({ name: 'alertmanager', host: vars.alertmanager_ingress_host }),
+   'blackbox-probe-alertmanager': blackboxProbe({ name: 'alertmanager', host: vars.alertmanager_ingress_host, interval: '30m' }
+                                                + (if std.objectHas(vars, 'alertmanager_probe_target') then { url: vars.alertmanager_probe_target.url } else {})),
  } else {})

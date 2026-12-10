@@ -2,7 +2,7 @@ image:
   baseRepo: mcr.microsoft.com
   azuredisk:
     repository: /oss/v2/kubernetes-csi/azuredisk-csi
-    tag: v1.34.5
+    tag: v1.36.0
     pullPolicy: IfNotPresent
   csiProvisioner:
     repository: /oss/v2/kubernetes-csi/csi-provisioner
@@ -14,7 +14,7 @@ image:
     pullPolicy: IfNotPresent
   csiResizer:
     repository: /oss/v2/kubernetes-csi/csi-resizer
-    tag: v2.2.0
+    tag: v2.2.1
     pullPolicy: IfNotPresent
   livenessProbe:
     repository: /oss/v2/kubernetes-csi/livenessprobe
@@ -99,6 +99,8 @@ controller:
   annotations: {}
   podLabels: {}
   podAnnotations: {}
+  extraVolumeMounts: []
+  extraVolumes: []
   nodeSelector: {}
   affinity: {}
   resources:
@@ -203,6 +205,10 @@ feature:
 
 driver:
   name: disk.csi.azure.com
+  # Azure Disk CSI driver feature gates. Alpha features are disabled by default.
+  featureGates:
+    NodeDrivenAttachDetach: false
+    KataMount: false
   # maximum number of attachable volumes per node,
   # maximum number is defined according to node instance type by default(-1)
   volumeAttachLimit: -1
@@ -231,6 +237,8 @@ linux:
   annotations: {}
   podLabels: {}
   podAnnotations: {}
+  extraVolumeMounts: []
+  extraVolumes: []
   nodeSelector: {}
   affinity: {}
   nodeAffinity:

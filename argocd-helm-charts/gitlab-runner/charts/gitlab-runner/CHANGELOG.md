@@ -1,3 +1,101 @@
+## v0.95.2 (2026-12-03)
+
+### New features
+
+- Update GitLab Runner version to v19.6.2
+
+## v0.95.1 (2026-11-25)
+
+### New features
+
+- Update GitLab Runner version to v19.6.1
+
+## v0.95.0 (2026-11-19)
+
+### New features
+
+- Update GitLab Runner version to v19.6.0
+- feat: add metrics.prometheusAnnotations.enabled to drop scrape annotations [!560](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/560) (Radek Antoniuk @rantoniuk)
+
+### Bug fixes
+
+- fix: reject resourceNames and nonResourceURLs in rbac.rules [!561](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/561)
+- fix: reject unknown keys and non-map entries in rbac.rules [!562](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/562)
+
+### Other changes
+
+- Add support for Kubernetes user namespaces (closes #440) [!565](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/565) (Manish Kumar @manishpatel00)
+
+## v0.94.3 (2026-11-06)
+
+### New features
+
+- Update GitLab Runner version to v19.5.3
+
+## v0.94.2 (2026-10-28)
+
+### New features
+
+- Update GitLab Runner version to v19.5.2
+
+## v0.94.1 (2026-10-22)
+
+### New features
+
+- Update GitLab Runner version to v19.5.1
+
+## v0.94.0 (2026-10-15)
+
+### New features
+
+- Update GitLab Runner version to v19.5.0
+- feat: add sessionServer.labels for custom session server Service labels [!557](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/557) (Jonas Reineke @jon-rei)
+
+### Maintenance
+
+- feat: Deprecate `image.image` and replace it with `image.repository` [!556](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/556) (Ghariani Tewfik @gtewfik)
+- docs: Fix typo Developement to Development in DEVELOPMENT.md [!559](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/559) (André Düwel @duewel1982)
+
+### Other changes
+
+- feat: add livenessProbe.enabled to turn off the check-live probe [!558](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/558)
+
+## v0.93.3 (2026-11-06)
+
+### New features
+
+- Update GitLab Runner version to v19.4.4
+
+## v0.93.2 (2026-10-29)
+
+### New features
+
+- Update GitLab Runner version to v19.4.3
+
+## v0.93.0 (2026-09-17)
+
+### New features
+
+- Update GitLab Runner version to v19.4.0
+
+## v0.92.6 (2026-11-06)
+
+### New features
+
+- Update GitLab Runner version to v19.3.6
+
+## v0.92.5 (2026-10-29)
+
+### New features
+
+- Update GitLab Runner version to v19.3.5
+
+## v0.92.2 (2026-09-14)
+
+### New features
+
+- Update GitLab Runner version to v19.3.2
+
 ## v0.92.1 (2026-08-25)
 
 ### New features
@@ -10,6 +108,18 @@
 
 - Update GitLab Runner version to v19.3.0
 - feat: add support for initContainers in deployment. [!537](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/537) (David Steinkopff @zeitiger)
+
+## v0.91.4 (2026-09-15)
+
+### New features
+
+- Update GitLab Runner version to v19.2.4
+
+## v0.91.3 (2026-08-25)
+
+### New features
+
+- Update GitLab Runner version to v19.2.3
 
 ## v0.91.2 (2026-08-13)
 
@@ -27,6 +137,12 @@
 
 - Add optional PodDisruptionBudget for the runner manager Deployment [!553](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/553)
 - Add optional startupProbe to the runner Deployment [!551](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/551)
+
+## v0.90.3 (2026-09-15)
+
+### New features
+
+- Update GitLab Runner version to v19.1.3
 
 ## v0.90.2 (2026-07-30)
 

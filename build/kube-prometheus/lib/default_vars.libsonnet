@@ -1,10 +1,7 @@
 {
   prometheus_scrape_namespaces+: [],
 
-  // Custom kubeaid or non kubeaid apps that need AutoSync
-  kubeaid_users_apps+: [],
-  kube_prometheus_version+: 'v0.17.0',
-  kubeaid_apps+: [],
+  kube_prometheus_version+: 'v0.19.0',
   prometheus_operator_resources: {
     limits: { memory: '80Mi' },
     requests: { cpu: '20m', memory: '80Mi' },
@@ -21,6 +18,15 @@
     limits: { memory: '50Mi' },
     requests: { cpu: '1m', memory: '50Mi' },
   },
+  alertmanager_replicas: 1,
+  // PromQL matcher added to the kubernetes-mixin's app, resource and storage
+  // alerts, e.g. 'namespace!~"dev-.*"'. null alerts on every namespace.
+  alert_namespace_selector: null,
+  // Alert names dropped from every rule the build renders on this cluster.
+  excluded_alerts: [],
+  // true scrapes kube-scheduler and kube-controller-manager. Off by default: kubeadm binds
+  // both to 127.0.0.1, where Prometheus can't reach them, so the scrape only fires alerts.
+  scrape_scheduler_and_controller_manager: false,
   prometheus_resources: {
     limits: { memory: '3Gi' },
     requests: { cpu: '200m', memory: '2500Mi' },
@@ -30,9 +36,9 @@
     requests: { cpu: '200m', memory: '1500Mi' },
   },
   prometheus_adapter_additional_rules: [],
-  prometheus_adapter_replicas: 2,
+  prometheus_adapter_replicas: 1,
   grafana_resources: {
-    limits: { memory: '250Mi' },
+    limits: { memory: '350Mi' },
     requests: { cpu: '6m', memory: '200Mi' },
   },
   node_exporter_resources: {
@@ -57,16 +63,29 @@
   },
   blackbox_exporter_modules: {},
   blackbox_exporter_oauth_modules: {},
+  // module name -> { secretName }: an http module that presents the client
+  // certificate of that kubernetes.io/tls secret, for targets that require one
+  blackbox_exporter_client_cert_modules: {},
   prometheus_probe_module: 'http_2xx',
 
   grafana_keycloak_enable: false,
   grafana_root_url: '',
+  // Compress HTTP responses in Grafana itself, see docs/grafana.md. Each compressed response holds its
+  // own gzip buffers, so a page load costs tens of MB of memory.
+  grafana_enable_gzip: false,
   grafana_keycloak_url: '',
   grafana_keycloak_realm: '',
   grafana_keycloak_client_id: 'grafana',
   grafana_keycloak_secretref: {
     name: 'kube-prometheus-stack-grafana',
     key: 'grafana-keycloak-secret',
+  },
+  // Loki data sources in Grafana, see docs/grafana.md
+  loki: {
+    enable: false,
+    tenants: [],
+    // Overrides for the data source body, e.g. { url: '...' }
+    settings: {},
   },
   prometheus: {
     storage: {
@@ -115,6 +134,7 @@
     'node-pressure': true,
     sealedsecrets: true,
     etcd: true,
+    'cilium-enterprise': true,
     velero: false,
     zfs: false,
     opensearch: false,
@@ -132,6 +152,7 @@
     opencost: false,
     'kubelet-cert-expiry': false,
     'orphan-pvc': true,
+    keycloak: false,
   },
   mixin_configs: {
     // Example:

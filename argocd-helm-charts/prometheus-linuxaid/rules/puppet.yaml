@@ -1,35 +1,47 @@
 groups:
-  - name: monitor::system::puppet::last_run
+  - name: monitor::system::puppet
     rules:
     - alert: monitor::system::puppet::last_run
-      expr: time() - puppet_report{environment=~"v?[0-9]+_[0-9]+_[0-9]+",host!~".+.niwyocdmk2"} >= 86400 * 1
-      for: 24h
+      expr: count(time() - puppet_report{environment=~"v?[0-9]+_[0-9]+_[0-9]+",host!~".+.niwyocdmk2"} >= 86400 * 2) > 0
+      for: 10m
       labels:
         alert_id: 'monitor::system::puppet::last_run'
         severity: warning
       annotations:
-        summary: 'Puppet has not run on **{{ $labels.host }}** for more than {{ $value | humanizeDuration }}'
+        summary: 'Puppet has not run on servers for more than 2 days'
         description: |-2
-          Last Puppet run on **{{ $labels.host }}** was on {{ $labels.host | printf "puppet_report{host=\"%s\"}" | query | first | value | humanizeTimestamp }}, more than the limit of 2 days ago.
+          Puppet has not run on the following servers for more than 2 days:
+          {{ range query `sort_desc(time() - puppet_report{environment=~"v?[0-9]+_[0-9]+_[0-9]+",host!~".+.niwyocdmk2"} >= 86400 * 2)` }}
+          - **{{ .Labels.host }}** ⸱ {{ .Labels.environment }} ⸱ {{ printf "puppet_report{host=\"%s\",environment=\"%s\"}" .Labels.host .Labels.environment | query | first | value | humanizeTimestamp }}
+          {{- end }}
 
-          This could be due to any number of things, e.g. Puppet crashing or hanging, or cron/systemd timers being broken.
-
-    - alert: monitor::system::puppet::total_resources
-      expr: count(puppet_status{state="failed",environment="master"} == 1) > 5
-      for: 48h
+    - alert: monitor::system::puppet::run_failed
+      expr: count(puppet_status{state="failed",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} == 1) > 0
+      for: 3h
       labels:
-        alert_id: 'monitor::system::puppet::total_resources'
+        alert_id: 'monitor::system::puppet::run_failed'
         severity: warning
       annotations:
-        summary: 'Puppet run has failed on more than {{ $value }} nodes'
+        summary: 'Puppet runs are failing on servers'
         description: |-2
-          Most likely this is due to Puppet failing with an error on the node.
+          Puppet runs are failing on the following servers for more than 3 hours:
+          {{ range query `puppet_status{state="failed",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} == 1` | sortByLabel "host" }}
+          - **{{ .Labels.host }}** ({{ .Labels.environment }})
+          {{- end }}
 
-          You can get the list of nodes on prom dashboard by running this query
-          ```sh
-          sum by (host) (puppet_status{environment="master",state="failed"} == 1)
-          ```
-
-          Puppetboard for the corresponding node should show that the past
-          Puppet runs has resulted in failures:
+          Check the failed resources on Puppetboard:
           https://dashboard.obmondo.com/nodes?status=failed
+
+    - alert: monitor::system::puppet::pending_changes
+      expr: count(puppet_report_events{name="Total",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} > 0) > 5
+      for: 3h
+      labels:
+        alert_id: 'monitor::system::puppet::pending_changes'
+        severity: warning
+      annotations:
+        summary: 'Puppet has pending changes on more than 5 servers'
+        description: |-2
+          Puppet has pending changes on {{ $value }} servers for more than 3 hours:
+          {{ range query `sort_desc(puppet_report_events{name="Total",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} > 0)` }}
+          - **{{ .Labels.host }}** ({{ .Labels.environment }}): {{ .Value }} pending changes
+          {{- end }}
