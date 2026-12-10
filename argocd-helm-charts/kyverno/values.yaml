@@ -76,5 +76,55 @@ resourceQuotaLimitRangeGenerator:
       limitRange:
         container: {}
 
+kyverno:
+  # The KubeAid policies only mutate and generate (registry rewrites, pull-secret
+  # copies, quotas); none of them is a security gate. With a fail-closed webhook,
+  # an unreachable Kyverno blocks every write it matches: a legacy generate/clone
+  # ClusterPolicy put all Secrets and Namespaces behind one, and while cilium was
+  # down on the workers the API server refused Cluster API's bootstrap Secrets,
+  # so replacement control planes never got a server. Fail open instead; policies
+  # skipped during an outage are caught up by generateExisting and the next
+  # admission.
+  features:
+    forceFailurePolicyIgnore:
+      enabled: true
+
+  # Keep Kyverno out of the namespaces a cluster needs to heal itself. Replaces
+  # the upstream list, so kube-system is repeated; the kyverno namespace is
+  # excluded separately (config.excludeKyvernoNamespace).
+  config:
+    webhooks:
+      namespaceSelector:
+        matchExpressions:
+          - key: kubernetes.io/metadata.name
+            operator: NotIn
+            values:
+              - kube-system
+              - cilium
+              - capi-cluster
+
+  # One replica is a single point of failure for every mutation and generation.
+  # The upstream chart adds a PodDisruptionBudget (minAvailable 1) when replicas
+  # is above 1, and spreads the pods over nodes with a preferred anti-affinity.
+  admissionController:
+    replicas: 3
+
+  # clusterpolicies and policies are too big for client-side apply too, and they
+  # come from the crds subchart, which kyverno-api below doesn't cover.
+  crds:
+    annotations:
+      argocd.argoproj.io/sync-options: ServerSideApply=true
+
+  # The policies.kyverno.io CRDs render empty labels and annotations maps when
+  # none are set, which Argo CD shows as a diff on every refresh. These CRDs are
+  # also too big for client-side apply, so the annotation forces server-side apply.
+  kyverno-api:
+    labels:
+      app.kubernetes.io/part-of: kyverno
+    annotations:
+      argocd.argoproj.io/sync-options: ServerSideApply=true
+
+# Label Secrets owned by a SealedSecret with velero.io/exclude-from-backup=true,
+# so Velero backs up the SealedSecret and not the decrypted Secret.
 veleroExcludeLabelApplier:
-  enabled: true
+  enabled: false
