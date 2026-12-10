@@ -132,3 +132,50 @@ tests:
       - alertname: 'monitor::system::puppet::pending_changes'
         eval_time: 4h
         exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'obmondo_environment_fetch_failed{command="system-update",certname="outage.example"}'
+        values: 1x180 0x120
+      - series: 'obmondo_monitoring{alert_id="monitor::system::update::environment_fetch_failed",certname="outage.example"}'
+        values: 1x300
+      - series: 'obmondo_environment_fetch_failed{command="system-update",certname="blip.example"}'
+        values: 1x90 0x210  # three failed runs, then an answer
+      - series: 'obmondo_monitoring{alert_id="monitor::system::update::environment_fetch_failed",certname="blip.example"}'
+        values: 1x300
+      - series: 'obmondo_environment_fetch_failed{command="system-update",certname="muted.example"}'
+        values: 1x300
+      - series: 'obmondo_monitoring{alert_id="monitor::system::update::environment_fetch_failed",certname="muted.example"}'
+        values: 0x300
+      - series: 'obmondo_environment_fetch_failed{command="run-openvox",certname="fallback.example"}'
+        values: 1x300
+      - series: 'obmondo_monitoring{alert_id="monitor::system::update::environment_fetch_failed",certname="fallback.example"}'
+        values: 1x300
+
+    alert_rule_test:
+      - alertname: 'monitor::system::update::environment_fetch_failed'
+        eval_time: 119m
+        exp_alerts: []
+      - alertname: 'monitor::system::update::environment_fetch_failed'
+        eval_time: 150m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              certname: outage.example
+              command: system-update
+              alert_id: 'monitor::system::update::environment_fetch_failed'
+            exp_annotations:
+              summary: 'System updates on **outage.example** are being skipped, Obmondo is not answering linuxaid-cli'
+              description: |-2
+                Every system-update run on **outage.example** for the last 2 hours gave up because the Obmondo API
+                did not answer it: either the service window poll failed, or a window is open and the API could not
+                resolve the puppet environment to update to. No update runs until it answers; the alert clears on the
+                first run that gets its answers.
+
+                Check on the node which of the two requests fails:
+                ```sh
+                journalctl -u obmondo-system-update.service
+                ```
+      - alertname: 'monitor::system::update::environment_fetch_failed'
+        eval_time: 185m
+        exp_alerts: []

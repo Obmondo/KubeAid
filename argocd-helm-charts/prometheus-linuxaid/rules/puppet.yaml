@@ -45,3 +45,26 @@ groups:
           {{ range query `sort_desc(puppet_report_events{name="Total",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} > 0)` }}
           - **{{ .Labels.host }}** ({{ .Labels.environment }}): {{ .Value }} pending changes
           {{- end }}
+
+  - name: monitor::system::update
+    rules:
+    - alert: monitor::system::update::environment_fetch_failed
+      expr: |
+        obmondo_environment_fetch_failed{command="system-update"} == 1
+        and on(certname) obmondo_monitoring{alert_id="monitor::system::update::environment_fetch_failed"} > 0
+      for: 2h
+      labels:
+        alert_id: 'monitor::system::update::environment_fetch_failed'
+        severity: warning
+      annotations:
+        summary: 'System updates on **{{ $labels.certname }}** are being skipped, Obmondo is not answering linuxaid-cli'
+        description: |-2
+          Every system-update run on **{{ $labels.certname }}** for the last 2 hours gave up because the Obmondo API
+          did not answer it: either the service window poll failed, or a window is open and the API could not
+          resolve the puppet environment to update to. No update runs until it answers; the alert clears on the
+          first run that gets its answers.
+
+          Check on the node which of the two requests fails:
+          ```sh
+          journalctl -u obmondo-system-update.service
+          ```
