@@ -5,9 +5,10 @@ without being told; general context lives in README.md and docs/.
 
 ## Prompt responding rules
 
-- Use the `ASD-STE100 ` standard of English to respond.
+- Use the `ASD-STE100` standard of English to respond.
 
-- When asked about an upstream tool (like `KServer`, `HolmesGPT` etc.), always answer with evidence in this format for each of your claim :
+- When asked about an upstream tool (like `KServe`, `HolmesGPT` etc.), always answer with evidence in this format
+  for each of your claim :
 
   Link to documentation
   > Text as it is specified in the documentation.
@@ -18,11 +19,13 @@ without being told; general context lives in README.md and docs/.
 
 - Don't make any changes to the code unless I explicitly tell you to implement, fix, update or delete something.
 
-- Always prefer using the `edit` tool to make edits. You may not use it only if it doesn't make sense (for e.g., replacing all instances of a word across all files).
+- Always prefer using the `edit` tool to make edits. You may not use it only if it doesn't make sense (for e.g.,
+  replacing all instances of a word across all files).
 
 - Avoid writing comments. Do it only when the situation is very ambiguous.
 
-- Never write unnecessary default values in the code. You may specify the relevant defaults in a section in your response instead.
+- Never write unnecessary default values in the code. You may specify the relevant defaults in a section in your
+  response instead.
 
 ## Architecture diagram style
 
