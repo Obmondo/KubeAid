@@ -72,6 +72,7 @@ it. Logs are pushed to Loki by Fluent Bit, the OpenTelemetry Collector, Grafana 
 the Loki push API.
 
 - [Loki Helm chart](../argocd-helm-charts/loki/README.md)
+- [Alloy Helm chart](../argocd-helm-charts/alloy/README.md) - ships pod logs to Loki out of the box
 
 ### Graylog
 
