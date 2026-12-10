@@ -1,0 +1,40 @@
+{{- if (.Values.veleroExcludeLabelApplier).enabled }}
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: velero-exclude-label-applier
+  annotations:
+    policies.kyverno.io/title: "Exclude Sealed Secrets managed Secrets from Velero backups"
+    policies.kyverno.io/category: "Backup"
+    policies.kyverno.io/severity: low
+    policies.kyverno.io/subject: "Secret"
+    policies.kyverno.io/description: >-
+      Adds the label velero.io/exclude-from-backup=true to every Secret owned by a
+      SealedSecret. The SealedSecret is backed up and the controller recreates the
+      Secret from it on restore, so backing up the plain Secret only adds a copy of
+      the decrypted value.
+    policies.kyverno.io/minversion: 1.19.0
+spec:
+  # A failure here must never block a Secret from being written.
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["secrets"]
+        operations: ["CREATE", "UPDATE"]
+  matchConditions:
+    - name: owned-by-sealedsecret
+      expression: >-
+        has(object.metadata.ownerReferences) &&
+        object.metadata.ownerReferences.exists(r, r.kind == 'SealedSecret')
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            metadata: Object.metadata{
+              labels: {"velero.io/exclude-from-backup": "true"}
+            }
+          }
+{{- end }}
