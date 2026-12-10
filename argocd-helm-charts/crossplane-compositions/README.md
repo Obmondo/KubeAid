@@ -161,7 +161,7 @@ secret:
 | Composite API | Switch | What the Composition creates |
 |---|---|---|
 | `ArgoCDClient` | `keycloak.argocdClient.enabled` | `argocd` confidential `Client` (`webOrigins: ["*"]`) and its `ClientDefaultScopes`. ArgoCD's RBAC matches on the `groups` claim, so the scopes carry the realm's `groups` scope plus the XR's `propagatedGroupScopes` |
-| `GrafanaClient` | `keycloak.grafanaClient.enabled` | `grafana` confidential `Client`, its `ClientDefaultScopes`, a `oidc-usermodel-client-role-mapper` emitting `resource_access.${client_id}.roles`, and the `Admin` / `Editor` / `Viewer` `Role`s. Grafana's `role_attribute_path` reads that claim, so it authorizes on client roles rather than groups |
+| `GrafanaClient` | `keycloak.grafanaClient.enabled` | `grafana` confidential `Client`, its `ClientDefaultScopes`, a `oidc-usermodel-client-role-mapper` emitting a top-level `roles` claim, and the `Admin` / `Editor` / `Viewer` `Role`s. KubeAid's Grafana `role_attribute_path` reads `roles[*]`, so it authorizes on client roles rather than groups |
 | `OpenObserveClient` | `keycloak.openobserveClient.enabled` | `openobserve-dex` confidential `Client` (Authorization Code only — Dex sits in front of OpenObserve), its `ClientDefaultScopes`, `ClientOptionalScopes` with `offline_access` so Dex can get a refresh token, and a mapper emitting client roles as a `role` claim |
 
 Assigning roles or group membership to users stays outside Crossplane, like realm users themselves.
