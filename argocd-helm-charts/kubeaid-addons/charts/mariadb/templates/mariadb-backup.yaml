@@ -1,0 +1,76 @@
+{{- /*
+Logical backup (mariadb-dump) per instance. Rendered on backup.enabled alone,
+so a MariaDB that this chart does not create can still be backed up here.
+*/}}
+{{- range (include "kubeaid-addons.mariadb.backupTargets" . | fromJsonArray) }}
+{{- $name := required "global.mariadb.instanceName is required when backup.enabled" .instanceName }}
+{{- include "kubeaid-addons.mariadb.checkName" . }}
+{{- $backup := .backup }}
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Backup
+metadata:
+  name: {{ $name }}-backup
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/component: mariadb-backup
+spec:
+  mariaDbRef:
+    name: {{ $name }}
+  schedule:
+    cron: {{ required (printf "backup.schedule is required for MariaDB %s" $name) $backup.schedule | quote }}
+    suspend: {{ $backup.suspend | default false }}
+  {{- with $backup.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  {{- with $backup.databases }}
+  databases:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- /* Passed to mariadb-dump as is, e.g. --ignore-table-data=<db>.<table>. */}}
+  {{- with $backup.args }}
+  args:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  compression: {{ $backup.compression | default "gzip" }}
+  maxRetention: {{ $backup.maxRetention | default "720h" }}
+  successfulJobsHistoryLimit: {{ $backup.successfulJobsHistoryLimit | default 3 }}
+  failedJobsHistoryLimit: {{ $backup.failedJobsHistoryLimit | default 1 }}
+  podMetadata:
+    labels:
+      {{- include "kubeaid-addons.mariadb.backupPodLabels" . | nindent 6 }}
+  {{- with $backup.resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $backup.stagingStorage }}
+  stagingStorage:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  storage:
+    {{- if $backup.storage }}
+    {{- toYaml $backup.storage | nindent 4 }}
+    {{- else }}
+    {{- $s3 := required (printf "backup.s3 (or backup.storage) is required for MariaDB %s" $name) $backup.s3 }}
+    {{- $endpoint := required "backup.s3.endpoint is required" $s3.endpoint }}
+    {{- if contains "/" $endpoint }}
+    {{- fail (printf "backup.s3.endpoint of MariaDB %s must be host[:port], without scheme or path" $name) }}
+    {{- end }}
+    s3:
+      bucket: {{ required "backup.s3.bucket is required" $s3.bucket | quote }}
+      endpoint: {{ $endpoint | quote }}
+      {{- with $s3.region }}
+      region: {{ . | quote }}
+      {{- end }}
+      prefix: {{ $s3.prefix | default (printf "mariadb/%s" $name) | quote }}
+      tls:
+        enabled: {{ dig "tls" "enabled" true $s3 }}
+      accessKeyIdSecretKeyRef:
+        name: {{ required "backup.s3.credentialsSecret is required" $s3.credentialsSecret | quote }}
+        key: {{ $s3.accessKeyIdKey | default "AWS_ACCESS_KEY_ID" }}
+      secretAccessKeySecretKeyRef:
+        name: {{ $s3.credentialsSecret | quote }}
+        key: {{ $s3.secretAccessKeyKey | default "AWS_SECRET_ACCESS_KEY" }}
+    {{- end }}
+{{- end }}

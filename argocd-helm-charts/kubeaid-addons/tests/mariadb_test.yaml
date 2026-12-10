@@ -1,0 +1,583 @@
+suite: mariadb subchart
+release:
+  name: test
+  namespace: app
+values:
+  - values/mariadb.yaml
+tests:
+  - it: renders nothing with the chart defaults
+    set:
+      global.mariadb: null
+    templates:
+      - charts/mariadb/templates/mariadb.yaml
+      - charts/mariadb/templates/mariadb-sql.yaml
+      - charts/mariadb/templates/mariadb-backup.yaml
+      - charts/mariadb/templates/mariadb-physicalbackup-template.yaml
+      - charts/network-policies/templates/networkpolicy-mariadb.yaml
+      - charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a replicated MariaDB with replica bootstrap and binlog purge settings
+    template: charts/mariadb/templates/mariadb.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb
+    asserts:
+      - isKind:
+          of: MariaDB
+      - equal:
+          path: spec.replicas
+          value: 2
+      - equal:
+          path: spec.image
+          value: docker-registry1.mariadb.com/library/mariadb:11.8.2
+      - equal:
+          path: spec.replication
+          value:
+            enabled: true
+            replica:
+              bootstrapFrom:
+                physicalBackupTemplateRef:
+                  name: app-mariadb-physicalbackup-tpl
+              maxLagSeconds: 60
+      - equal:
+          path: spec.affinity.antiAffinityEnabled
+          value: true
+      - matchRegex:
+          path: spec.myCnf
+          pattern: "(?s)utf8mb4_unicode_ci\n\[mariadb\]\n.*binlog_expire_logs_seconds=604800\n.*loose-slave_connections_needed_for_purge=0\ninnodb_buffer_pool_size=512M\n$"
+
+  - it: reopens [mariadb] when myCnf ends in another group
+    template: charts/mariadb/templates/mariadb.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb
+    set:
+      global.mariadb.myCnf: |
+        [mariadb]
+        bind-address=*
+        [client]
+        default-character-set=utf8mb4
+    asserts:
+      - matchRegex:
+          path: spec.myCnf
+          pattern: "(?s)\\[client\\]\ndefault-character-set=utf8mb4\n\\[mariadb\\]\n.*binlog_expire_logs_seconds=604800"
+
+  - it: merges a custom affinity over the default anti-affinity
+    template: charts/mariadb/templates/mariadb.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb
+    set:
+      global.mariadb.affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: role
+                    operator: In
+                    values: [db]
+    asserts:
+      # antiAffinityEnabled cannot change once the MariaDB exists.
+      - equal:
+          path: spec.affinity.antiAffinityEnabled
+          value: true
+      - exists:
+          path: spec.affinity.nodeAffinity
+
+  - it: does not enable replication or anti-affinity for a single pod
+    template: charts/mariadb/templates/mariadb.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-orders-db
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - notExists:
+          path: spec.replication
+      - notExists:
+          path: spec.affinity
+      - notMatchRegex:
+          path: spec.myCnf
+          pattern: slave_connections_needed_for_purge
+
+  - it: skips instances that are not enabled
+    template: charts/mariadb/templates/mariadb.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: fails without storage.size
+    template: charts/mariadb/templates/mariadb.yaml
+    set:
+      global.mariadb.storage.size: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: storage.size is required for MariaDB app-mariadb
+
+  - it: prefixes SQL object names with the instance and never drops on delete
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-app-main
+    asserts:
+      - isKind:
+          of: Database
+      - equal:
+          path: spec.name
+          value: app_main
+      - equal:
+          path: spec.cleanupPolicy
+          value: Skip
+
+  - it: turns users[].databases into ALL PRIVILEGES grants
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-app-app-main
+    asserts:
+      - isKind:
+          of: Grant
+      - equal:
+          path: spec.privileges
+          value: [ALL PRIVILEGES]
+      - equal:
+          path: spec.table
+          value: "*"
+
+  - it: renders table-level grants with their own name
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-bi-app-main-orders
+    asserts:
+      - equal:
+          path: spec.table
+          value: orders
+      - equal:
+          path: spec.privileges
+          value: [SELECT]
+
+  - it: names a grant on every database <user>-all
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    set:
+      global.mariadb.users:
+        - name: monitor
+          passwordSecretKeyRef:
+            name: monitor-password
+          grants:
+            - database: "*"
+              privileges: [PROCESS, REPLICATION CLIENT]
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-monitor-all
+    asserts:
+      - isKind:
+          of: Grant
+      - equal:
+          path: spec.database
+          value: "*"
+
+  - it: fails when two grants of one user cover the same database and table
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    set:
+      global.mariadb.users:
+        - name: app
+          passwordSecretKeyRef:
+            name: app-password
+          databases: [app_main]
+          grants:
+            - database: app_main
+              privileges: [SELECT]
+    asserts:
+      - failedTemplate:
+          errorMessage: "MariaDB app-mariadb: user app has two grants on app_main.*, list each database (or table) once across databases and grants"
+
+  - it: passes backup args through to the Backup and labels its pods
+    template: charts/mariadb/templates/mariadb-backup.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-backup
+    asserts:
+      - isKind:
+          of: Backup
+      - equal:
+          path: spec.args
+          value:
+            - --ignore-table-data=app_main.request_log
+      - equal:
+          path: spec.podMetadata.labels
+          value:
+            app.kubernetes.io/name: mariadb-backup
+            app.kubernetes.io/part-of: app-mariadb
+      - equal:
+          path: spec.storage.s3.prefix
+          value: mariadb/app-mariadb
+      - equal:
+          path: spec.storage.s3.tls.enabled
+          value: false
+
+  - it: backs up an instance this chart does not create
+    template: charts/mariadb/templates/mariadb-backup.yaml
+    documentSelector:
+      path: metadata.name
+      value: external-db-backup
+    asserts:
+      - equal:
+          path: spec.mariaDbRef.name
+          value: external-db
+      - notExists:
+          path: spec.args
+      - equal:
+          path: spec.storage.s3.tls.enabled
+          value: true
+
+  - it: renders the replica bootstrap template only for replicated instances
+    template: charts/mariadb/templates/mariadb-physicalbackup-template.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.schedule.suspend
+          value: true
+      - equal:
+          path: spec.storage.persistentVolumeClaim.resources.requests.storage
+          value: 30Gi
+      # The operator default (Replica) never finds a ready replica when the
+      # only replica of a 2-pod instance is the one being rebuilt.
+      - equal:
+          path: spec.target
+          value: PreferReplica
+      # Not app.kubernetes.io/instance: the MariaDB pods' anti-affinity selects
+      # on it, and this Job has to run next to its target pod.
+      - equal:
+          path: spec.podMetadata.labels
+          value:
+            app.kubernetes.io/name: mariadb-backup
+            app.kubernetes.io/part-of: app-mariadb
+
+  - it: renders no replica bootstrap template for Galera
+    template: charts/mariadb/templates/mariadb-physicalbackup-template.yaml
+    set:
+      global.mariadb.replicas: 3
+      global.mariadb.galera:
+        enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: takes the replica bootstrap target from the values
+    template: charts/mariadb/templates/mariadb-physicalbackup-template.yaml
+    set:
+      global.mariadb.replicaBootstrap.target: Replica
+    asserts:
+      - equal:
+          path: spec.target
+          value: Replica
+
+  - it: lets the operator, sibling pods, backups and clients reach MariaDB
+    template: charts/network-policies/templates/networkpolicy-mariadb.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      # Replicas connect to the primary by its pod DNS name (MASTER_HOST).
+      - contains:
+          path: spec.egress
+          content:
+            toEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: kube-system
+                  k8s:k8s-app: kube-dns
+            toPorts:
+              - ports:
+                  - port: "53"
+                    protocol: ANY
+                rules:
+                  dns:
+                    - matchPattern: "*"
+      - equal:
+          path: spec.endpointSelector.matchLabels
+          value:
+            app.kubernetes.io/name: mariadb
+            app.kubernetes.io/instance: app-mariadb
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: mariadb-operator
+                  app.kubernetes.io/name: mariadb-operator
+            toPorts:
+              - ports:
+                  - port: "3306"
+                    protocol: TCP
+                  - port: "5555"
+                    protocol: TCP
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: app
+                  app.kubernetes.io/name: mariadb-backup
+                  app.kubernetes.io/part-of: app-mariadb
+            toPorts:
+              - ports:
+                  - port: "3306"
+                    protocol: TCP
+
+  - it: lets the metrics exporter reach MariaDB
+    template: charts/network-policies/templates/networkpolicy-mariadb.yaml
+    set:
+      global.mariadb.metrics:
+        enabled: true
+    asserts:
+      # The operator labels the mysqld-exporter pods name=exporter,
+      # instance=<instanceName>-metrics.
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: app
+                  app.kubernetes.io/name: exporter
+                  app.kubernetes.io/instance: app-mariadb-metrics
+            toPorts:
+              - ports:
+                  - port: "3306"
+                    protocol: TCP
+
+  - it: admits backup pods even when this release runs no backup
+    template: charts/network-policies/templates/networkpolicy-mariadb.yaml
+    set:
+      global.mariadb.backup.enabled: false
+      global.mariadb.replicaBootstrap.enabled: false
+    asserts:
+      # A backup-only entry elsewhere may back this MariaDB up.
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: app
+                  app.kubernetes.io/name: mariadb-backup
+                  app.kubernetes.io/part-of: app-mariadb
+            toPorts:
+              - ports:
+                  - port: "3306"
+                    protocol: TCP
+
+  - it: lets backup pods reach MariaDB, DNS and the S3 endpoint
+    template: charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.endpointSelector.matchLabels
+          value:
+            app.kubernetes.io/name: mariadb-backup
+            app.kubernetes.io/part-of: app-mariadb
+      - contains:
+          path: spec.egress
+          content:
+            toEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: kube-system
+                  k8s:k8s-app: kube-dns
+            toPorts:
+              - ports:
+                  - port: "53"
+                    protocol: ANY
+                rules:
+                  dns:
+                    - matchPattern: "*"
+      - contains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: s3.example.com
+              - matchPattern: "*.s3.example.com"
+            toPorts:
+              - ports:
+                  - port: "80"
+                    protocol: TCP
+
+  - it: takes the S3 port from the endpoint
+    template: charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    set:
+      global.mariadb.backup.s3.endpoint: minio.minio:9000
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: minio.minio
+              - matchPattern: "*.minio.minio"
+            toPorts:
+              - ports:
+                  - port: "9000"
+                    protocol: TCP
+
+  - it: lets replica bootstrap Jobs resolve MariaDB without a logical backup
+    template: charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    set:
+      global.mariadb.backup.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      # mariadb-backup connects to the pod by its DNS name.
+      - contains:
+          path: spec.egress
+          content:
+            toEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: kube-system
+                  k8s:k8s-app: kube-dns
+            toPorts:
+              - ports:
+                  - port: "53"
+                    protocol: ANY
+                rules:
+                  dns:
+                    - matchPattern: "*"
+      - notExists:
+          path: spec.egress[2]
+
+  - it: opens the Galera ports between the instance's own pods
+    template: charts/network-policies/templates/networkpolicy-mariadb.yaml
+    set:
+      global.mariadb.replicas: 3
+      global.mariadb.galera:
+        enabled: true
+    asserts:
+      - equal:
+          path: spec.ingress[0].toPorts[0].ports
+          value:
+            - port: "3306"
+              protocol: TCP
+            - port: "5555"
+              protocol: TCP
+            - port: "4444"
+              protocol: TCP
+            - port: "4567"
+              protocol: TCP
+            - port: "4568"
+              protocol: TCP
+
+  - it: falls back to replication when galera.enabled is false
+    set:
+      global.mariadb.replicas: 3
+      global.mariadb.galera:
+        enabled: false
+    template: charts/mariadb/templates/mariadb.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb
+    asserts:
+      - notExists:
+          path: spec.galera
+      - equal:
+          path: spec.replication.enabled
+          value: true
+
+  - it: opens no Galera ports when galera.enabled is false
+    template: charts/network-policies/templates/networkpolicy-mariadb.yaml
+    set:
+      global.mariadb.replicas: 3
+      global.mariadb.galera:
+        enabled: false
+    asserts:
+      - equal:
+          path: spec.ingress[0].toPorts[0].ports
+          value:
+            - port: "3306"
+              protocol: TCP
+            - port: "5555"
+              protocol: TCP
+
+  - it: fails on an instanceName used twice
+    # Helm renders the longest template path first.
+    template: charts/network-policies/templates/networkpolicy-mariadb.yaml
+    set:
+      global.mariadb.instances:
+        - enabled: true
+          instanceName: app-mariadb
+          storage:
+            size: 1Gi
+    asserts:
+      - failedTemplate:
+          errorMessage: "global.mariadb: instanceName app-mariadb is used twice"
+
+  - it: fails on an instanceName the operator cannot use
+    template: charts/mariadb/templates/mariadb.yaml
+    set:
+      global.mariadb.instanceName: a-very-long-mariadb-instance-name-x01
+    asserts:
+      - failedTemplate:
+          errorMessage: "instanceName a-very-long-mariadb-instance-name-x01 must be lower case letters, digits and -, at most 36 characters (45 without replicaBootstrap)"
+
+  - it: fails on an S3 endpoint with a scheme
+    template: charts/mariadb/templates/mariadb-backup.yaml
+    set:
+      global.mariadb.backup.s3.endpoint: https://s3.example.com
+    asserts:
+      - failedTemplate:
+          errorMessage: "backup.s3.endpoint of MariaDB app-mariadb must be host[:port], without scheme or path"
+
+  - it: keeps names that look like numbers as strings
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    set:
+      global.mariadb.databases:
+        - name: "2024"
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-2024
+    asserts:
+      - equal:
+          path: spec.name
+          value: "2024"
+
+  - it: fails on a grant without database
+    template: charts/mariadb/templates/mariadb-sql.yaml
+    set:
+      global.mariadb.users:
+        - name: bi
+          passwordSecretKeyRef:
+            name: bi-password
+          grants:
+            - privileges: [SELECT]
+    asserts:
+      - failedTemplate:
+          errorMessage: "grants[].database is required for user bi"
+
+  - it: renders the backup policy for a bootstrap-only instance without a backup key
+    template: charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    set:
+      global.mariadb.instances:
+        - enabled: true
+          netpol: true
+          instanceName: boot-only
+          replicas: 2
+          storage:
+            size: 1Gi
+          replicaBootstrap:
+            enabled: true
+    documentSelector:
+      path: metadata.name
+      value: boot-only-mariadb-backup-networkpolicy
+    asserts:
+      - notExists:
+          path: spec.egress[2]
+
+  - it: renders no network policies without global.netpol.enabled
+    set:
+      global.netpol.enabled: false
+    templates:
+      - charts/network-policies/templates/networkpolicy-mariadb.yaml
+      - charts/network-policies/templates/networkpolicy-mariadb-backup.yaml
+    asserts:
+      - hasDocuments:
+          count: 0

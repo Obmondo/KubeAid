@@ -1,0 +1,92 @@
+{{- range (include "kubeaid-addons.mariadb.instances" . | fromJsonArray) }}
+{{- $name := required "global.mariadb.instanceName is required for every enabled MariaDB instance" .instanceName }}
+{{- include "kubeaid-addons.mariadb.checkName" . }}
+{{- $replicas := int (.replicas | default 1) }}
+{{- $galera := (.galera).enabled | default false }}
+{{- $replicated := and (gt $replicas 1) (not $galera) }}
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  {{- with .image }}
+  image: {{ . | quote }}
+  {{- end }}
+  replicas: {{ $replicas }}
+  port: {{ .port | default 3306 }}
+  storage:
+    size: {{ required (printf "storage.size is required for MariaDB %s" $name) (.storage).size }}
+    {{- with (.storage).storageClass }}
+    storageClassName: {{ . }}
+    {{- end }}
+    {{- if hasKey (.storage | default dict) "resizeInUseVolumes" }}
+    resizeInUseVolumes: {{ .storage.resizeInUseVolumes }}
+    {{- end }}
+  {{- if $replicated }}
+  {{- $replication := dict "enabled" true }}
+  {{- if (.replicaBootstrap).enabled }}
+  {{- $_ := set $replication "replica" (dict "bootstrapFrom" (dict "physicalBackupTemplateRef" (dict "name" (printf "%s-physicalbackup-tpl" $name)))) }}
+  {{- end }}
+  {{- $replication = mergeOverwrite $replication (deepCopy (.replication | default dict)) }}
+  replication:
+    {{- toYaml $replication | nindent 4 }}
+  {{- end }}
+  {{- if $galera }}
+  galera:
+    {{- toYaml .galera | nindent 4 }}
+  {{- end }}
+  {{- /*
+  With more than one pod, keep them on different nodes, otherwise one node
+  failure takes the primary and its replicas down together. A custom affinity
+  is merged over this: the operator does not allow antiAffinityEnabled to
+  change once the MariaDB exists.
+  */}}
+  {{- $affinity := (gt $replicas 1) | ternary (dict "antiAffinityEnabled" true) dict }}
+  {{- $affinity = mergeOverwrite $affinity (deepCopy (.affinity | default dict)) }}
+  {{- with $affinity }}
+  affinity:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .tolerations }}
+  tolerations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .podLabels }}
+  podMetadata:
+    labels:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+  myCnf: |
+    {{- .myCnf | default "[mariadb]\nbind-address=*\ndefault_storage_engine=InnoDB\ncharacter-set-server=utf8mb4\ncollation-server=utf8mb4_unicode_ci" | trim | nindent 4 }}
+    {{- if or $replicated .extraMyCnf }}
+    [mariadb]
+    {{- end }}
+    {{- if $replicated }}
+    # Keep binlogs 7 days (the server default keeps them forever).
+    binlog_expire_logs_seconds=604800
+    # MariaDB >= 11.4 purges binlogs only while a replica is connected to it,
+    # so replicas would keep theirs until the disk is full. Unread binlogs of a
+    # connected replica are still kept. "loose-": older servers skip it.
+    loose-slave_connections_needed_for_purge=0
+    {{- end }}
+    {{- with .extraMyCnf }}
+    {{- . | trim | nindent 4 }}
+    {{- end }}
+  {{- with .resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .metrics }}
+  metrics:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .extraSpec }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}
