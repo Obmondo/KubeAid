@@ -7,6 +7,29 @@ local defaults = {
   },
 };
 
+// Obmondo's alert API rejects an alert without a `summary` annotation, and the
+// summary/description convention is what notification templates expect. Some
+// upstream mixins (Mimir, from the Cortex mixin) only set `message`, so alerts
+// without a summary get the first line of their description, or of their
+// message when there is no description.
+local firstLine(s) = std.split(std.stripChars(s, ' \n'), '\n')[0];
+
+local withSummary(groups) = [
+  g {
+    rules: [
+      if std.objectHas(rule, 'alert') then (
+        local a = std.get(rule, 'annotations', {});
+        local text = std.get(a, 'description', std.get(a, 'message', ''));
+        if std.get(a, 'summary', '') == '' && text != ''
+        then rule { annotations+: { summary: firstLine(text) } }
+        else rule
+      ) else rule
+      for rule in g.rules
+    ],
+  }
+  for g in groups
+];
+
 // We could do the `import` here, but if there are any errors in the import
 // we'll get a stack trace pointing to this generic import statement. For
 // debugging purposes it's much easier to have the stack trace to point to the
@@ -30,7 +53,7 @@ function(name, obj, config)
         spec: {
           local r = if std.objectHasAll(mixin, 'prometheusRules') && std.objectHas(mixin.prometheusRules, 'groups') then mixin.prometheusRules.groups else [],
           local a = if std.objectHasAll(mixin, 'prometheusAlerts') && std.objectHas(mixin.prometheusAlerts, 'groups') then mixin.prometheusAlerts.groups else [],
-          groups: a + r,
+          groups: withSummary(a + r),
         },
       },
 
