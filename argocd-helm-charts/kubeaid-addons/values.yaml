@@ -321,6 +321,148 @@ global:
     #     users: [...]
     instances: []
 
+  # mariadb
+  # MariaDB instances with their databases, users and backups, created through
+  # the mariadb-operator (install the mariadb-operator chart first).
+  mariadb:
+    # -- Create the MariaDB with its databases, users and grants.
+    enabled: false
+
+    # -- Add CiliumNetworkPolicies for it (needs global.netpol.enabled too).
+    netpol: false
+
+    # -- Name of the MariaDB. Pods, Services and the backup are named after it.
+    instanceName: ""
+
+    # -- Number of pods. More than 1 gives a primary with replicas (or Galera,
+    # see `galera`), each pod on its own node.
+    replicas: 1
+
+    # -- MariaDB image. Pin it: empty means the operator's default.
+    # image: docker-registry1.mariadb.com/library/mariadb:11.8.2
+    image: ""
+
+    port: 3306
+
+    storage:
+      # -- Volume size per pod (required).
+      size: ""
+      # -- Empty means the cluster's default StorageClass.
+      storageClass: ""
+
+    resources: {}
+
+    # -- Server config. Empty means utf8mb4, InnoDB and listening on all
+    # addresses. With replicas the chart adds two binlog cleanup settings
+    # (see the README).
+    myCnf: ""
+
+    # -- Added after myCnf and the binlog settings, so it wins over both.
+    extraMyCnf: ""
+
+    # -- Extra settings for spec.replication.
+    # replication:
+    #   replica:
+    #     maxLagSeconds: 60
+    replication: {}
+
+    # -- Galera instead of primary/replica when galera.enabled is true:
+    # rendered as spec.galera as is.
+    # galera:
+    #   enabled: true
+    galera: {}
+
+    # -- Merged over the default (pods on different nodes when replicas > 1).
+    affinity: {}
+    nodeSelector: {}
+    tolerations: []
+
+    # -- Extra labels on the MariaDB pods.
+    podLabels: {}
+
+    # -- spec.metrics, passed as is (mysqld-exporter and ServiceMonitor).
+    # metrics:
+    #   enabled: true
+    metrics: {}
+
+    # -- Any other MariaDB spec fields, passed as is. Only for fields the
+    # chart does not set itself.
+    extraSpec: {}
+
+    # -- Databases (utf8mb4). Removing one here never drops it.
+    # databases:
+    #   - name: app
+    databases: []
+
+    # -- Users. The password Secret must exist already (e.g. a SealedSecret);
+    # label it k8s.mariadb.com/watch to apply password changes right away.
+    # `databases` gives ALL PRIVILEGES on each; `grants` gives exact
+    # privileges, on a whole database or one table ("*" means every database).
+    # Removing a user or grant here never drops it.
+    # users:
+    #   - name: app
+    #     passwordSecretKeyRef:
+    #       name: my-app-mariadb-app-password   # key defaults to "password"
+    #     databases: [app]
+    #   - name: reporting
+    #     passwordSecretKeyRef:
+    #       name: my-app-mariadb-reporting-password
+    #     grants:
+    #       - database: app
+    #         table: orders                     # optional
+    #         privileges: [SELECT]
+    users: []
+
+    # -- Scheduled mariadb-dump to S3. Also works alone: with enabled: false it
+    # backs up an existing MariaDB named instanceName.
+    backup:
+      enabled: false
+      # schedule: "30 1 * * *"
+      # args:                       # extra mariadb-dump flags, e.g. drop a log table's rows
+      #   - --ignore-table-data=app.request_log
+      # databases: [app]            # default: all
+      # compression: gzip
+      # maxRetention: 720h
+      # s3:
+      #   bucket: ""
+      #   endpoint: ""              # host[:port], no scheme
+      #   region: ""
+      #   prefix: ""                # default mariadb/<instanceName>
+      #   tls:
+      #     enabled: true
+      #   credentialsSecret: ""     # keys AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+      # Also: timeZone, suspend, resources, stagingStorage, and storage
+      # (any Backup spec.storage, instead of s3).
+
+    # -- With replicas: new replicas start from a copy of a healthy pod instead
+    # of an empty volume. Broken replicas are rebuilt this way only with
+    # replication.replica.recovery.enabled: true.
+    replicaBootstrap:
+      enabled: false
+      # target: PreferReplica       # copy a ready replica, else the primary
+      # size: ""                    # default storage.size
+      # storageClass: ""            # default storage.storageClass; must not be node-local
+      # Also: compression, timeout, maxRetention.
+
+    # -- Pods allowed to connect, e.g.
+    # [{ namespace: other-ns, selectorLabels: { app.kubernetes.io/name: my-app } }]
+    # (namespace defaults to the release namespace).
+    clients: []
+
+    # -- Labels of the mariadb-operator pods, for the network policies.
+    # Default: namespace mariadb-operator, app.kubernetes.io/name: mariadb-operator.
+    operator:
+      selectorLabels: {}
+
+    # -- More instances. Each entry takes all the fields above plus `enabled`,
+    # and inherits nothing from the block above.
+    # instances:
+    #   - enabled: true
+    #     instanceName: my-app-orders-db
+    #     storage: { size: 20Gi }
+    #     databases: [{ name: orders }]
+    instances: []
+
   # rabbitmq
   # Provisions a RabbitmqCluster resource.
   # Requires the rabbitmq-cluster-operator to be installed in the cluster.

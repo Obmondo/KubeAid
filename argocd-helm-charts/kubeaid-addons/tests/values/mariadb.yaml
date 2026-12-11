@@ -1,0 +1,71 @@
+global:
+  netpol:
+    enabled: true
+  mariadb:
+    enabled: true
+    netpol: true
+    instanceName: app-mariadb
+    replicas: 2
+    image: docker-registry1.mariadb.com/library/mariadb:11.8.2
+    storage:
+      size: 20Gi
+      storageClass: fast
+    extraMyCnf: |
+      innodb_buffer_pool_size=512M
+    replication:
+      replica:
+        maxLagSeconds: 60
+    databases:
+      - name: app_main
+    users:
+      - name: app
+        passwordSecretKeyRef:
+          name: app-mariadb-app-password
+        databases: [app_main]
+      - name: bi
+        passwordSecretKeyRef:
+          name: app-mariadb-bi-password
+        grants:
+          - database: app_main
+            privileges: [SELECT, SHOW VIEW]
+          - database: app_main
+            table: orders
+            privileges: [SELECT]
+    backup:
+      enabled: true
+      schedule: "30 1 * * *"
+      args:
+        - --ignore-table-data=app_main.request_log
+      s3:
+        bucket: backups
+        endpoint: s3.example.com
+        region: fr-par
+        tls:
+          enabled: false
+        credentialsSecret: backup-credentials
+    replicaBootstrap:
+      enabled: true
+      size: 30Gi
+    clients:
+      - selectorLabels:
+          app.kubernetes.io/name: app
+    instances:
+      - enabled: true
+        instanceName: app-orders-db
+        storage:
+          size: 5Gi
+        databases:
+          - name: orders
+      - enabled: false
+        instanceName: disabled-db
+        storage:
+          size: 1Gi
+      - enabled: false
+        instanceName: external-db
+        backup:
+          enabled: true
+          schedule: "0 2 * * *"
+          s3:
+            bucket: other
+            endpoint: s3.example.com
+            credentialsSecret: other-credentials

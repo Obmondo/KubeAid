@@ -1,0 +1,46 @@
+{{- /*
+Suspended PhysicalBackup used only as a template. With replicaBootstrap the
+operator copies it to take a mariadb-backup copy of a healthy pod whenever a
+replica is added or (with replication.replica.recovery.enabled) rebuilt.
+PreferReplica copies a ready replica, else the primary; the operator default
+(Replica) waits forever when the only replica is the one being rebuilt. The
+restore runs on another node, so the storage class must not be node-local.
+Not for Galera, which does not use it.
+*/}}
+{{- range (include "kubeaid-addons.mariadb.instances" . | fromJsonArray) }}
+{{- if and (.replicaBootstrap).enabled (gt (int (.replicas | default 1)) 1) (not (.galera).enabled) }}
+{{- $rb := .replicaBootstrap }}
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: PhysicalBackup
+metadata:
+  name: {{ .instanceName }}-physicalbackup-tpl
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .instanceName }}
+    app.kubernetes.io/component: mariadb-replica-bootstrap
+spec:
+  mariaDbRef:
+    name: {{ .instanceName }}
+    waitForIt: false
+  schedule:
+    suspend: true
+  target: {{ $rb.target | default "PreferReplica" }}
+  compression: {{ $rb.compression | default "none" }}
+  timeout: {{ $rb.timeout | default "6h" }}
+  podAffinity: true
+  maxRetention: {{ $rb.maxRetention | default "72h" }}
+  podMetadata:
+    labels:
+      {{- include "kubeaid-addons.mariadb.backupPodLabels" . | nindent 6 }}
+  storage:
+    persistentVolumeClaim:
+      accessModes: [ReadWriteOnce]
+      {{- with ($rb.storageClass | default (.storage).storageClass) }}
+      storageClassName: {{ . }}
+      {{- end }}
+      resources:
+        requests:
+          storage: {{ $rb.size | default .storage.size }}
+{{- end }}
+{{- end }}
