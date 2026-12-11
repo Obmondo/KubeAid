@@ -1,0 +1,130 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "openolat.fullname" . }}
+  labels:
+    {{- include "openolat.labels" . | nindent 4 }}
+data:
+  # Rendered by the init container: @@DB_USER@@ and @@DB_PASSWORD@@ come from the database secret.
+  olat.local.properties.tpl: |
+    installation.dir=/home/openolat
+    userdata.dir=/home/openolat/olatdata
+    log.dir=/home/openolat/logs
+    server.contextpath=
+    server.domainname={{ .Values.url.host }}
+    server.port={{ .Values.url.port }}
+    server.port.ssl={{ .Values.url.sslPort }}
+    tomcat.id=1
+    instance.id={{ .Values.instanceId }}
+    db.vendor=postgresql
+    db.source=jndi
+    db.jndi=java:comp/env/jdbc/openolatDS
+    db.host={{ .Values.database.host }}
+    db.host.port={{ .Values.database.port }}
+    db.name={{ .Values.database.name }}
+    db.user=@@DB_USER@@
+    db.pass=@@DB_PASSWORD@@
+    auto.upgrade.database=true
+    defaultlang={{ .Values.language.default }}
+    enabledLanguages={{ .Values.language.enabled }}
+    {{- if not (has .Values.language.fallback (list "en" "de")) }}
+    {{- fail "openolat.language.fallback must be en or de: OpenOlat needs a fully translated fallback language" }}
+    {{- end }}
+    fallbacklang={{ .Values.language.fallback }}
+    smtp.host={{ .Values.smtp.host }}
+    smtp.port={{ .Values.smtp.port }}
+    {{- with .Values.smtp.from }}
+    fromemail={{ . }}
+    {{- end }}
+    olat.debug=false
+    localization.cache=true
+    user.generateTestUsers=false
+    {{- range $key, $value := .Values.extraProperties }}
+    {{ $key }}={{ $value }}
+    {{- end }}
+
+  ROOT.xml.tpl: |
+    <?xml version="1.0" encoding="UTF-8" ?>
+    <Context path="" docBase="/home/openolat/webapp" debug="0" reloadable="false" allowLinking="true">
+      <Resource name="jdbc/openolatDS" auth="Container" type="javax.sql.DataSource"
+          maxTotal="{{ .Values.database.maxConnections }}" maxIdle="4" maxWaitMillis="60000"
+          username="@@DB_USER@@" password="@@DB_PASSWORD@@"
+          driverClassName="org.postgresql.Driver"
+          validationQuery="SELECT 1" validationQueryTimeout="-1"
+          testOnBorrow="true" testOnReturn="false"
+          url="jdbc:postgresql://{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}"/>
+    </Context>
+
+  log4j2.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <Configuration status="WARN">
+      <Appenders>
+        <Console name="Console" target="SYSTEM_OUT">
+          <PatternLayout pattern="%d{yyyy-MM-dd HH:mm:ss.SSS} [%t] %-5level %c{1} - %msg%ex{full,separator( )}%n"/>
+        </Console>
+      </Appenders>
+      <Loggers>
+        <Logger name="org.apache.pdfbox" level="fatal"/>
+        <Logger name="org.apache.fontbox" level="fatal"/>
+        <Logger name="org.hibernate" level="warn"/>
+        <Root level="info">
+          <AppenderRef ref="Console"/>
+        </Root>
+      </Loggers>
+    </Configuration>
+
+  start.sh: |
+    #!/bin/bash
+    set -e
+    export CATALINA_BASE=/home/openolat
+    export CATALINA_HOME=/home/openolat/tomcat
+    export JRE_HOME=/home/openolat/jre
+    export CATALINA_PID=/home/openolat/run/openolat.pid
+    export CATALINA_TMPDIR=/tmp/openolat
+    mkdir -p "$CATALINA_TMPDIR" /home/openolat/olatdata
+    export CATALINA_OPTS="{{ .Values.javaOpts }} \
+      -Duser.name=openolat \
+      -Duser.timezone={{ .Values.timezone }} \
+      -Dspring.profiles.active=myprofile \
+      -Djava.awt.headless=true \
+      -Djava.net.preferIPv4Stack=true \
+      -Djava.security.egd=file:/dev/urandom \
+      -XX:+ExitOnOutOfMemoryError"
+    cd /home/openolat
+    exec ./bin/catalina.sh run
+
+  init.sh: |
+    #!/bin/bash
+    # Renders the config with the database credentials and creates the schema on an empty database.
+    set -euo pipefail
+    xml_escape() { local s=$1; s=${s//&/&amp;}; s=${s//</&lt;}; s=${s//>/&gt;}; s=${s//\"/&quot;}; printf '%s' "$s"; }
+    props_escape() { local s=$1; s=${s//\\/\\\\}; printf '%s' "$s"; }
+    render() { # $1 template, $2 output, $3 escaped user, $4 escaped password
+      local c; c=$(cat "$1"); c=${c//@@DB_USER@@/$3}; c=${c//@@DB_PASSWORD@@/$4}; printf '%s\n' "$c" > "$2"
+    }
+    render /templates/ROOT.xml.tpl /rendered/ROOT.xml "$(xml_escape "$DB_USER")" "$(xml_escape "$DB_PASSWORD")"
+    render /templates/olat.local.properties.tpl /rendered/olat.local.properties "$(props_escape "$DB_USER")" "$(props_escape "$DB_PASSWORD")"
+    echo "config rendered"
+
+    export PGPASSWORD="$DB_PASSWORD"
+    psql_() { psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 "$@"; }
+    for i in $(seq 1 60); do
+      if psql_ -qtAc 'SELECT 1' >/dev/null 2>&1; then break; fi
+      echo "waiting for database ($i)"; sleep 5
+    done
+    psql_ -qtAc 'SELECT 1' >/dev/null
+
+    {{- if .Values.database.initSchema }}
+    if [ "$(psql_ -qtAc "SELECT to_regclass('public.o_bs_identity') IS NULL")" = "t" ]; then
+      # The schema script ships inside the OpenOlat jar.
+      jarfile=$(ls /home/openolat/webapp/WEB-INF/lib/openolat-lms-*.jar | head -1)
+      mkdir -p /tmp/schema && cd /tmp/schema
+      /home/openolat/jre/bin/jar xf "$jarfile" database/postgresql/setupDatabase.sql
+      sql=/tmp/schema/database/postgresql/setupDatabase.sql
+      if [ ! -s "$sql" ]; then echo "setupDatabase.sql not found in $jarfile" >&2; exit 1; fi
+      echo "empty database, creating the OpenOlat schema from $sql"
+      psql_ -q -f "$sql"
+    else
+      echo "schema present, OpenOlat upgrades it on start (auto.upgrade.database=true)"
+    fi
+    {{- end }}
