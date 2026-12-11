@@ -42,6 +42,7 @@ Welcome to the Keycloak Helm Chart & Server Setup Documentation.
   - [Migrating Zalando PGSQL to CNPG Postgres](doc/operations-maintenance.md#migrating-keycloak-from-zalando-to-cnpg)
   - [Troubleshooting](doc/operations-maintenance.md#troubleshooting)
   - [Good Reads & References](doc/operations-maintenance.md#good-reads--references)
+- [7. Admin API clients need the `kc-admin-api` scope](#7-admin-api-clients-need-the-kc-admin-api-scope)
 
 ---
 
@@ -58,6 +59,24 @@ openssl rand -base64 14 > ./keycloak_password
 kubectl create secret generic keycloak-admin -n keycloak --dry-run=client --from-file=KEYCLOAK_PASSWORD=./keycloak_password -o json > mysecret.json
 kubeseal --controller-name sealed-secrets --controller-namespace system < mysecret.json > keycloak-admin.json
 ```
+
+---
+
+## 7. Admin API clients need the `kc-admin-api` scope
+
+Since Keycloak 26.8.2 the Admin REST API accepts a token only when it carries the built-in client scope
+`kc-admin-api`. The release closes CVE-2026-19688. Keycloak assigns the scope only to its own clients,
+`admin-cli` and `security-admin-console`. Any other client that calls the Admin API gets `401 Unauthorized`,
+whatever `realm-management` roles it holds.
+
+Add `kc-admin-api` as a default client scope to each client that calls the Admin API (**Clients** > the client >
+**Client scopes** > **Add client scope** > **Default**). Two clients in the stack need it:
+
+- `netbird-backend`, which NetBird uses to list the realm's users. Without the scope the NetBird dashboard keeps
+  loading after a successful login. The `KeycloakIntegration` composition in
+  [crossplane-compositions](../crossplane-compositions/README.md#netbird) sets it for you.
+- The client the Crossplane Keycloak provider logs in with. Without the scope the provider fails every reconcile
+  with `GET /admin/serverinfo: 401`.
 
 ---
 
