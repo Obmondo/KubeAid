@@ -62,8 +62,10 @@ openolat:
 - Single instance only (`Recreate` strategy, `ReadWriteOnce` volume). OpenOlat clustering needs shared storage and
   messaging that this chart does not set up.
 - `frentix/openolat` is published for testing, amd64 only.
-- Danish in OpenOlat 19.1 covers about 2,400 of 26,000 UI strings. Missing strings fall back to German, so a
-  Danish UI needs translating first (OpenOlat has a built-in translation tool for administrators).
+- Danish in OpenOlat 19.1 covers about 2,400 of 26,000 UI strings. A missing string falls back to the default
+  language (`openolat.language.default`), then to German. Keep the default at `en` so Danish users see English,
+  not German, where Danish is missing. A complete Danish UI needs a language pack, imported under
+  Administration > Languages.
 
 ## Local test
 
