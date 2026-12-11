@@ -31,7 +31,8 @@ On a fresh database OpenOlat creates the built-in account `administrator` with p
 | `openolat.image.repository` | `frentix/openolat` | The image the OpenOlat maker publishes for testing (amd64 only). Build and pin your own image for production. |
 | `openolat.image.tag` | chart `appVersion` | OpenOlat version. |
 | `openolat.url.host` / `.port` / `.sslPort` | `localhost` / `8080` / `0` | Public address used in links. Behind a TLS ingress use the ingress host, `port: 0`, `sslPort: 443`. |
-| `openolat.language.default` / `.enabled` | `en` / `en,de,fr` | Default and selectable UI languages. |
+| `openolat.language.default` / `.enabled` | `en` / `en,de,fr` | Default and selectable UI languages. Settings saved under Administration > Languages override these. |
+| `openolat.language.fallback` | `en` | Language for texts missing in the user's language. OpenOlat accepts only `en` or `de`; its own default is `de`. |
 | `openolat.javaOpts` | `-Xms1g -Xmx2g ...` | JVM options; keep `-Xmx` below `resources.limits.memory`. |
 | `openolat.database.*` | CNPG cluster `openolat-pgsql` | Host, database, and the secret holding user and password. |
 | `openolat.persistence.size` | `20Gi` | User data volume. The PVC is kept when the release is removed. |
@@ -62,10 +63,10 @@ openolat:
 - Single instance only (`Recreate` strategy, `ReadWriteOnce` volume). OpenOlat clustering needs shared storage and
   messaging that this chart does not set up.
 - `frentix/openolat` is published for testing, amd64 only.
-- Danish in OpenOlat 19.1 covers about 2,400 of 26,000 UI strings. A missing string falls back to the default
-  language (`openolat.language.default`), then to German. Keep the default at `en` so Danish users see English,
-  not German, where Danish is missing. A complete Danish UI needs a language pack, imported under
-  Administration > Languages.
+- Danish in OpenOlat 19.1 covers about 2,400 of 26,000 UI strings. A missing string is shown in the fallback
+  language (`openolat.language.fallback`), not the default language, so the chart sets it to `en` instead of
+  OpenOlat's `de`. A complete Danish UI needs a language pack, imported under Administration > Languages.
+- A user's language is stored on their account and applies from their next login.
 
 ## Local test
 

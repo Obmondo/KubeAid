@@ -45,7 +45,7 @@ tests:
           pattern: "server.domainname=lms.example.com\nserver.port=0\nserver.port.ssl=443\n"
       - matchRegex:
           path: data["olat.local.properties.tpl"]
-          pattern: "defaultlang=da\nenabledLanguages=da,en\n"
+          pattern: "defaultlang=da\nenabledLanguages=da,en\nfallbacklang=en\n"
       - matchRegex:
           path: data["olat.local.properties.tpl"]
           pattern: "db.host=openolat-pgsql-rw\n"
@@ -55,6 +55,15 @@ tests:
       - matchRegex:
           path: data["ROOT.xml.tpl"]
           pattern: 'url="jdbc:postgresql://openolat-pgsql-rw:5432/openolat"'
+
+  - it: fails when the fallback language is not en or de
+    # The deployment renders the config map first (checksum annotation), so the error surfaces there.
+    template: charts/openolat/templates/deployment.yaml
+    set:
+      openolat.language.fallback: da
+    asserts:
+      - failedTemplate:
+          errorPattern: "openolat.language.fallback must be en or de"
 
   - it: creates the data volume claim unless an existing claim is given
     template: charts/openolat/templates/pvc.yaml

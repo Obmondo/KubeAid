@@ -27,6 +27,10 @@ data:
     auto.upgrade.database=true
     defaultlang={{ .Values.language.default }}
     enabledLanguages={{ .Values.language.enabled }}
+    {{- if not (has .Values.language.fallback (list "en" "de")) }}
+    {{- fail "openolat.language.fallback must be en or de: OpenOlat needs a fully translated fallback language" }}
+    {{- end }}
+    fallbacklang={{ .Values.language.fallback }}
     smtp.host={{ .Values.smtp.host }}
     smtp.port={{ .Values.smtp.port }}
     {{- with .Values.smtp.from }}
