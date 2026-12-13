@@ -5,8 +5,8 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sftpgo.labels" . | nindent 4 }}
-    {{- if .Values.service.labels }}
-    {{ toYaml .Values.service.labels | nindent 4 }}
+    {{- with .Values.service.labels }}
+    {{- toYaml . | nindent 4 }}
     {{- end }}
   {{- with .Values.service.annotations }}
   annotations:
@@ -18,6 +18,9 @@ spec:
   externalTrafficPolicy: {{ . }}
   {{- end }}
   {{- if eq .Values.service.type "LoadBalancer" }}
+  {{- with .Values.service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
   {{- with .Values.service.loadBalancerIP }}
   loadBalancerIP: {{ . }}
   {{- end }}
@@ -101,6 +104,9 @@ metadata:
   namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "sftpgo.labels" $ | nindent 4 }}
+    {{- with $service.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
   {{- with $service.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -111,6 +117,9 @@ spec:
   externalTrafficPolicy: {{ . }}
   {{- end }}
   {{- if eq $service.type "LoadBalancer" }}
+  {{- with $service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
   {{- with $service.loadBalancerIP }}
   loadBalancerIP: {{ . }}
   {{- end }}

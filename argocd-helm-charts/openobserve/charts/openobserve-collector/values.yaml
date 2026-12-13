@@ -137,6 +137,9 @@ ebpf:
   # Runs the pods on the host network. Works with or without trace selectors.
   network:
     enabled: false
+    # Failed TCP connection attempts between workloads with the reason
+    # (obi.stat.tcp.failed.connections). On with network flows; set false to send flows only.
+    failedConnections: true
   # Extra environment variables for the eBPF collector pods (see agent.extraEnv).
   extraEnv: []
   nodeSelector: {}
@@ -539,6 +542,15 @@ gateway:
       protocols:
         grpc: {}
         http: {}
+    # Node allocatable CPU and memory from the Kubernetes API, the denominators for node
+    # utilization: kubeletstats on the agent sends node usage only. Unlike kube-state-metrics'
+    # kube_node_status_allocatable (label `node`), these carry k8s_node_name like kubeletstats:
+    #   100 * max by (k8s_cluster, k8s_node_name) (k8s_node_cpu_usage)
+    #       / max by (k8s_cluster, k8s_node_name) (k8s_node_allocatable_cpu)
+    k8s_cluster:
+      auth_type: serviceAccount
+      collection_interval: 30s
+      allocatable_types_to_report: [cpu, memory]
     k8sobjects/events:
       auth_type: serviceAccount
       objects:
@@ -871,6 +883,25 @@ gateway:
             - set(body["crd_stored_versions"], body["status"]["storedVersions"]) where body["kind"] == "CustomResourceDefinition"
             - delete_key(body, "spec") where body["kind"] == "CustomResourceDefinition"
             - delete_key(body, "status") where body["kind"] == "CustomResourceDefinition"
+    # Keep only the k8s_cluster receiver's allocatable metrics. Its other metrics (node
+    # conditions, pods, containers, workloads) repeat what the kube-state-metrics scrape sends.
+    filter/k8s_cluster_allocatable:
+      metric_conditions:
+        - not HasPrefix(metric.name, "k8s.node.allocatable_")
+    # The prometheus receiver sets service.name to the scrape job's name. The kube-state-metrics
+    # and cadvisor (job renamed to "kubelet") series each describe some other pod, so that label
+    # would file every workload under the exporter and break service correlation. Remove it, so
+    # those series carry no service rather than a wrong one. url.scheme is only set by the
+    # prometheus receiver, so OTLP data and the other scrape jobs are never touched.
+    transform/drop_scrape_job_service:
+      error_mode: ignore
+      metric_statements:
+        - context: resource
+          conditions:
+            - resource.attributes["url.scheme"] != nil and (resource.attributes["service.name"] == "kube-state-metrics" or resource.attributes["service.name"] == "kubelet")
+          statements:
+            - delete_key(resource.attributes, "service.name")
+            - delete_key(resource.attributes, "service.instance.id")
     memory_limiter:
       check_interval: 1s
       limit_mib: 1024
@@ -997,7 +1028,12 @@ gateway:
       metrics:
         receivers: [otlp, prometheus]
         processors:
-          [memory_limiter, resourcedetection, attributes, k8sattributes, batch]
+          [memory_limiter, resourcedetection, attributes, k8sattributes, transform/drop_scrape_job_service, batch]
+        exporters: [otlphttp/openobserve]
+      metrics/k8s_cluster:
+        receivers: [k8s_cluster]
+        processors:
+          [memory_limiter, filter/k8s_cluster_allocatable, resourcedetection, attributes, batch]
         exporters: [otlphttp/openobserve]
       traces:
         receivers: [otlp]

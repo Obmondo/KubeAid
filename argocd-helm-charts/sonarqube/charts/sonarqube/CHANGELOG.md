@@ -1,49 +1,29 @@
 # SonarQube Chart Changelog
 All changes to this chart will be documented in this file.
 
-## [2026.5.1008]
-* Upgrade Chart's version to 2026.5.1008
-* Upgrade SonarQube Server to 2026.5.6
-* Upgrade the Agent Orchestrator to 2026.5.6
-* Upgrade the Remediation Agent, Vortex and MCP Server to 2026.5.2
-
-## [2026.5.1007]
-* Upgrade Chart's version to 2026.5.1007
-* Upgrade the Agent Orchestrator to 2026.5.5
-
-## [2026.5.1006]
-* Upgrade Chart's version to 2026.5.1006
-* Upgrade the Agent Orchestrator to 2026.5.4
-
-## [2026.5.1005]
-* Upgrade Chart's version to 2026.5.1005
-* Upgrade SonarQube Server to 2026.5.5
-* Upgrade the Agent Orchestrator to 2026.5.3
+## [2026.6.1000]
+* Upgrade SonarQube Server to 2026.6.0
+* Update Agent Orchestrator, Hunter Agent, Remediation Agent and Vortex to 2026.6.0
+* Update MCP image to `sonarsource/sonarqube-mcp:2026.6.0`
+* With a web context, route the MCP OAuth discovery path `/.well-known/oauth-authorization-server/<web context>` in every Ingress host whose path is not `/` or `/*`, and in the default HTTPRoute rule
+* Render `terminationGracePeriodSeconds` on the SonarQube pod. It is now unset by default (Kubernetes default of 30s) and accepts 0 or more. If you set it explicitly, or upgrade with `--reuse-values` from a chart that still has the old default of 60, the pod restarts once on upgrade
+* Support private CA imports in the Agent Orchestrator while keeping its default read-only root filesystem
+* Install gVisor releases from 20260721 on from their `gvisor.tar.bz2` archive, with `gvisor-bin/` next to `runsc`. Upgrade the default gVisor release to 20261116 and the gVisor installer image to `alpine:3.24.4` (pinned digest), which unpacks the archive. `gvisor.installer.runscVersion` must now be a gVisor release such as `20261116` or `20261116.0`
+* Use `/opt/sonarqube` for all installation paths when `sonarqubeFolder` is empty or null. Preserve nonempty custom paths
+* Add `AZURE` and `GCS` storage settings for the Agent Orchestrator and Vortex: `storage.azure.container`, `storage.azure.connectionString`, `storage.gcs.projectId` and `storage.gcs.credentialsJson`. `vortexAnalysis.storage.region` is now required only for `S3`, and `vortexAnalysis.storage.bucket` is not required for `AZURE`. `AZURE` requires `storage.azure.container` and either `storage.azure.connectionString` or `storage.existingSecret`
+* Upgrade the Agent Egress Proxy to Squid 7.7 with a pinned multi-arch image digest. Preserve Squid 6.x image overrides
 * Improve the gVisor installer's cleanup of its temporary files on the node
+* Upgrade Chart's version to 2026.6.1000
+* Add `prometheusExporter.netrcCreds` to authenticate the JMX exporter download with a `.netrc` Secret
+* When `prometheusExporter.netrcCreds` is set, download the JMX exporter with `curl -S` instead of `-v`, so a failed download is visible without writing the Authorization header to the init container logs
+* Upgrade SonarQube Community build to 26.12.0.136340
+* Apply `initContainers.resources` to the MCP and Agent Orchestrator `wait-for-sonarqube` init containers. Those pods now request at least the `initContainers.resources` requests, so check that value before upgrading if you sized it for heavy init work such as plugin installs
+* Document `hunterAgent.image` and `remediationAgent.image`, and the gVisor files and node labels that `helm uninstall` leaves behind when the installer created them
 * Warn at install time when `prometheusExporter` is at version 1.6.0 with no `downloadURL`: scrape `/metrics`, and built-in JVM metrics use OpenMetrics names (`jvm_info` is now `jvm_runtime_info`; the `*_created` series are no longer exported). Set `prometheusExporter.prometheusAcknowledged` to hide the note
-* Document the gVisor files and node labels that `helm uninstall` leaves behind when the installer created them
 * Restart the gVisor installer pods on chart upgrades and gVisor value changes, so they always run the current scripts
-
-## [2026.5.1004]
-* Upgrade Chart's version to 2026.5.1004
-* Upgrade SonarQube Server to 2026.5.4
-* Upgrade the Agent Orchestrator and Hunter Agent to 2026.5.2
-
-## [2026.5.1003]
-* Upgrade Chart's version to 2026.5.1003
-* Upgrade SonarQube Server to 2026.5.3
-* Upgrade the Agentic Runtimes (Agent Orchestrator, Hunter Agent, Remediation Agent) to 2026.5.1
-* Upgrade Vortex to 2026.5.1
-* Upgrade the MCP server to 2026.5.1
-* Upgrade the Agent Egress Proxy image to ubuntu/squid 7.2-26.04_edge (Squid 7.7)
-
-## [2026.5.1002]
-* Upgrade Chart's version to 2026.5.1002
-* Upgrade SonarQube Server to 2026.5.2
-
-## [2026.5.1001]
-* Upgrade Chart's version to 2026.5.1001
-* Upgrade SonarQube Server to 2026.5.1
+* Admit the Agent Egress Proxy to SonarQube when `networkPolicy.enabled` and `remediationAgent.enabled` are set, so the Remediation runtime's rule and analysis requests are no longer blocked. The Hunter Agent stays unable to reach SonarQube
+* Admit the Ingress controller or Gateway API data plane to SonarQube when `networkPolicy.enabled` is set, so the UI no longer needs a user-written policy. Set `networkPolicy.ingressController` (`namespaceSelector`, optional `podSelector`) for an Ingress, or `httproute.gatewayNamespace` (another namespace than the release one) for an HTTPRoute. Without them no rule is rendered, as before, and NOTES prints a warning; set `networkPolicy.ingressController` with a `podSelector` for a Gateway data plane in the release namespace
+* Fix the `app.kubernetes.io/version` label when the image tag is pinned with a digest (`<tag>@sha256:<digest>`) or is longer than 63 characters, so Kubernetes no longer rejects the workload
 
 ## [2026.5.1000]
 * Upgrade Chart's version to 2026.5.1000

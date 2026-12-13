@@ -72,7 +72,7 @@ OpenShift:
 # Set the chart to use the latest released SonarQube Community Build
 community:
   enabled: false
-  buildNumber: "26.9.0.129388"
+  buildNumber: "26.12.0.136340"
 
 # The following settings are used when deploying to Azure Marketplace
 # global:
@@ -143,6 +143,25 @@ networkPolicy:
 
   # If you plan on using the jmx exporter, you need to define where the traffic is coming from
   prometheusNamespace: "monitoring"
+
+  # Pods that forward external traffic to SonarQube (an Ingress controller or a Gateway API data
+  # plane), admitted on service.internalPort. Required with ingress.enabled: the controller's
+  # namespace is not known, so without it no rule is rendered and the Ingress cannot reach SonarQube.
+  # With httproute.enabled, httproute.gatewayNamespace is used when it is another namespace than the
+  # release one; otherwise no rule is rendered, since admitting the release namespace would also admit
+  # the Hunter runtime. Set this value, with a podSelector, for a Gateway data plane in the release
+  # namespace, outside httproute.gatewayNamespace (e.g. Envoy Gateway uses envoy-gateway-system), or
+  # for an Ingress/Gateway this chart does not create.
+  # namespaceSelector is required; podSelector is optional and applies within that namespace. A
+  # controller using hostNetwork reaches SonarQube from the node IP, which neither selector
+  # matches: use additionalNetworkPolicies with an ipBlock instead.
+  # ingressController:
+  #   namespaceSelector:
+  #     matchLabels:
+  #       kubernetes.io/metadata.name: ingress-nginx
+  #   podSelector:
+  #     matchLabels:
+  #       app.kubernetes.io/name: ingress-nginx
 
   # If you are using a external database and enable network Policies to be created
   # you will need to explicitly allow egress traffic to your database
@@ -239,6 +258,8 @@ httproute:
   # hostnames:
   #   - sonarqube.your-org.com
   # The rules are optional, by default we will create one with the SonarWebContext prefix and the SonarQube service values
+  # Custom rules replace it: with a web context, also match the OAuth discovery path, e.g. for /sonarqube:
+  #   - path: {type: PathPrefix, value: /.well-known/oauth-authorization-server/sonarqube}
   # rules:
   # - matches:
   #   - path:
@@ -254,6 +275,7 @@ ingress:
   hosts:
     - name: sonarqube.your-org.com
       # Different clouds or configurations might need /* as the default path
+      # With a web context and any path but / or /*, the OAuth discovery path /.well-known/oauth-authorization-server/<web context> is added
       # path: /
       # For additional control over serviceName and servicePort
       # serviceName: someService
@@ -451,6 +473,9 @@ prometheusExporter:
   # if you need to ignore TLS certificates for whatever reason enable the following flag
   noCheckCertificate: false
 
+  # .netrc secret file with a key "netrc" to use basic auth while downloading the exporter
+  # netrcCreds: ""
+
   # Ports for the jmx prometheus agent to export metrics at
   webBeanPort: 8000
   ceBeanPort: 8001
@@ -647,7 +672,8 @@ jdbcOverwrite:
 # podLabels:
 #   key: value
 podLabels: {}
-# (DEPRECATED) this field will be removed, as it needs to match the SonarQube image folder structure, considering we have one chart version per docker image version this field is not needed anymore.
+# (DEPRECATED) Must match the SonarQube image installation path. Do not change or unset it.
+# A future release will replace this setting with a fixed path. Empty values use /opt/sonarqube.
 sonarqubeFolder: /opt/sonarqube
 
 tests:
@@ -737,19 +763,22 @@ extraConfig:
 # deprecated please use sonarWebContext at the value top level
 #   sonarWebContext: /
 
-# (DEPRECATED) This value is not used in the templates.
-terminationGracePeriodSeconds: 60
+# Pod grace period in seconds (minimum 0, 0 stops the pod immediately). Unset uses the Kubernetes default (30s).
+# terminationGracePeriodSeconds: 60
 
 # MCP (Model Context Protocol) server sidecar deployment.
 # When enabled, a separate MCP server is deployed alongside SonarQube and
 # SonarQube is automatically configured to connect to it via SONAR_MCP_ENABLED
 # and SONAR_MCP_SERVERURL environment variables.
+# OAuth access to the MCP server requires sonar.core.serverBaseURL (in sonarProperties) set to the
+# public HTTPS URL, web context included. With a web context, the default Ingress and HTTPRoute also
+# route the OAuth discovery path /.well-known/oauth-authorization-server/<web context>.
 mcp:
   enabled: false
 
   image:
     repository: sonarsource/sonarqube-mcp
-    tag: "2026.5.2"
+    tag: "2026.6.0"
     pullPolicy: IfNotPresent
     # pullSecrets:
     #   - name: my-repo-secret
@@ -873,7 +902,7 @@ vortexAnalysis:
 
   image:
     repository: "sonarsource/sonar-vortex"
-    tag: "2026.5.2"
+    tag: "2026.6.0"
     pullPolicy: IfNotPresent
     # pullSecret: my-repo-secret
     # pullSecrets:
@@ -932,7 +961,9 @@ vortexAnalysis:
   storage:
     # S3 (default), FILESYSTEM, AZURE, GCS or NFS.
     type: S3
+    # Bucket for S3 and GCS. Not used by AZURE (see azure.container) or FILESYSTEM/NFS.
     bucket: ""
+    # AWS region. Required for S3 only.
     region: ""
     # false for AWS S3, true for most S3-compatible endpoints (e.g. MinIO).
     pathStyleAccess: false
@@ -942,12 +973,29 @@ vortexAnalysis:
       # Path to Vortex's own directory when type is FILESYSTEM or NFS - a separate store from
       # agentOrchestrator.storage.filesystem.baseDir below, not required to match it.
       baseDir: ""
+    # Azure Blob Storage, when type is AZURE.
+    azure:
+      # Blob container name.
+      container: ""
+      # Storage account connection string. Stored in a Secret, or read from existingSecret under
+      # the key SONAR_AGENTIC_STORAGE_AZURE_CONNECTION_STRING.
+      connectionString: ""
+    # Google Cloud Storage, when type is GCS. The bucket is storage.bucket.
+    gcs:
+      # GCP project id; blank lets the client resolve it from the credentials or environment.
+      projectId: ""
+      # Service-account key JSON. Leave blank to use Application Default Credentials (e.g. GKE
+      # Workload Identity via vortexAnalysis.serviceAccount). Stored in a Secret, or read from
+      # existingSecret under the key SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON.
+      credentialsJson: ""
     # Credentials for that endpoint. Leave accessKey/secretKey/existingSecret all blank for
     # credential-less access: the AWS SDK then falls back to its default credential chain (the
     # pod's own IAM identity - node instance role, or IRSA via vortexAnalysis.serviceAccount).
     accessKey: ""
     secretKey: ""
     # Existing secret providing SONAR_AGENTIC_STORAGE_ACCESS_KEY / SONAR_AGENTIC_STORAGE_SECRET_KEY
+    # (S3), SONAR_AGENTIC_STORAGE_AZURE_CONNECTION_STRING (AZURE) or
+    # SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON (GCS).
     existingSecret: ""
 
   # ServiceAccount for the Vortex pod, independent of the top-level serviceAccount.
@@ -1019,7 +1067,7 @@ agentOrchestrator:
 
   image:
     repository: "sonarsource/sonarqube-agent-orchestrator"
-    tag: "2026.5.6"
+    tag: "2026.6.0"
     pullPolicy: IfNotPresent
     # For the orchestrator's own image only; its wait-for-sonarqube init container pulls the
     # SonarQube image instead, and always gets image.pullSecret(s) for that.
@@ -1043,6 +1091,8 @@ agentOrchestrator:
   # Extra labels/annotations for the orchestrator pod.
   podLabels: {}
   annotations: {}
+  # Local disk must cover concurrent clones, archives, and extracted repositories.
+  # Scale ephemeral-storage requests and limits with AGENTIC_DISPATCHER_MAX_EXTRACTED_REPO_SIZE.
   resources:
     requests:
       cpu: 250m
@@ -1126,7 +1176,7 @@ agentOrchestrator:
   #
   # Object storage (type: S3, the default) remains the recommended production backend.
   storage:
-    # S3 (default), FILESYSTEM or NFS - see the access model above.
+    # S3 (default), FILESYSTEM, NFS, AZURE or GCS - see the access model above for FILESYSTEM/NFS.
     type: S3
     # Custom S3 endpoint (e.g. MinIO). Leave blank for real AWS S3 so the SDK uses its regional
     # endpoint. pathStyle should be true for MinIO, false for AWS S3 (virtual-hosted style).
@@ -1137,13 +1187,30 @@ agentOrchestrator:
     filesystem:
       # Path to the shared directory when type is FILESYSTEM or NFS. Ignored otherwise.
       baseDir: ""
+    # Azure Blob Storage, when type is AZURE. Unlike S3 and GCS it does not use bucket.
+    azure:
+      # Blob container name.
+      container: ""
+      # Storage account connection string. Stored in a Secret, or read from existingSecret under
+      # the key SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONNECTION_STRING.
+      connectionString: ""
+    # Google Cloud Storage, when type is GCS. The bucket is storage.bucket.
+    gcs:
+      # GCP project id; blank lets the client resolve it from the credentials or environment.
+      projectId: ""
+      # Service-account key JSON. Leave blank to use Application Default Credentials (e.g. GKE
+      # Workload Identity via agentOrchestrator.serviceAccount). Stored in a Secret, or read from
+      # existingSecret under the key SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_CREDENTIALS_JSON.
+      credentialsJson: ""
     # Credentials. Leave accessKey/secretKey/existingSecret all blank for credential-less access:
     # the orchestrator's AWS SDK then falls back to its default credential chain (the pod's IAM
     # identity - node instance role, or IRSA via agentOrchestrator.serviceAccount annotations).
     # Inline access/secret key; ignored when existingSecret is set
     accessKey: ""
     secretKey: ""
-    # Existing secret providing AGENTIC_STORAGE_ACCESS_KEY / AGENTIC_STORAGE_SECRET_KEY
+    # Existing secret providing AGENTIC_STORAGE_ACCESS_KEY / AGENTIC_STORAGE_SECRET_KEY (S3),
+    # SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONNECTION_STRING (AZURE) or
+    # SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_CREDENTIALS_JSON (GCS).
     existingSecret: ""
 
   # Remediation flow: push a fix branch and open a PR via the GitHub REST API. No token is
@@ -1169,9 +1236,15 @@ agentOrchestrator:
   # - name: agentic-storage
   #   persistentVolumeClaim:
   #     claimName: agentic-storage
+  # - name: orchestrator-custom-ca
+  #   secret:
+  #     secretName: orchestrator-custom-ca
   extraVolumeMounts: []
   # - name: agentic-storage
   #   mountPath: /agentic-storage
+  # - name: orchestrator-custom-ca
+  #   mountPath: /custom-ca
+  #   readOnly: true
   # Plain Kubernetes HPA on CPU/Memory for the orchestrator. Off by default; replicaCount above
   # still governs a non-autoscaled install.
   autoscaling:
@@ -1201,7 +1274,7 @@ hunterAgent:
   enabled: false
   image:
     repository: "sonarsource/sonarqube-hunter-agent"
-    tag: "2026.5.2"
+    tag: "2026.6.0"
     pullPolicy: IfNotPresent
   port: 8090
   # >1 enables the L4 429 re-routing: the Service is a load-balanced ClusterIP (not
@@ -1349,7 +1422,7 @@ remediationAgent:
   enabled: false
   image:
     repository: "sonarsource/sonarqube-remediation-agent"
-    tag: "2026.5.2"
+    tag: "2026.6.0"
     pullPolicy: IfNotPresent
   port: 8090
   replicaCount: 1
@@ -1479,7 +1552,7 @@ agentEgressProxy:
     #
     # Pinning matters more than usual for this image: Canonical's channel naming is
     # <squidVersion>-<ubuntuRelease>_<risk>, and `_edge` is a *floating* risk channel that gets
-    # rebuilt in place. The 7.2-26.04_edge tag already resolves to Squid 7.7, not 7.2, so the tag
+    # rebuilt in place. The 7.2-26.04_edge tag resolves to Squid 7.7, not 7.2, so the tag
     # alone is not a reproducible reference. Bump both together, deliberately, after re-checking
     # `docker buildx imagetools inspect ubuntu/squid:<tag>`.
     tag: "7.2-26.04_edge"
@@ -1537,12 +1610,11 @@ agentEgressProxy:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
     runAsNonRoot: true
-    # runAsUser is set explicitly rather than inherited from the image: older ubuntu/squid images
-    # declare no non-root USER (they start as root, matching squid's cache_effective_user
-    # startup-then-drop-privileges model), which runAsNonRoot rejects (CreateContainerConfigError),
-    # and the 7.x rocks declare an unrelated pebble user (584792) rather than squid's own.
-    # 13 is the image's built-in "proxy" uid/gid — verified to start squid cleanly with no cache_dir
-    # and no TLS interception (D6), matching the cache_effective_user directive in squid.conf below.
+    # The pinned ubuntu/squid image declares no non-root USER (it starts as root by convention,
+    # matching its own cache_effective_user startup-then-drop-privileges model), so runAsNonRoot
+    # requires an explicit runAsUser or the container fails to start (CreateContainerConfigError).
+    # 13 is the built-in "proxy" uid/gid in the Squid 6.x and 7.x images. It matches
+    # the cache_effective_user directive in squid.conf below.
     runAsUser: 13
     runAsGroup: 13
     seccompProfile:
@@ -1569,6 +1641,8 @@ agentEgressProxy:
   # Leaving this empty is a valid but near-useless configuration: the runtimes can still reach
   # SonarQube's own agentic endpoints (hardcoded, see squid.conf) but nothing else, so no external
   # LLM provider is callable. Set at least the provider domain the runtimes are pointed at.
+  # Do not list a domain that matches the SonarQube Service FQDN (e.g. .svc.cluster.local): the
+  # SonarQube policy admits the whole proxy pod, so Hunter would reach SonarQube through it.
   allowedDomains: []
   # - .anthropic.com
   # Raw squid.conf lines spliced in after the generated allow rules but *before* the final
@@ -1630,16 +1704,19 @@ gvisor:
     # not work on CRI-O (OpenShift) or on managed nodes with an immutable OS.
     enabled: true
     image:
-      repository: debian
-      tag: stable-slim
+      repository: alpine
+      tag: "3.24.4"
       # Pinned for a reproducible pull; bump deliberately. Set to "" to use repository:tag.
-      digest: sha256:1710bde34461551a19a47c787885ec9ad7058d9a5bead2affb8d088fa2f8502b
+      # Releases from 20260721 need tar with bzip2 support in this image to unpack gvisor.tar.bz2.
+      digest: sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       pullPolicy: IfNotPresent
       # pullSecrets:
       #   - name: my-repo-secret
     # Pinned gVisor release for reproducible installs (not "latest"); bump deliberately.
-    # See https://github.com/google/gvisor/tags for the release list.
-    runscVersion: "20260706"
+    # See https://github.com/google/gvisor/tags for the release list. Releases from 20260721 are
+    # installed from gvisor.tar.bz2, earlier ones from the separate runsc and shim files.
+    # Quote it: an unquoted 20261116.0 is read as a number and installs 20261116.
+    runscVersion: "20261116"
     containerdConfigPath: /etc/containerd/config.toml
     # Rendered to /etc/containerd/runsc.toml. network=host avoids gVisor's netstack breaking
     # cluster DNS/kube-proxy — unrelated to Kubernetes hostNetwork; pod isolation is unaffected.

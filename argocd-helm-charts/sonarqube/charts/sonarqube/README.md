@@ -16,13 +16,13 @@ Please note that this chart only supports SonarQube Server Developer and Enterpr
 
 | Component | Image | Default tag |
 | --------- | ----- | ----------- |
-| SonarQube Server | `sonarqube` | `2026.5.6` |
-| SonarQube Community Build | `sonarqube` | `26.9.0.129388` |
-| MCP Server | `sonarsource/sonarqube-mcp` | `2026.5.2` |
-| Agent Orchestrator | `sonarsource/sonarqube-agent-orchestrator` | `2026.5.6` |
-| Hunter Agent | `sonarsource/sonarqube-hunter-agent` | `2026.5.2` |
-| Remediation Agent | `sonarsource/sonarqube-remediation-agent` | `2026.5.2` |
-| Vortex | `sonarsource/sonar-vortex` | `2026.5.2` |
+| SonarQube Server | `sonarqube` | `2026.6.0` |
+| SonarQube Community Build | `sonarqube` | `26.12.0.136340` |
+| MCP Server | `sonarsource/sonarqube-mcp` | `2026.6.0` |
+| Agent Orchestrator | `sonarsource/sonarqube-agent-orchestrator` | `2026.6.0` |
+| Hunter Agent | `sonarsource/sonarqube-hunter-agent` | `2026.6.0` |
+| Remediation Agent | `sonarsource/sonarqube-remediation-agent` | `2026.6.0` |
+| Vortex | `sonarsource/sonar-vortex` | `2026.6.0` |
 
 ## Kubernetes and Openshift Compatibility
 
@@ -115,7 +115,7 @@ kubectl logs -n sonarqube -l app=sonarqube-gvisor-installer,release=<yourRelease
 
 On a node where the installer did run, it can leave:
 
-* `/usr/local/bin/runsc` and `/usr/local/bin/containerd-shim-runsc-v1`, only if the log says `installed runsc to /usr/local/bin`
+* `/usr/local/bin/runsc`, `/usr/local/bin/containerd-shim-runsc-v1` and, from release `20260721`, `/usr/local/bin/gvisor-bin/`, only if the log says `installed runsc to /usr/local/bin`
 * `/etc/containerd/runsc.toml`, only if its first line is `# Managed by SonarQube Helm chart (gVisor installer)`
 * the `runsc` runtime block in `gvisor.installer.containerdConfigPath` (default `/etc/containerd/config.toml`), and the backup `<path>.sonarqube-runsc.bak`. The installer appends a blank line, the comment `# gVisor sandbox runtime (managed by SonarQube Helm chart)`, and two tables, `[plugins."<cri plugin>".containerd.runtimes.<handler>]` and its `.options`. The `.bak` is the config from before the install, so it does not match the file once the block is appended. If the config has not changed since the install apart from that block, restore the `.bak` over it. Otherwise delete that comment and those two tables. If the installer created that config because none existed, delete the file
 * `/etc/containerd/.sonarqube-runsc-restarted` and `/opt/gvisor/`
@@ -128,7 +128,7 @@ kubectl label node <node> gvisor.enabled-
 
 ```bash
 rm -rf /opt/gvisor /etc/containerd/.sonarqube-runsc-restarted
-# delete /usr/local/bin/runsc and /usr/local/bin/containerd-shim-runsc-v1 only if the log says "installed runsc to /usr/local/bin"
+# delete /usr/local/bin/runsc, /usr/local/bin/containerd-shim-runsc-v1 and /usr/local/bin/gvisor-bin/ only if the log says "installed runsc to /usr/local/bin"
 # delete /etc/containerd/runsc.toml only if its first line is "# Managed by SonarQube Helm chart (gVisor installer)"
 # the .bak is the config from before the install. If the file has not changed since
 # then apart from the runsc block, restore <path>.sonarqube-runsc.bak over
@@ -239,6 +239,10 @@ To get some guidance when setting the Xmx and Xms values, please refer to this [
 3. Upgrade to the chart version that ships the target SonarQube version (`helm repo update`, then `helm upgrade` with `--version`), rather than only changing `image.tag` on your current chart
 4. Browse to <http://yourSonarQubeServerURL/setup> and follow the setup instructions
 5. Reanalyze your projects to get fresh data
+
+### Upgrade to 2026.6.1000
+
+* **gVisor installer**: `gvisor.installer.image` now defaults to `alpine` (pinned by digest) instead of `debian:stable-slim`, and `gvisor.installer.runscVersion` to `20261116`. From release `20260721`, the installer downloads `gvisor.tar.bz2` and unpacks it in the installer pod, so an installer image you mirror or override must provide `tar` with bzip2 support. Nodes that already have `runsc` keep their release, and do not get `gvisor-bin/`. To move such a node to the new release, drain it, remove `/usr/local/bin/runsc`, `/usr/local/bin/containerd-shim-runsc-v1` and `/usr/local/bin/gvisor-bin/` from it, then delete its installer pod.
 
 ### Upgrade to 2026.5.1000
 
@@ -440,7 +444,9 @@ Per default the JMX metrics for the Web Bean and the CE Bean are exposed on port
 
 The exporter uses version `1.6.0` by default. Versions `1.1.0` and later are downloaded from GitHub Releases, while earlier versions are downloaded from Maven Central. GitHub downloads redirect to `release-assets.githubusercontent.com`; restricted environments must allowlist both `github.com` and `release-assets.githubusercontent.com`, or set `prometheusExporter.downloadURL` to an accessible JAR URL. Exporter metrics are served on `/metrics` by default; set `prometheusExporter.metricsPath` to `/` when using an exporter or configuration that serves metrics at the root path. Set `prometheusExporter.sha256` to optionally verify the downloaded JAR; the checksum must match the selected version or custom URL.
 
-In version 1.6.0, built-in JVM metric names use OpenMetrics naming (for example, `jvm_memory_bytes_used` is now `jvm_memory_used_bytes`, and `jvm_info` is now `jvm_runtime_info`). The `*_created` series are no longer exported, so update related dashboards and alerts. Metrics generated from `config.rules` are unaffected. When the exporter is enabled at version `1.6.0` and `prometheusExporter.downloadURL` is unset, the install notes repeat this. Set `prometheusExporter.prometheusAcknowledged` to `true` after you update the scrape path and dashboards.
+To download the exporter from a URL that requires authentication, store a `.netrc` file in a Secret under the key `netrc` and set `prometheusExporter.netrcCreds` to that Secret's name. The init container passes it to curl with `--netrc-file`, the same way as `plugins.netrcCreds`.
+
+In version 1.6.0, built-in JVM metric names use OpenMetrics naming (for example, `jvm_memory_bytes_used` is now `jvm_memory_used_bytes`, and `jvm_info` is now `jvm_runtime_info`). The `*_created` series are no longer exported, so update related dashboards and alerts. Metrics generated from `config.rules` are unaffected.
 
 ### PodMonitor
 
@@ -546,7 +552,7 @@ mcp:
   enabled: true
   image:
     repository: sonarsource/sonarqube-mcp
-    tag: "2026.5.2"
+    tag: "2026.6.0"
 ```
 
 **Accessing the MCP server locally:**
@@ -634,13 +640,58 @@ The chart can deploy the SonarQube agentic components next to SonarQube Server:
 
 **Prerequisites:**
 
-* **Database.** The Agent Orchestrator shares SonarQube's database and supports the same ones: **PostgreSQL**, **Microsoft SQL Server** and **Oracle** (see the [installation requirements](https://docs.sonarsource.com/sonarqube-server/server-installation/server-host-requirements)). In this chart, set `jdbcOverwrite.enabled=true`: the embedded H2 database is not reachable from the orchestrator. It connects with the full `jdbcOverwrite.jdbcUrl`, parameters included. `agentOrchestrator.coreDb.*` defaults to the `jdbcOverwrite` values and can override them individually: `coreDb.jdbcUrl` for the URL, `coreDb.username` and `coreDb.passwordSecretName`/`passwordSecretKey` for the credentials. The legacy `coreDb.endpoint`/`coreDb.name` are still supported for PostgreSQL: the orchestrator then builds the URL from them, without the `jdbcOverwrite.jdbcUrl` parameters. Prefer `coreDb.jdbcUrl`. Microsoft SQL Server and Oracle need an orchestrator image that reads `CORE_DB_JDBC_URL`, such as the default `2026.5.6`: `2026.5.0` supports PostgreSQL only.
+* **Database.** The Agent Orchestrator shares SonarQube's database and supports the same ones: **PostgreSQL**, **Microsoft SQL Server** and **Oracle** (see the [installation requirements](https://docs.sonarsource.com/sonarqube-server/server-installation/server-host-requirements)). In this chart, set `jdbcOverwrite.enabled=true`: the embedded H2 database is not reachable from the orchestrator. It connects with the full `jdbcOverwrite.jdbcUrl`, parameters included. `agentOrchestrator.coreDb.*` defaults to the `jdbcOverwrite` values and can override them individually: `coreDb.jdbcUrl` for the URL, `coreDb.username` and `coreDb.passwordSecretName`/`passwordSecretKey` for the credentials. The legacy `coreDb.endpoint`/`coreDb.name` are still supported for PostgreSQL: the orchestrator then builds the URL from them, without the `jdbcOverwrite.jdbcUrl` parameters. Prefer `coreDb.jdbcUrl`. Microsoft SQL Server and Oracle need an orchestrator image that reads `CORE_DB_JDBC_URL`: images that do not read `CORE_DB_JDBC_URL` support PostgreSQL only. Check that the selected image supports your database.
   * **Oracle.** Set `jdbcOverwrite.oracleJdbcDriver.url`: the chart installs that driver in the orchestrator pod the same way as in SonarQube's, including `jdbcOverwrite.oracleJdbcDriver.netrcCreds` and `caCerts` for the download. As for SonarQube, an Oracle URL without that driver is not rejected at install time: the orchestrator fails to start instead.
   * **Database TLS and files referenced by the URL.** `caCerts` is not added to the orchestrator's truststore: it only covers SonarQube's own connections and the Oracle driver download. For a database whose certificate is signed by a private CA, mount the CA or truststore in the orchestrator with `agentOrchestrator.extraVolumes`/`extraVolumeMounts` and reference it from `agentOrchestrator.coreDb.jdbcUrl` with the driver's own parameter, e.g. `sslrootcert=` for PostgreSQL or `trustStore=`/`trustStorePassword=` for Microsoft SQL Server. The same applies to any URL parameter pointing at a file in the SonarQube pod, such as `sslrootcert=`, `trustStore=` or `TNS_ADMIN=`: that file does not exist in the orchestrator pod, so override the URL with `agentOrchestrator.coreDb.jdbcUrl`.
 * **Storage.** The agentic features share an object store: the Agent Orchestrator writes the job artifacts to it (`agentOrchestrator.storage`), SonarQube reads the agent job logs from it (`sonar.agentic.storage.*` in `sonarProperties`), and Vortex restores the analysis context from it (`vortexAnalysis.storage`). The simplest setup points all three at the same bucket. Supported backends:
   * `S3` (default, recommended for production): AWS S3, or any S3-compatible endpoint such as MinIO via `endpoint` and path-style addressing. Credentials come from inline keys, an `existingSecret`, or, when both are blank, the pod's IAM identity (node instance role or IRSA through the component's `serviceAccount.annotations`).
   * `FILESYSTEM` / `NFS`: a shared `ReadWriteMany` volume mounted through `extraVolumes`/`extraVolumeMounts`, with `storage.filesystem.baseDir` set. Use a single `securityContext.fsGroup` across the orchestrator and the agents.
-  * Vortex additionally supports `AZURE` and `GCS`.
+  * `AZURE`: Azure Blob Storage. Set `storage.type: AZURE`, `storage.azure.container` and `storage.azure.connectionString` (or an `existingSecret`) on `agentOrchestrator` and `vortexAnalysis`. One of the two is required: the chart fails the render when neither is set. Azure does not use `bucket` or `region`. Managed identity is not supported.
+  * `GCS`: Google Cloud Storage. Set `storage.type: GCS` and `storage.bucket`, plus `storage.gcs.projectId` if it can't be resolved from the credentials. Credentials come from `storage.gcs.credentialsJson` (a service-account key), an `existingSecret`, or, when both are blank, Application Default Credentials such as GKE Workload Identity through the component's `serviceAccount.annotations`. GCS does not use `region`.
+
+  Example for Azure Blob Storage (create the Secret first, with one key per component):
+
+  ```bash
+  kubectl create secret generic agentic-azure-storage -n <namespace> \
+    --from-literal=SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONNECTION_STRING="<connection string>" \
+    --from-literal=SONAR_AGENTIC_STORAGE_AZURE_CONNECTION_STRING="<connection string>"
+  ```
+
+  ```yaml
+  agentOrchestrator:
+    storage:
+      type: AZURE
+      azure:
+        container: agent-jobs
+      existingSecret: agentic-azure-storage
+  vortexAnalysis:
+    storage:
+      type: AZURE
+      azure:
+        container: analysis-context
+      existingSecret: agentic-azure-storage
+  ```
+
+  Example for Google Cloud Storage with Workload Identity (no credentials in the values):
+
+  ```yaml
+  agentOrchestrator:
+    storage:
+      type: GCS
+      bucket: my-agent-jobs
+    serviceAccount:
+      create: true
+      annotations:
+        iam.gke.io/gcp-service-account: orchestrator@my-project.iam.gserviceaccount.com
+  vortexAnalysis:
+    storage:
+      type: GCS
+      bucket: my-analysis-context
+    serviceAccount:
+      create: true
+      annotations:
+        iam.gke.io/gcp-service-account: vortex@my-project.iam.gserviceaccount.com
+  ```
 
   When the pods authenticate with their IAM identity (e.g. IRSA), SonarQube (`serviceAccount`), the Agent Orchestrator and Vortex (`<component>.serviceAccount`) each need their own ServiceAccount (`create: true`) carrying the role annotation. The agent runtimes don't access the store directly (the orchestrator hands them presigned URLs) and get their own ServiceAccount by default, so they never inherit SonarQube's cloud role; keep `<hunterAgent|remediationAgent>.serviceAccount.create` set to `true`.
 * **Signing secret.** The agentic components sign the messages they exchange with keys derived from one instance secret you create:
@@ -654,6 +705,21 @@ The chart can deploy the SonarQube agentic components next to SonarQube Server:
 * **KEDA**, only if you want to autoscale the agents or Vortex.
 
 No LLM provider key is needed at install time: the LLM provider is configured in the SonarQube UI once the features are running. Only its hostname has to be allowed through the egress proxy. For the Remediation Agent to open pull requests, bind the project to a GitHub App DevOps Platform integration in SonarQube.
+
+**Orchestrator temporary disk capacity.** `/tmp` uses a disk-backed `emptyDir` with the default read-only root filesystem. The default `agentOrchestrator.resources.limits.ephemeral-storage` is `2Gi`; it is not sufficient headroom for every repository allowed by a `2GB` extraction limit. Size both requests and limits for concurrent clones (including Git metadata), compressed archives, Remediation working copies, logs, and headroom. Increase these resources when raising `AGENTIC_DISPATCHER_MAX_EXTRACTED_REPO_SIZE` through `agentOrchestrator.env`; the extraction limit does not reserve disk. Exceeding ephemeral storage can evict the pod. Also size the Hunter and Remediation runtimes for the larger repositories.
+
+For example, reserve an illustrative `10Gi` orchestrator disk budget in `values.yaml`; measure peak usage and adjust for repository size and concurrency:
+
+```yaml
+agentOrchestrator:
+  resources:
+    requests:
+      ephemeral-storage: 10Gi
+    limits:
+      ephemeral-storage: 10Gi
+```
+
+`emptyDir` survives a container restart and is deleted when its pod is removed. Keep temporary storage private to each pod. This example changes disk resources only; the chart-default Hunter Agent `2026.6.0` and Remediation Agent `2026.6.0` runtime images still enforce repository caps of 1,000,000,000 bytes and 100,000 entries. Increasing orchestrator admission limits and disk resources does not change those runtime caps.
 
 **Minimal configuration example:**
 
@@ -696,11 +762,50 @@ agentEgressProxy:
 
 The Vortex pod can take several minutes to become ready on a first start, while it loads its analyzers.
 
+#### Private CA certificates for the Agent Orchestrator
+
+Create a Secret in the release namespace with one CA certificate per `.crt` or `.pem` file:
+
+```sh
+kubectl create secret generic orchestrator-custom-ca --from-file=private-ca.crt
+```
+
+Mount the Secret in the Orchestrator:
+
+```yaml
+agentOrchestrator:
+  extraVolumes:
+    - name: orchestrator-custom-ca
+      secret:
+        secretName: orchestrator-custom-ca
+  extraVolumeMounts:
+    - name: orchestrator-custom-ca
+      mountPath: /custom-ca
+      readOnly: true
+```
+
+The Orchestrator imports these certificates into its JVM truststore at startup. With the default
+`readOnlyRootFilesystem: true`, an init container copies the image's bundled truststore into a
+writable volume. The Orchestrator keeps the public roots and imports the private CA into that copy.
+Only the truststore file is writable; the root filesystem stays read-only. The init container uses
+`agentOrchestrator.image`, the Orchestrator's container security context, and `initContainers.resources`.
+Custom images must provide `sh`, `cp`, `chmod`, and the JVM truststore at
+`/opt/java/openjdk/lib/security/cacerts`, with `JAVA_HOME=/opt/java/openjdk`.
+
+After changing the Secret, recreate the Orchestrator pods, for example with `kubectl rollout restart`
+on the Orchestrator Deployment. A container restart alone does not pick up rotated certificates,
+and a removed CA stays trusted until the pods are recreated.
+
+This mount does not configure the agent runtimes or Vortex. For the runtimes, configure their own
+`extraVolumes` and `extraVolumeMounts`
+with the runtime CA Secret mounted at `/custom-ca`. Database TLS still needs the driver's own
+configuration described in the database prerequisite above.
+
 #### Sandboxing
 
 The agent runtimes execute LLM-driven jobs, so they run under a sandboxed container runtime:
 
-* **gVisor (default).** `gvisor.enabled=true` creates a `gvisor` RuntimeClass (handler `runsc`) and schedules the agents on nodes labeled `gvisor.enabled: "true"`. The bundled installer (`gvisor.installer.enabled`) is convenient for testing, but it is a privileged DaemonSet that only works on self-managed containerd nodes. In production, provision `runsc` yourself (node image, GKE Sandbox, ...), label the nodes, and set `gvisor.installer.enabled=false`. `RuntimeClass` is cluster-scoped: give each release its own `gvisor.runtimeClassName`.
+* **gVisor (default).** `gvisor.enabled=true` creates a `gvisor` RuntimeClass (handler `runsc`) and schedules the agents on nodes labeled `gvisor.enabled: "true"`. The bundled installer (`gvisor.installer.enabled`) is convenient for testing, but it is a privileged DaemonSet that only works on self-managed containerd nodes. In production, provision `runsc` yourself (node image, GKE Sandbox, ...), label the nodes, and set `gvisor.installer.enabled=false`. To install another gVisor release, set `gvisor.installer.runscVersion` to one of the [gVisor releases](https://github.com/google/gvisor/tags) (`YYYYMMDD` or `YYYYMMDD.N`); the installer only installs it on nodes without `runsc`. `RuntimeClass` is cluster-scoped: give each release its own `gvisor.runtimeClassName`.
 * **Bring your own secure runtime.** Set `gvisor.enabled=false`, `agentRuntimeSandbox.enabled=true` and `agentRuntimeSandbox.runtimeClassName` to a RuntimeClass your platform provides, e.g. Kata Containers (`kata-mshv-vm-isolation` on AKS Pod Sandboxing).
 * **OpenShift.** gVisor is not available; the agents run under Kata Containers through `OpenShift.agentRuntimeClassName` (default `kata`, or `kata-remote` for peer pods). Install the OpenShift sandboxed containers operator first: the chart does not create this RuntimeClass and fails the install if it is missing.
 
@@ -747,7 +852,7 @@ Each hop of a deployment can be encrypted:
 2. **Traffic between the chart's workloads.** Set `istio.enabled=true` (requires Istio installed in sidecar mode). Every chart-owned workload (SonarQube, MCP, Vortex, the Agent Orchestrator and the Agent Egress Proxy) gets an Istio sidecar and a `STRICT` `PeerAuthentication`, so they only accept mutual TLS. Use `istio.revision` for a revisioned control plane. `istio.istiodClusterIP` (default `auto`) looks up istiod's address at install time; under `helm template`, set it to istiod's ClusterIP.
 3. **Traffic from the sandboxed agent runtimes.** Standard sidecar injection does not work under gVisor or Kata, so the agents stay outside the mesh and the egress proxy accepts them through a `PERMISSIVE` exception. Set `istio.meshSidecar.enabled=true` to give them a mesh identity and remove that exception. Requires Kubernetes `>= 1.29` and a CNI that enforces NetworkPolicies.
 4. **SonarQube to MCP without Istio.** Set `mcp.tls.*` and add the CA to SonarQube's truststore with `caCerts` (see [MCP (Model Context Protocol) Server](#mcp-model-context-protocol-server)).
-5. **Traffic from SonarQube to the database.** Add the TLS parameters to the JDBC URL, e.g. `jdbc:postgresql://host:5432/sonarqube?sslmode=verify-full`, and add its CA with `caCerts` if it is not publicly trusted. The Agent Orchestrator connects with the same URL, parameters included (orchestrator images before `2026.5.1` only take its host and database name), but `caCerts` does not cover it: see the Agent Orchestrator's [database prerequisite](#agentic-features) for a private CA.
+5. **Traffic from SonarQube to the database.** Add the TLS parameters to the JDBC URL, e.g. `jdbc:postgresql://host:5432/sonarqube?sslmode=verify-full`, and add its CA with `caCerts` if it is not publicly trusted. The Agent Orchestrator connects with the same URL, parameters included (images that do not read `CORE_DB_JDBC_URL` only take its host and database name), but `caCerts` does not cover it: see the Agent Orchestrator's [database prerequisite](#agentic-features) for a private CA.
 6. **Traffic to object storage and the LLM provider.** Use an `https://` storage endpoint. Agent traffic through the egress proxy is tunneled with HTTPS `CONNECT`; the proxy does not intercept TLS.
 
 | Hop | Mechanism | Values |
@@ -811,7 +916,7 @@ The following table lists the configurable parameters of the SonarQube chart and
 | `annotations`           | SonarQube Pod annotations                                                                                             | `{}`               |
 | `edition`               | SonarQube Edition to use (`developer` or `enterprise`).                                                               | `None`             |
 | `community.enabled`     | Install SonarQube Community Build. When set to `true`, `edition` must not be set.                                     | `false`            |
-| `community.buildNumber` | The SonarQube Community Build number to install                                                                       | `26.9.0.129388`    |
+| `community.buildNumber` | The SonarQube Community Build number to install                                                                       | `26.12.0.136340`    |
 | `sonarWebContext`       | SonarQube web context, also serve as default value for `ingress.path`, `httproute` path, `account.sonarWebContext` and probes path. | ``                 |
 | `httpProxySecret`       | Should contain `http_proxy`, `https_proxy` and `no_proxy` keys, will supersede every other proxy variables            | ``                 |
 | `httpProxy`             | HTTP proxy for downloading JMX agent and install plugins, will supersede initContainer specific http proxy variables  | ``                 |
@@ -824,6 +929,7 @@ The following table lists the configurable parameters of the SonarQube chart and
 | ----------------------------------------- | ------------------------------------------------------------------------- | ------- |
 | `networkPolicy.enabled`                   | Create NetworkPolicies                                                    | `false` |
 | `networkPolicy.prometheusNamespace`       | Allow incoming traffic to monitoring ports from this namespace            | `"monitoring"` |
+| `networkPolicy.ingressController`         | Selector (`namespaceSelector` required, optional `podSelector`) for the Ingress controller or Gateway API data plane admitted on the SonarQube port. Required with `ingress.enabled`; with `httproute.enabled` it replaces `httproute.gatewayNamespace`, which is required otherwise (and must differ from the release namespace). Without either, no rule is rendered. Set it for an Ingress/Gateway this chart does not create, or a Gateway data plane outside `httproute.gatewayNamespace` | `nil` |
 | `networkPolicy.additionalNetworkPolicys`  | (DEPRECATED) Please use `networkPolicy.additionalNetworkPolicies` instead | `nil`   |
 | `networkPolicy.additionalNetworkPolicies` | User defined NetworkPolicies (useful for external database)               | `nil`   |
 
@@ -935,7 +1041,7 @@ The following table lists the configurable parameters of the SonarQube chart and
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `initContainers.image`              | Change init container image                                                                                                           | `"image.repository":"image.tag"`                                       |
 | `initContainers.securityContext`    | SecurityContext for init containers                                                                                                   | [Restricted podSecurityStandard](#kubernetes---pod-security-standards) |
-| `initContainers.resources`          | Resources for init containers                                                                                                         | `{}`                                                                   |
+| `initContainers.resources`          | Resources for init containers, including the MCP and Agent Orchestrator `wait-for-sonarqube` ones                                     | `{}`                                                                   |
 | `extraInitContainers`               | Extra init containers to e.g. download required artifacts                                                                             | `{}`                                                                   |
 | `caCerts.enabled`                   | Flag for enabling additional CA certificates                                                                                          | `false`                                                                |
 | `caCerts.image`                     | Change init CA certificates container image                                                                                           | `"image.repository":"image.tag"`                                       |
@@ -964,6 +1070,7 @@ The following table lists the configurable parameters of the SonarQube chart and
 | `prometheusExporter.prometheusAcknowledged` | Hide the install note about the 1.6.0 scrape path and OpenMetrics JVM metric names once dashboards are updated | `false`                                                                |
 | `prometheusExporter.metricsPath`        | HTTP path served by the jmx_prometheus_javaagent (`/` can be used for exporters or configurations serving metrics at the root) | `/metrics`                                                             |
 | `prometheusExporter.noCheckCertificate` | Flag to not check server's certificate when downloading jmx_prometheus_javaagent                                        | `false`                                                                |
+| `prometheusExporter.netrcCreds`         | Name of the secret containing a .netrc file (key `netrc`) to use creds when downloading the jmx_prometheus_javaagent   | `""`                                                                   |
 | `prometheusExporter.webBeanPort`        | Port where the jmx_prometheus_javaagent exposes the metrics for the webBean                                             | `8000`                                                                 |
 | `prometheusExporter.ceBeanPort`         | Port where the jmx_prometheus_javaagent exposes the metrics for the ceBean                                              | `8001`                                                                 |
 | `prometheusExporter.downloadURL`        | Custom full download URL for the jmx_prometheus_javaagent.jar (overrides `prometheusExporter.version`)                 | `""`                                                                   |
@@ -1007,7 +1114,7 @@ The following table lists the configurable parameters of the SonarQube chart and
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | `jvmOpts`                      | (DEPRECATED) Values to add to `SONAR_WEB_JAVAOPTS`. Please set directly `SONAR_WEB_JAVAOPTS` or `sonar.web.javaOpts`                     | `""`             |
 | `jvmCeOpts`                    | (DEPRECATED) Values to add to `SONAR_CE_JAVAOPTS`. Please set directly `SONAR_CE_JAVAOPTS` or `sonar.ce.javaOpts`                        | `""`             |
-| `sonarqubeFolder`              | (DEPRECATED) Directory name of SonarQube, Due to 1-1 mapping between helm version and docker version, there is no need for configuration | `/opt/sonarqube` |
+| `sonarqubeFolder`              | (DEPRECATED) Must match the SonarQube image installation path. Do not change or unset it. A future release will replace this setting with a fixed path. Empty values use `/opt/sonarqube`. | `/opt/sonarqube` |
 | `sonarProperties`              | Custom `sonar.properties` key-value pairs (e.g., "sonarProperties.sonar.log.level=DEBUG")                                       | `None`           |
 | `sonarSecretProperties`        | Additional `sonar.properties` key-value pairs to load from a secret                                                                      | `None`           |
 | `sonarSecretKey`               | Name of existing secret used for settings encryption                                                                                     | `None`           |
@@ -1094,7 +1201,7 @@ See [Persistence](#persistence) for usage.
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `mcp.enabled`                          | Deploy the SonarQube MCP server alongside SonarQube                                                     | `false`                                                                |
 | `mcp.image.repository`                 | MCP container image repository                                                                           | `sonarsource/sonarqube-mcp`                                            |
-| `mcp.image.tag`                        | MCP container image tag                                                                                  | `"2026.5.2"`                                                           |
+| `mcp.image.tag`                        | MCP container image tag                                                                                  | `"2026.6.0"`                                                           |
 | `mcp.image.pullPolicy`                 | MCP image pull policy                                                                                    | `IfNotPresent`                                                         |
 | `mcp.image.pullSecrets`                | MCP image pull secrets                                                                                   | `[]`                                                                   |
 | `mcp.port`                             | Port the MCP server listens on                                                                           | `8080`                                                                 |
@@ -1134,7 +1241,7 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `vortexAnalysis.enabled`                        | Deploy Vortex and set `sonar.vortex.analysis.url` on the app nodes. When unset, defaults to `true` if `remediationAgent.enabled` is `true` | `null`                                                                 |
 | `vortexAnalysis.image.repository`               | Vortex image repository (required when enabled)                                                         | `"sonarsource/sonar-vortex"`                                           |
-| `vortexAnalysis.image.tag`                      | Vortex image tag | `"2026.5.2"` |
+| `vortexAnalysis.image.tag`                      | Vortex image tag | `"2026.6.0"` |
 | `vortexAnalysis.image.pullPolicy`               | Vortex image pull policy                                                                                | `IfNotPresent`                                                         |
 | `vortexAnalysis.image.pullSecret`               | imagePullSecret for the Vortex image                                                                    | `nil`                                                                  |
 | `vortexAnalysis.image.pullSecrets`              | imagePullSecrets for the Vortex image                                                                   | `nil`                                                                  |
@@ -1153,14 +1260,18 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `vortexAnalysis.autoscaling.manageReplicas`      | Set `false` to always omit `replicas` once autoscaling is enabled, even on the first apply — needed for GitOps tooling (Argo CD, Flux) | `true`                                                |
 | `vortexAnalysis.terminationGracePeriodSeconds`   | Pod grace period; ships unconditionally, independent of autoscaling                                      | `180`                                                                  |
 | `vortexAnalysis.storage.type`                   | Object storage backend for Vortex analysis context restoration (`SONAR_AGENTIC_STORAGE_TYPE`); `S3`, `FILESYSTEM`, `AZURE`, `GCS` or `NFS`; required | `S3`                                                       |
-| `vortexAnalysis.storage.bucket`                 | Bucket holding Vortex analysis context items (`SONAR_AGENTIC_STORAGE_BUCKET`); required for an object-store type, ignored for `FILESYSTEM`/`NFS` | `""`                                                        |
-| `vortexAnalysis.storage.region`                 | AWS region of the bucket (`SONAR_AGENTIC_STORAGE_REGION`); required for an object-store type, ignored for `FILESYSTEM`/`NFS` | `""`                                                        |
+| `vortexAnalysis.storage.bucket`                 | Bucket holding Vortex analysis context items (`SONAR_AGENTIC_STORAGE_BUCKET`); required for `S3` and `GCS`, ignored for `AZURE` and `FILESYSTEM`/`NFS` | `""`                                                        |
+| `vortexAnalysis.storage.region`                 | AWS region of the bucket (`SONAR_AGENTIC_STORAGE_REGION`); required for `S3` only | `""`                                                        |
 | `vortexAnalysis.storage.pathStyleAccess`        | Path-style S3 access (`SONAR_AGENTIC_STORAGE_PATH_STYLE_ACCESS`); `false` for AWS S3, `true` for most S3-compatible endpoints | `false`                                                     |
 | `vortexAnalysis.storage.endpoint`               | Custom S3-compatible endpoint (`SONAR_AGENTIC_STORAGE_ENDPOINT`, e.g. MinIO); blank for real AWS S3   | `""`                                                                   |
 | `vortexAnalysis.storage.filesystem.baseDir`     | Vortex's own directory (`SONAR_AGENTIC_STORAGE_FILESYSTEM_BASE_DIR`) when `type` is `FILESYSTEM`/`NFS` - a separate store from `agentOrchestrator.storage.filesystem.baseDir`, not required to match it; needs a matching `extraVolumeMounts` entry on this pod | `""`                     |
+| `vortexAnalysis.storage.azure.container`        | Azure Blob container (`SONAR_AGENTIC_STORAGE_AZURE_CONTAINER`) when `type` is `AZURE` | `""` |
+| `vortexAnalysis.storage.azure.connectionString` | Azure storage account connection string, kept in a Secret (`SONAR_AGENTIC_STORAGE_AZURE_CONNECTION_STRING`); ignored when `existingSecret` is set | `""` |
+| `vortexAnalysis.storage.gcs.projectId`          | GCP project id (`SONAR_AGENTIC_STORAGE_GCS_PROJECT_ID`) when `type` is `GCS`; blank resolves it from the credentials or environment | `""` |
+| `vortexAnalysis.storage.gcs.credentialsJson`    | GCS service-account key JSON, kept in a Secret (`SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON`); blank uses Application Default Credentials; ignored when `existingSecret` is set | `""` |
 | `vortexAnalysis.storage.accessKey`              | Inline access key for `endpoint` above; ignored when `existingSecret` is set                                      | `""`                                                                   |
 | `vortexAnalysis.storage.secretKey`              | Inline secret key for `endpoint` above; ignored when `existingSecret` is set                                      | `""`                                                                   |
-| `vortexAnalysis.storage.existingSecret`         | Existing secret providing `SONAR_AGENTIC_STORAGE_ACCESS_KEY` / `SONAR_AGENTIC_STORAGE_SECRET_KEY`                 | `""`                                                                   |
+| `vortexAnalysis.storage.existingSecret`         | Existing secret providing `SONAR_AGENTIC_STORAGE_ACCESS_KEY` / `SONAR_AGENTIC_STORAGE_SECRET_KEY` (`S3`), `SONAR_AGENTIC_STORAGE_AZURE_CONNECTION_STRING` (`AZURE`) or `SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON` (`GCS`) | `""`                                                                   |
 | `vortexAnalysis.serviceAccount.create`          | Create a dedicated ServiceAccount for the Vortex pod, independent of the top-level `serviceAccount`      | `false`                                                                |
 | `vortexAnalysis.serviceAccount.name`            | Name of that ServiceAccount; defaults to the Vortex fullname when `create` is true                       | `""`                                                                   |
 | `vortexAnalysis.serviceAccount.automountToken`  | Automount the ServiceAccount token into the pod; needed for IRSA                                                  | `false`                                                                |
@@ -1185,11 +1296,11 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `gvisor.handler`                                                 | containerd runtime handler the `RuntimeClass` targets                                                                                   | `runsc`                                                                        |
 | `gvisor.nodeSelector`                                            | `RuntimeClass` scheduling selector, and the label the installer applies when ready (set `null` to disable pinning)                      | `{gvisor.enabled: "true"}`                                                     |
 | `gvisor.installer.enabled`                                       | Deploy the privileged installer DaemonSet (requires `gvisor.enabled=true`)                                                              | `true`                                                                        |
-| `gvisor.installer.image.repository`                              | Installer image repository                                                                                                              | `debian`                                                                       |
-| `gvisor.installer.image.tag`                                     | Installer image tag (human-readable; ignored once `digest` is set)                                                                      | `stable-slim`                                                                  |
-| `gvisor.installer.image.digest`                                  | Pinned installer image digest, for a reproducible pull; blank falls back to `repository:tag`                                            | pinned `debian:stable-slim` digest                                             |
+| `gvisor.installer.image.repository`                              | Installer image repository; from release `20260721` it must provide `tar` with bzip2 support                                            | `alpine`                                                                       |
+| `gvisor.installer.image.tag`                                     | Installer image tag (human-readable; ignored once `digest` is set)                                                                      | `3.24.4`                                                                       |
+| `gvisor.installer.image.digest`                                  | Pinned installer image digest, for a reproducible pull; blank falls back to `repository:tag`                                            | pinned `alpine:3.24.4` digest                                                  |
 | `gvisor.installer.image.pullPolicy`                              | Installer image pull policy                                                                                                              | `IfNotPresent`                                                                 |
-| `gvisor.installer.runscVersion`                                  | Pinned gVisor release to install                                                                                                        | `"20260706"`                                                                   |
+| `gvisor.installer.runscVersion`                                  | Pinned gVisor release to install (`YYYYMMDD` or `YYYYMMDD.N`, quoted); from `20260721` the installer uses `gvisor.tar.bz2`, earlier releases the separate `runsc` files | `"20261116"`                                                                   |
 | `gvisor.installer.containerdConfigPath`                          | Path to the node's containerd config                                                                                                    | `/etc/containerd/config.toml`                                                  |
 | `gvisor.installer.runscConfig.network`                           | `runsc` network mode written to `runsc.toml`                                                                                            | `host`                                                                         |
 | `gvisor.installer.runscConfig.overlay2`                          | `runsc` overlay2 setting written to `runsc.toml`                                                                                        | `root:self,size=50g`                                                           |
@@ -1217,9 +1328,19 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `<hunterAgent\|remediationAgent>.serviceAccount.automountToken`  | Automount the ServiceAccount token into the pod; needed for IRSA                                                                          | `false`                                                                        |
 | `<hunterAgent\|remediationAgent>.serviceAccount.annotations`     | Annotations for that ServiceAccount (e.g. an IRSA role ARN)                                                                              | `{}`                                                                           |
 | `agentOrchestrator.image.repository`                                  | Agent Orchestrator image repository (required when enabled)                                                                              | `"sonarsource/sonarqube-agent-orchestrator"`                                   |
-| `agentOrchestrator.image.tag`                                         | Agent Orchestrator image tag                                                                                                             | `"2026.5.6"` |
+| `agentOrchestrator.image.tag`                                         | Agent Orchestrator image tag                                                                                                             | `"2026.6.0"` |
 | `agentOrchestrator.image.pullPolicy`                                  | Agent Orchestrator image pull policy                                                                                                     | `IfNotPresent`                                                                 |
 | `agentOrchestrator.image.pullSecrets`                                 | imagePullSecrets for the orchestrator image                                                                                              | `nil`                                                                          |
+| `hunterAgent.image.repository`                                        | Hunter Agent image repository (required when enabled)                                                                                    | `"sonarsource/sonarqube-hunter-agent"`                                         |
+| `hunterAgent.image.tag`                                               | Hunter Agent image tag                                                                                                                   | `"2026.6.0"` |
+| `hunterAgent.image.pullPolicy`                                        | Hunter Agent image pull policy                                                                                                           | `IfNotPresent`                                                                 |
+| `hunterAgent.image.pullSecret`                                        | imagePullSecret for the Hunter Agent image                                                                                               | `nil`                                                                          |
+| `hunterAgent.image.pullSecrets`                                       | imagePullSecrets for the Hunter Agent image                                                                                              | `nil`                                                                          |
+| `remediationAgent.image.repository`                                   | Remediation Agent image repository (required when enabled)                                                                               | `"sonarsource/sonarqube-remediation-agent"`                                    |
+| `remediationAgent.image.tag`                                          | Remediation Agent image tag                                                                                                              | `"2026.6.0"` |
+| `remediationAgent.image.pullPolicy`                                   | Remediation Agent image pull policy                                                                                                      | `IfNotPresent`                                                                 |
+| `remediationAgent.image.pullSecret`                                   | imagePullSecret for the Remediation Agent image                                                                                          | `nil`                                                                          |
+| `remediationAgent.image.pullSecrets`                                  | imagePullSecrets for the Remediation Agent image                                                                                         | `nil`                                                                          |
 | `agentOrchestrator.port`                                              | Port the orchestrator listens on (also set as `SERVER_PORT`)                                                                             | `8080`                                                                         |
 | `agentOrchestrator.replicaCount`                                      | Orchestrator replica count                                                                                                               | `1`                                                                            |
 | `agentOrchestrator.revisionHistoryLimit`                              | How many old ReplicaSets to retain; blank uses the Kubernetes default (`10`)                                                              | `""`                                                                           |
@@ -1241,15 +1362,19 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `agentOrchestrator.coreDb.username`                                   | CORE DB user (`CORE_DB_USERNAME`); blank = `jdbcOverwrite.jdbcUsername`                                                                  | `""`                                                                           |
 | `agentOrchestrator.coreDb.passwordSecretName`                         | Secret holding the CORE DB password (`CORE_DB_PASSWORD`); blank = the `jdbcOverwrite`-derived secret. Point at a raw-password secret if SonarQube's is encrypted/unavailable | `""`                                                                           |
 | `agentOrchestrator.coreDb.passwordSecretKey`                          | Key within `coreDb.passwordSecretName`; blank = the `jdbcOverwrite`-derived key                                                          | `""`                                                                           |
-| `agentOrchestrator.storage.type`                                      | Storage backend (`SONAR_AGENTIC_ORCHESTRATOR_STORAGE_TYPE`): `S3`, `FILESYSTEM` or `NFS`                                                 | `S3`                                                                           |
+| `agentOrchestrator.storage.type`                                      | Storage backend (`SONAR_AGENTIC_ORCHESTRATOR_STORAGE_TYPE`): `S3`, `FILESYSTEM`, `NFS`, `AZURE` or `GCS`                                | `S3`                                                                           |
 | `agentOrchestrator.storage.endpoint`                                  | Object-storage endpoint; blank = real AWS S3 regional endpoint                                                                           | `""`                                                                           |
 | `agentOrchestrator.storage.region`                                    | Object-storage region                                                                                                                    | `us-east-1`                                                                    |
 | `agentOrchestrator.storage.bucket`                                    | Object-storage bucket for the shared job artifacts (required for an object-store type, ignored for `FILESYSTEM`/`NFS`)                    | `agent-jobs`                                                                 |
 | `agentOrchestrator.storage.pathStyle`                                 | Path-style addressing (`true` for MinIO, `false` for AWS S3)                                                                             | `true`                                                                         |
 | `agentOrchestrator.storage.accessKey`                                 | Inline S3 access key; leave blank for credential-less access (pod IAM role / IRSA)                                                       | `""`                                                                           |
 | `agentOrchestrator.storage.secretKey`                                 | Inline S3 secret key; leave blank for credential-less access                                                                             | `""`                                                                           |
-| `agentOrchestrator.storage.existingSecret`                            | Existing secret providing `AGENTIC_STORAGE_ACCESS_KEY` / `AGENTIC_STORAGE_SECRET_KEY`                                                     | `""`                                                                           |
+| `agentOrchestrator.storage.existingSecret`                            | Existing secret providing `AGENTIC_STORAGE_ACCESS_KEY` / `AGENTIC_STORAGE_SECRET_KEY` (`S3`), `SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONNECTION_STRING` (`AZURE`) or `SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_CREDENTIALS_JSON` (`GCS`) | `""`                                                                           |
 | `agentOrchestrator.storage.filesystem.baseDir`                        | Shared agent-jobs directory (`SONAR_AGENTIC_ORCHESTRATOR_STORAGE_FILESYSTEM_BASE_DIR`) when `type` is `FILESYSTEM`/`NFS`, mounted at its root here; each of `hunterAgent`/`remediationAgent` mounts only its own `subPath` at the matching `extraVolumeMounts` entry on this pod. Not related to `vortexAnalysis.storage.filesystem.baseDir`, which is Vortex's own, separate store | `""`             |
+| `agentOrchestrator.storage.azure.container`                           | Azure Blob container (`SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONTAINER`) when `type` is `AZURE`; `bucket` is not used                | `""`                                                                           |
+| `agentOrchestrator.storage.azure.connectionString`                    | Azure storage account connection string, kept in a Secret (`SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONNECTION_STRING`); ignored when `existingSecret` is set | `""`                                  |
+| `agentOrchestrator.storage.gcs.projectId`                             | GCP project id (`SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_PROJECT_ID`) when `type` is `GCS`; blank resolves it from the credentials or environment | `""`                                       |
+| `agentOrchestrator.storage.gcs.credentialsJson`                       | GCS service-account key JSON, kept in a Secret (`SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_CREDENTIALS_JSON`); blank uses Application Default Credentials; ignored when `existingSecret` is set | `""`                  |
 | `agentOrchestrator.github.apiBaseUrl`                                 | `AGENTIC_GITHUB_API_BASE_URL`; blank = the orchestrator's default (real api.github.com)                                                  | `""`                                                                           |
 | `agentOrchestrator.env`                                               | Extra env vars for the orchestrator container, appended after the chart-set env                                                          | `[]`                                                                           |
 | `agentOrchestrator.extraVolumes`                                      | Extra volumes for the orchestrator pod - e.g. the shared agent-jobs volume (mounted at its root here; `hunterAgent`/`remediationAgent` each mount only their own `subPath` - see `storage.filesystem.baseDir` above) | `[]`                    |
@@ -1261,8 +1386,7 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `agentOrchestrator.autoscaling.behavior`                              | Raw `autoscaling/v2` HPA `behavior:` pass-through                                                                                         | `scaleDown.stabilizationWindowSeconds: 300`                                    |
 | `agentOrchestrator.autoscaling.manageReplicas`                        | Set `false` to always omit `replicas` once autoscaling is enabled, even on the first apply — needed for GitOps tooling (Argo CD, Flux)         | `true`                                                                         |
 | `<hunterAgent\|remediationAgent>.image.repository`               | Agent image repository (required when the agent is enabled)                                                                              | `"sonarsource/sonarqube-hunter-agent"` / `"sonarsource/sonarqube-remediation-agent"` |
-| `hunterAgent.image.tag`                                          | Hunter Agent image tag                                                                                                                   | `"2026.5.2"` |
-| `remediationAgent.image.tag`                                     | Remediation Agent image tag                                                                                                              | `"2026.5.2"` |
+| `<hunterAgent\|remediationAgent>.image.tag`                      | Agent image tag                                                                                                                          | Hunter: `"2026.6.0"`; Remediation: `"2026.6.0"` |
 | `<hunterAgent\|remediationAgent>.image.pullPolicy`               | Agent image pull policy                                                                                                                  | `IfNotPresent`                                                                 |
 | `<hunterAgent\|remediationAgent>.port`                           | Agent container / Service port                                                                                                           | `8090`                                                                         |
 | `<hunterAgent\|remediationAgent>.replicaCount`                   | Agent replica count (`>1` enables L4 429 re-routing across replicas)                                                                     | `1`                                                                            |
@@ -1380,7 +1504,7 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `account.securityContext`           | (DEPRECATED) SecurityContext for change-password-hook. Please use `setAdminPassword.securityContext` instead.                                                                  | [Restricted podSecurityStandard](#kubernetes---pod-security-standards) |
 | `curlContainerImage`                | (DEPRECATED) Curl container image. Please use `setAdminPassword.image` instead.                                                                                                | `"image.repository":"image.tag"`                                       |
 | `adminJobAnnotations`               | (DEPRECATED) Custom annotations for admin hook Job. Please use `setAdminPassword.annotations` instead.                                                                         | `{}`                                                                   |
-| `terminationGracePeriodSeconds`     | Configuration of `terminationGracePeriodSeconds`                                                                                                                               | `60`                                                                   |
+| `terminationGracePeriodSeconds`     | Pod grace period in seconds (minimum 0, 0 stops the pod immediately). Unset uses the Kubernetes default (30s) | `nil` |
 
 For overriding variables see: [Customizing the chart](https://helm.sh/docs/intro/using_helm/#customizing-the-chart-before-installing)
 

@@ -19,9 +19,10 @@ endpoint); each metric is stored as its own stream, named after the metric.
 | [kube-scheduler](#8-kube-scheduler) | Gateway | 30s | Scheduling latency, queue depth |
 | [kube-controller-manager](#9-kube-controller-manager) | Gateway | 30s | Reconciliation errors, queue depth |
 | [prometheus-autodiscovery](#10-prometheus-autodiscovery) | Gateway | 30s | Any annotated pod's custom metrics |
-| [k8s_cluster](#11-k8s-cluster) | Gateway | 10s | Cluster-level resource usage/conditions |
+| [k8s_cluster](#11-k8s-cluster) | Gateway | 30s | Node allocatable CPU and memory |
 | [servicegraph](#12-service-graph) | Gateway | off by default | Service-to-service call metrics |
 | [eBPF network flows](#13-ebpf-network-flows) | eBPF DaemonSet (per node) | off by default | Bytes between workloads, any TCP or UDP protocol |
+| [eBPF failed connections](#14-ebpf-failed-connections) | eBPF DaemonSet (per node) | on with network flows | Failed TCP connects between workloads, with reason |
 
 ---
 
@@ -137,6 +138,8 @@ Only filesystem IOPS metrics are kept (all others dropped):
 
 > Metrics with no `pod` label (host-level cgroups) are dropped.
 
+> These series carry no `service.name`. The job is renamed to `kubelet`, and the prometheus receiver would otherwise stamp that as the service of every container. The gateway's `transform/drop_scrape_job_service` processor removes it (see section 4).
+
 ---
 
 ## 4. Kube-State-Metrics
@@ -144,6 +147,8 @@ Only filesystem IOPS metrics are kept (all others dropped):
 **Receiver:** `prometheus` (job: `kube-state-metrics`)
 **Interval:** 30s
 **Endpoint:** `kube-state-metrics.kube-system.svc.cluster.local:8080`
+
+> **No `service.name` on these series.** The prometheus receiver sets `service.name` to the scrape job's name and `service.instance.id` to the target. Every series here describes some other pod or workload, so `kube-state-metrics` would be the wrong service for all of them, and service correlation (for example from a pod alert to that workload's logs and traces) would search for the exporter instead. The gateway's `transform/drop_scrape_job_service` processor removes both attributes from this job and from cadvisor's `kubelet` job. Use the `namespace` and `pod` labels to identify the workload. OTLP data and the other scrape jobs keep their `service.name`.
 
 ### Pods
 
@@ -431,41 +436,42 @@ annotations:
 
 ## 11. K8s Cluster
 
-**Receiver:** `k8s_cluster`
-**Interval:** 10s
+**Receiver:** `k8s_cluster` (pipeline `metrics/k8s_cluster`)
+**Interval:** 30s
+**Source:** Kubernetes API
 
-Cluster-level resource allocation metrics from the Kubernetes API:
+Node capacity, to divide kubeletstats node usage (section 2) by.
 
 | Metric | Description |
 |--------|-------------|
-| `k8s.node.condition_ready` | Node Ready condition (1=true, 0=false) |
-| `k8s.node.condition_memory_pressure` | Node MemoryPressure condition |
-| `k8s.node.condition_disk_pressure` | Node DiskPressure condition |
-| `k8s.node.condition_pid_pressure` | Node PIDPressure condition |
-| `k8s.node.allocatable_cpu` | Allocatable CPU on the node |
-| `k8s.node.allocatable_memory` | Allocatable memory on the node |
-| `k8s.node.allocatable_storage` | Allocatable storage on the node |
-| `k8s.deployment.available` | Available replicas in a deployment |
-| `k8s.deployment.desired` | Desired replicas in a deployment |
-| `k8s.replicaset.available` | Available replicas in a replicaset |
-| `k8s.replicaset.desired` | Desired replicas in a replicaset |
-| `k8s.daemonset.ready_nodes` | Ready nodes for a daemonset |
-| `k8s.daemonset.desired_scheduled_nodes` | Desired scheduled nodes |
-| `k8s.daemonset.current_scheduled_nodes` | Currently scheduled nodes |
-| `k8s.daemonset.misscheduled_nodes` | Misscheduled nodes |
-| `k8s.statefulset.ready_replicas` | Ready replicas in a statefulset |
-| `k8s.statefulset.desired_replicas` | Desired replicas |
-| `k8s.namespace.phase` | Namespace phase (1=active, 0=terminating) |
-| `k8s.pod.phase` | Pod phase encoded as numeric value |
-| `k8s.container.ready` | Container readiness (1=ready, 0=not) |
-| `k8s.container.restarts` | Container restart count |
-| `k8s.cronjob.active_jobs` | Active jobs for a CronJob |
-| `k8s.hpa.current_replicas` | Current HPA replica count |
-| `k8s.hpa.desired_replicas` | Desired HPA replica count |
-| `k8s.hpa.max_replicas` | HPA max replica limit |
-| `k8s.hpa.min_replicas` | HPA min replica limit |
+| `k8s.node.allocatable_cpu` | Allocatable CPU on the node, in cores |
+| `k8s.node.allocatable_memory` | Allocatable memory on the node, in bytes |
 
-> Note: `k8s.container.cpu_limit/request` and `k8s.container.memory_limit/request` are **disabled** (redundant with kubeletstats).
+Node utilization in percent (PromQL):
+
+```promql
+# CPU
+100 * max by (k8s_cluster, k8s_node_name) (k8s_node_cpu_usage)
+    / max by (k8s_cluster, k8s_node_name) (k8s_node_allocatable_cpu)
+
+# Memory
+100 * max by (k8s_cluster, k8s_node_name) (k8s_node_memory_working_set)
+    / max by (k8s_cluster, k8s_node_name) (k8s_node_allocatable_memory)
+```
+
+The two sides carry different labels (kubeletstats adds `host_name` and `os_type`, and each
+has its own `instrumentation_library_name`), so a plain division matches nothing: aggregate
+both sides to the node first. Allocatable is node capacity minus what the kubelet reserves
+for the system, so usage can exceed it and the result can go over 100.
+
+kube-state-metrics (section 4) also reports allocatable, as `kube_node_status_allocatable`,
+but labels the node `node` instead of `k8s_node_name`.
+
+The `filter/k8s_cluster_allocatable` processor drops the receiver's other metrics (node
+conditions, pods, containers, workloads), which kube-state-metrics already covers. To keep
+them, remove it from `gateway.service.pipelines.metrics/k8s_cluster.processors`. The filter
+does not reduce the receiver's own work: it still lists and watches pods, ReplicaSets and
+other workload objects across the cluster.
 
 ---
 
@@ -590,3 +596,54 @@ the flows. It is not an end of the flow: the eBPF pods use the node's network, a
 values seen were the node's pod-network bridge or overlay address (e.g. `cni0` or
 `flannel.1`), not a pod's.
 
+---
+
+## 14. eBPF Failed Connections
+
+**Receiver:** `obi` in the eBPF DaemonSet (`<fullname>-ebpf`), with `ebpf.enabled: true` and `ebpf.network.enabled: true`; off with `ebpf.network.failedConnections: false`
+**Source:** eBPF tracepoint on TCP socket state changes on the reporting node (the client's node for failed connects)
+
+| Metric | Description |
+|--------|-------------|
+| `obi.stat.tcp.failed.connections` | TCP connections that failed, by reason (cumulative counter). Queried as `obi_stat_tcp_failed_connections` |
+
+**Labels:**
+
+| Label | Values |
+|-------|--------|
+| `reason` | `refused` (RST to the SYN: nothing listens, or a reject rule), `reset`, `timed-out`, `host-unreachable`, `net-unreachable`, `unknown` (the application closed the socket before the network answered), `other` |
+| `network_tcp_handshake_role` | `client`, `server` or `unknown` |
+| `k8s_src_owner_name`, `k8s_dst_owner_name` | Owning workload, as in [§13](#13-ebpf-network-flows) |
+| `k8s_src_owner_type`, `k8s_dst_owner_type` | As in §13, including its CronJob and Deployment guesses |
+| `k8s_src_namespace`, `k8s_dst_namespace` | Namespace; empty for nodes and outside addresses |
+| `host_id` | Machine ID of the node that reported the failure (not the node name) |
+| `k8s_cluster_name` | From OBI; often empty (filled only from eksctl, AKS or Cluster API node labels). Use `k8s_cluster` |
+| `k8s_cluster` | From `k8sCluster` |
+
+IP addresses and ports are not included, which keeps the number of series low.
+
+A connection that a NetworkPolicy silently drops shows as `timed-out` after the kernel's
+connect timeout (about 127 s by default), or as `unknown` when the application gives up
+first; a reject or no listener shows as `refused`. The counter cannot tell a policy drop
+from a dead destination or a firewall. Observed on a kind cluster with Calico: a client
+behind a default-deny ingress policy produced `unknown` with a 3 s connect timeout and
+`timed-out` when it waited for the kernel; a port with no listener produced `refused`.
+
+A connect through a Service ClusterIP names the Service (`k8s_dst_owner_type="Service"`),
+not the workload behind it, as in §13.
+
+Rows with `network_tcp_handshake_role="server"` do not exist for dropped SYNs: the server
+never sees them. The client's node reports each attempt once, so no `max` across `host_id`
+is needed; `sum` the rows. Server and `unknown` roles appear on errors of established
+connections, reported by the node of the end that saw the error, so keep the `client`
+filter when counting connect attempts.
+
+`reset` and some `timed-out` rows come from established connections the kernel closed with
+an error, not from connect attempts. For "could not connect", filter `reason!="reset"`.
+Failed connects per source and destination over 15 minutes:
+
+```promql
+sum by (k8s_cluster, k8s_src_namespace, k8s_src_owner_name, k8s_dst_namespace, k8s_dst_owner_name, reason) (
+  increase(obi_stat_tcp_failed_connections{network_tcp_handshake_role="client", reason!="reset"}[15m])
+)
+```

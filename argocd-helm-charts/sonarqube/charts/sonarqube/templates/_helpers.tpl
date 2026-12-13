@@ -1,3 +1,8 @@
+{{/* SonarQube installation directory in the application and search images. */}}
+{{- define "sonarqube.folder" -}}
+{{- default "/opt/sonarqube" .Values.sonarqubeFolder -}}
+{{- end -}}
+
 {{/* vim: set filetype=mustache: */}}
 {{/*
 Expand the name of the chart.
@@ -46,7 +51,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/part-of: sonarqube
 app.kubernetes.io/component: {{ include "sonarqube.fullname" . }}
-app.kubernetes.io/version: {{ (tpl (include "image.tag" .) . ) | trunc 63 | trimSuffix "-" | quote }}
+app.kubernetes.io/version: {{ include "sonarqube.versionLabel" (tpl (include "image.tag" .) .) | quote }}
+{{- end -}}
+
+{{/*
+Turn an image tag into a valid label value: drop any "@<digest>" suffix, truncate to 63 chars
+and strip trailing non-alphanumerics. Takes the tag string as context.
+*/}}
+{{- define "sonarqube.versionLabel" -}}
+{{- regexReplaceAll "[^A-Za-z0-9]+$" (regexReplaceAll "@.*$" . "" | trunc 63) "" -}}
 {{- end -}}
 
 {{/*
@@ -161,6 +174,7 @@ Set sonarqube.jvmOpts
 */}}
 {{- define "sonarqube.jvmOpts" -}}
 {{- $tempJvm := .Values.jvmOpts | default "" -}}
+{{- $folder := include "sonarqube.folder" . -}}
 {{- if and .Values.sonarProperties (hasKey (.Values.sonarProperties) "sonar.web.javaOpts")}}
 {{- $tempJvm = trim (printf "%s %s" $tempJvm (get .Values.sonarProperties "sonar.web.javaOpts" | default "")) -}}
 {{- else if .Values.env -}}
@@ -171,11 +185,11 @@ Set sonarqube.jvmOpts
 {{- end -}}
 {{- end -}}
 {{- if and .Values.caCerts.enabled .Values.prometheusExporter.enabled -}}
-{{ printf "-javaagent:%s/data/jmx_prometheus_javaagent.jar=%d:%s/conf/prometheus-config.yaml -Djavax.net.ssl.trustStore=%s/certs/cacerts %s" .Values.sonarqubeFolder (int .Values.prometheusExporter.webBeanPort) .Values.sonarqubeFolder .Values.sonarqubeFolder $tempJvm | trim }}
+{{ printf "-javaagent:%s/data/jmx_prometheus_javaagent.jar=%d:%s/conf/prometheus-config.yaml -Djavax.net.ssl.trustStore=%s/certs/cacerts %s" $folder (int .Values.prometheusExporter.webBeanPort) $folder $folder $tempJvm | trim }}
 {{- else if .Values.caCerts.enabled -}}
-{{ printf "-Djavax.net.ssl.trustStore=%s/certs/cacerts %s" .Values.sonarqubeFolder $tempJvm | trim }}
+{{ printf "-Djavax.net.ssl.trustStore=%s/certs/cacerts %s" $folder $tempJvm | trim }}
 {{- else if .Values.prometheusExporter.enabled -}}
-{{ printf "-javaagent:%s/data/jmx_prometheus_javaagent.jar=%d:%s/conf/prometheus-config.yaml %s" .Values.sonarqubeFolder (int .Values.prometheusExporter.webBeanPort) .Values.sonarqubeFolder $tempJvm | trim }}
+{{ printf "-javaagent:%s/data/jmx_prometheus_javaagent.jar=%d:%s/conf/prometheus-config.yaml %s" $folder (int .Values.prometheusExporter.webBeanPort) $folder $tempJvm | trim }}
 {{- else -}}
 {{ printf "%s" $tempJvm }}
 {{- end -}}
@@ -186,6 +200,7 @@ Set sonarqube.jvmCEOpts
 */}}
 {{- define "sonarqube.jvmCEOpts" -}}
 {{- $tempJvm := .Values.jvmCeOpts | default "" -}}
+{{- $folder := include "sonarqube.folder" . -}}
 {{- if and .Values.sonarProperties (hasKey (.Values.sonarProperties) "sonar.ce.javaOpts")}}
 {{- $tempJvm = trim (printf "%s %s" $tempJvm (get .Values.sonarProperties "sonar.ce.javaOpts" | default "")) -}}
 {{- else if .Values.env -}}
@@ -196,11 +211,11 @@ Set sonarqube.jvmCEOpts
 {{- end -}}
 {{- end -}}
 {{- if and .Values.caCerts.enabled .Values.prometheusExporter.enabled -}}
-{{ printf "-javaagent:%s/data/jmx_prometheus_javaagent.jar=%d:%s/conf/prometheus-ce-config.yaml -Djavax.net.ssl.trustStore=%s/certs/cacerts %s" .Values.sonarqubeFolder (int .Values.prometheusExporter.ceBeanPort) .Values.sonarqubeFolder .Values.sonarqubeFolder $tempJvm | trim }}
+{{ printf "-javaagent:%s/data/jmx_prometheus_javaagent.jar=%d:%s/conf/prometheus-ce-config.yaml -Djavax.net.ssl.trustStore=%s/certs/cacerts %s" $folder (int .Values.prometheusExporter.ceBeanPort) $folder $folder $tempJvm | trim }}
 {{- else if .Values.caCerts.enabled -}}
-{{ printf "-Djavax.net.ssl.trustStore=%s/certs/cacerts %s" .Values.sonarqubeFolder $tempJvm | trim }}
+{{ printf "-Djavax.net.ssl.trustStore=%s/certs/cacerts %s" $folder $tempJvm | trim }}
 {{- else if .Values.prometheusExporter.enabled -}}
-{{ printf "-javaagent:%s/data/jmx_prometheus_javaagent.jar=%d:%s/conf/prometheus-ce-config.yaml %s" .Values.sonarqubeFolder (int .Values.prometheusExporter.ceBeanPort) .Values.sonarqubeFolder $tempJvm | trim }}
+{{ printf "-javaagent:%s/data/jmx_prometheus_javaagent.jar=%d:%s/conf/prometheus-ce-config.yaml %s" $folder (int .Values.prometheusExporter.ceBeanPort) $folder $tempJvm | trim }}
 {{- else -}}
 {{ printf "%s" $tempJvm }}
 {{- end -}}
@@ -517,6 +532,31 @@ Usage: {{ include "sonarqube.gvisor.enabled" . }}
 */}}
 {{- define "sonarqube.gvisor.enabled" -}}
 {{- and .Values.gvisor.enabled (not .Values.OpenShift.enabled) (or .Values.hunterAgent.enabled .Values.remediationAgent.enabled) -}}
+{{- end -}}
+
+{{/*
+gvisor.installer.runscVersion as a release name (YYYYMMDD or YYYYMMDD.N); fails on anything else.
+Usage: {{ include "sonarqube.gvisor.release" . }}
+*/}}
+{{- define "sonarqube.gvisor.release" -}}
+{{- $v := .Values.gvisor.installer.runscVersion -}}
+{{- if or (kindIs "float64" $v) (kindIs "int64" $v) (kindIs "int" $v) -}}
+{{- $v = printf "%d" (int64 $v) -}}
+{{- end -}}
+{{- $v = toString $v -}}
+{{- if not (regexMatch "^[0-9]{8}([.][0-9]+)?$" $v) -}}
+{{- fail (printf "gvisor.installer.runscVersion must be a gVisor release such as 20261116 or 20261116.0, got %q" $v) -}}
+{{- end -}}
+{{- $v -}}
+{{- end -}}
+
+{{/*
+"true" when the gVisor release ships gvisor.tar.bz2 (20260721 and later), else "false".
+20260721 is the first release published with gvisor.tar.bz2 (x86_64 and aarch64); 20260714 has only the separate files.
+Usage: {{ include "sonarqube.gvisor.archive" . }}
+*/}}
+{{- define "sonarqube.gvisor.archive" -}}
+{{- ge (atoi (substr 0 8 (include "sonarqube.gvisor.release" .))) 20260721 -}}
 {{- end -}}
 
 {{/*
@@ -1238,7 +1278,7 @@ one neutral path since they're three different base images; SQS keeps its materi
 sonarqubeFolder alongside the existing secret/ mount.
 */}}
 {{- define "sonarqube.agentic.keyDir" -}}/etc/agentic/keys{{- end -}}
-{{- define "sonarqube.agentic.sqsKeyDir" -}}{{ .Values.sonarqubeFolder }}/agentic-keys{{- end -}}
+{{- define "sonarqube.agentic.sqsKeyDir" -}}{{ include "sonarqube.folder" . }}/agentic-keys{{- end -}}
 
 {{/*
 The key directory for one consumer - sqsKeyDir on the application nodes, the neutral keyDir
@@ -1350,7 +1390,7 @@ Parameters (dict): ctx, consumer.
 Where the operator-provided instance secret is mounted on SQS, and the file it's projected to.
 Projected to a fixed filename so the mount path doesn't change with agenticSigningSecret.key.
 */}}
-{{- define "sonarqube.agentic.sqsSecretDir" -}}{{ .Values.sonarqubeFolder }}/agentic-secret{{- end -}}
+{{- define "sonarqube.agentic.sqsSecretDir" -}}{{ include "sonarqube.folder" . }}/agentic-secret{{- end -}}
 {{- define "sonarqube.agentic.sqsSecretFile" -}}{{ include "sonarqube.agentic.sqsSecretDir" . }}/instance-secret{{- end -}}
 
 {{/*
@@ -1784,4 +1824,39 @@ User-provided properties take precedence.
 {{- range $key, $val := $agentHealthProps }}{{- $_ := set $merged $key $val }}{{- end -}}
 {{- range $key, $val := $userProps }}{{- $_ := set $merged $key $val }}{{- end -}}
 {{- toYaml $merged -}}
+{{- end -}}
+
+{{/*
+Ingress rule for traffic that reaches SonarQube through an Ingress controller or a Gateway API data
+plane. Those run in their own namespace, so the peer is a namespaceSelector; a podSelector alone only
+matches the release namespace.
+A rule is rendered only when the user says where the entry point runs. The peer is, in order:
+  - networkPolicy.ingressController, verbatim. This is required for ingress.enabled and also covers
+    an Ingress or Gateway this chart does not create;
+  - httproute.enabled with httproute.gatewayNamespace set to a namespace other than the release one.
+Otherwise no rule is rendered and NOTES.txt warns: the controller's namespace is unknown, and guessing
+(every namespace, or the release namespace, which also holds the Hunter runtime) would let other
+callers skip the Ingress/Gateway.
+Output is unindented and empty when no rule applies; callers should pipe through `nindent`.
+Usage: {{- with include "sonarqube.networkPolicy.entryPointRule" . }}{{ . | nindent 4 }}{{- end }}
+*/}}
+{{- define "sonarqube.networkPolicy.entryPointRule" -}}
+{{- $controller := .Values.networkPolicy.ingressController -}}
+{{- $gatewayNamespace := .Values.httproute.gatewayNamespace -}}
+{{- $peer := dict -}}
+{{- if $controller -}}
+{{- if not $controller.namespaceSelector -}}
+{{- fail "networkPolicy.ingressController.namespaceSelector is required: a podSelector alone matches pods in the release namespace, including the Hunter runtime." -}}
+{{- end -}}
+{{- $peer = $controller -}}
+{{- else if and .Values.httproute.enabled $gatewayNamespace (ne $gatewayNamespace .Release.Namespace) -}}
+{{- $peer = dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $gatewayNamespace)) -}}
+{{- end -}}
+{{- if $peer -}}
+- from:
+    - {{- toYaml $peer | nindent 6 }}
+  ports:
+    - port: {{ .Values.service.internalPort }}
+      protocol: TCP
+{{- end -}}
 {{- end -}}
