@@ -1,0 +1,47 @@
+suite: ingress
+release:
+  name: test
+templates:
+  - templates/ingress.yaml
+
+tests:
+  - it: renders no ingress by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an ingress without rules when the vuls-server route is off
+    set:
+      ingress.enabled: true
+    asserts:
+      - isKind:
+          of: Ingress
+      - isNullOrEmpty:
+          path: spec.rules
+
+  - it: routes the host to the vuls-server service on its port
+    set:
+      ingress.enabled: true
+      ingress.vulsServer.enabled: true
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: chart-example.local
+      - equal:
+          path: spec.rules[0].http.paths[0].path
+          value: /vuls
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service.name
+          value: test-vuls-dictionary-vuls-server
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service.port.number
+          value: 5515
+
+  - it: renders no rules when vulsServer itself is disabled
+    set:
+      ingress.enabled: true
+      ingress.vulsServer.enabled: true
+      vulsServer.enabled: false
+    asserts:
+      - isNullOrEmpty:
+          path: spec.rules
