@@ -3,12 +3,12 @@
 ## Long-term metrics in KubeAid
 
 Grafana Mimir is long-term, horizontally scalable storage for Prometheus metrics. It does **not** replace
-[`kube-prometheus`](../../docs/kubeaid/prometheus-configuration.md): Prometheus keeps scraping and evaluating alerts,
-and remote-writes every sample to Mimir. Grafana then queries Mimir for history Prometheus no longer keeps
-locally, or for several clusters at once.
+[`kube-prometheus`](../../docs/kubeaid/prometheus-configuration.md): Prometheus keeps scraping, and remote-writes
+every sample to Mimir. Grafana then queries Mimir for history Prometheus no longer keeps locally, or for several
+clusters at once.
 
-You need it when local Prometheus retention is not enough, or when several clusters should be queried from one
-place. A single cluster with a few weeks of retention does not need it.
+You need it when local Prometheus retention is not enough, when Prometheus is sharded, or when several clusters
+should be queried from one place. A single cluster with a few weeks of retention does not need it.
 
 The chart wraps the upstream [`mimir-distributed`](https://grafana.com/docs/helm-charts/mimir-distributed/latest/)
 chart, so every value goes under the `mimir-distributed:` key.
@@ -17,40 +17,53 @@ chart, so every value goes under the `mimir-distributed:` key.
 
 ## What you get by default
 
-The defaults are the upstream ones, with resource names pinned to `mimir-*` (`fullnameOverride: mimir`):
-
-- **Ingest storage architecture** - distributors write to a bundled Kafka, ingesters consume from it
+- **Classic architecture** - distributors push straight to ingesters, which keep a write-ahead log on a PVC. The
+  ingest storage architecture (Kafka) is off. Mimir 3 still supports the classic architecture, but it is set to be
+  deprecated in a future release. The ingest storage architecture needs a Kafka cluster, which `strimzi` can manage
 - **Zone-aware ingesters and store-gateways** (`zone-a`, `zone-b`, `zone-c`), rolled out by the bundled
-  rollout-operator
-- **Nginx gateway** (`mimir-gateway`) in front of everything, so Prometheus and Grafana have one address
-- **Single tenant by default** - the gateway fills in `X-Scope-OrgID: anonymous` when a client sends none
-- **The chart's bundled MinIO** as object storage, one standalone pod on a 5Gi PVC
+  rollout-operator. The zones are spread over nodes (`topologyKey: kubernetes.io/hostname`), so you need at least
+  three schedulable nodes
+- **S3 object storage** for blocks and ruler data, with `SSE-S3` server-side encryption. You supply the bucket and
+  the credentials, see below
+- **180 day retention** (`compactor_blocks_retention_period`), enforced by the compactor
+- **Historic block upload** is allowed (`compactor_block_upload_enabled`), so existing Prometheus TSDB blocks can
+  be uploaded to Mimir
+- **Ruler on, Alertmanager off** - the Mimir ruler evaluates the rules and sends alerts to the `kube-prometheus`
+  Alertmanager at `http://alertmanager-main.monitoring.svc:9093`
+- **Single tenant** (`multitenancy_enabled: false`) - every request goes to the `anonymous` tenant, so clients send
+  no `X-Scope-OrgID` header
+- **Nginx gateway** (`<release>-gateway`) in front of everything, so Prometheus, Grafana and Alloy have one address
+- **Raised limits**: 2 million series and 50k samples/s ingestion, 50 rules per group and 200 rule groups
 
-The bundled MinIO exists so the chart starts out of the box. It is not production storage: point Mimir at real
-object storage before you depend on the data.
+Turned off: the bundled MinIO, the bundled Kafka, the Mimir Alertmanager and all Memcached caches. Enable the
+store-gateway chunks cache in query-heavy setups.
 
-The vendored `grafana-agent-operator` subchart is removed by `.helm-prune`. It only served the chart's optional
-meta-monitoring and Grafana Agent is end of life; use [`alloy`](../alloy/README.md) instead.
+The vendored `grafana-agent-operator` and `minio` subcharts are removed by `.helm-prune`. Grafana Agent is end of
+life; use [`alloy`](../alloy/README.md) instead.
 
 ## Install
 
 Add it as a regular Argo CD application in your `kubeaid-config` repository, pointing at
 `argocd-helm-charts/mimir`, and override whatever you need in your cluster's values file.
 
+The addresses below assume the release name `mimir`, so the gateway service is `mimir-gateway`. Replace
+`<namespace>` with the namespace you install it in.
+
 ## Object storage
 
 Mimir **requires** object storage: every ingester uploads blocks to the shared bucket and any store-gateway or
-querier reads them back. Turn the bundled MinIO off and point the common storage config at your bucket:
+querier reads them back. The backend is already `s3`; supply the endpoint, the buckets and the credentials:
 
 ```yaml
 mimir-distributed:
-  minio:
-    enabled: false
+  global:
+    extraEnvFrom:
+      - secretRef:
+          name: mimir-s3-credentials
   mimir:
     structuredConfig:
       common:
         storage:
-          backend: s3
           s3:
             endpoint: <your-endpoint>
             region: <your-region>
@@ -59,23 +72,20 @@ mimir-distributed:
       blocks_storage:
         s3:
           bucket_name: mimir-blocks
-      alertmanager_storage:
-        s3:
-          bucket_name: mimir-alertmanager
       ruler_storage:
         s3:
           bucket_name: mimir-ruler
-  global:
-    extraEnvFrom:
-      - secretRef:
-          name: mimir-s3-credentials
 ```
 
-Keep blocks, ruler and alertmanager data in separate buckets, so the compactor's view of the blocks bucket only
-ever contains blocks. Put the credentials in a [sealed secret](../sealed-secrets/README.md) named `mimir-s3-credentials` with
+Keep blocks and ruler data in separate buckets, so the compactor's view of the blocks bucket only ever contains
+blocks. Put the credentials in a [sealed secret](../sealed-secrets/README.md) named `mimir-s3-credentials` with
 `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` keys rather than committing them. Mimir expands `${VAR}` in its
-config because the chart runs it with `-config.expand-env=true`. Any S3-compatible backend works, including the
-[`minio`](../minio/), [`garage`](../garage/), and [`rook-ceph`](../rook-ceph/README.md) charts in this repository.
+config because the chart runs it with `-config.expand-env=true`.
+
+Any S3-compatible backend works, including the [`minio`](../minio/), [`garage`](../garage/), and
+[`rook-ceph`](../rook-ceph/README.md) charts in this repository, if it supports `SSE-S3`. If it does not, set
+`blocks_storage.s3.sse` and `ruler_storage.s3.sse` to `{}`. The backend must not create directories: Mimir leaves
+empty directories behind when it deletes blocks. On Azure Blob Storage, disable the hierarchical namespace.
 
 ## Sizing
 
@@ -84,36 +94,38 @@ The upstream chart ships sizing presets next to its `values.yaml`, in
 written for the upstream chart directly, so copy the parts you need into your values file **nested under
 `mimir-distributed:`**; Argo CD cannot use them as value files as-is.
 
-Zone-aware replication spreads ingesters and store-gateways over three zones. If your nodes do not carry real
-`topology.kubernetes.io/zone` labels the zones are only logical, which still works but buys no failure isolation.
+## kube-prometheus settings
 
-To run without Kafka (the "classic" Mimir 2 write path, distributors pushing straight to ingesters), merge the
-values from `charts/mimir-distributed/classic-architecture.yaml` under `mimir-distributed:`.
+All of these go in your cluster's `<cluster-name>-vars.jsonnet`.
 
-## Sending metrics from kube-prometheus
+### Sending metrics
 
 Prometheus pushes to the gateway:
-
-```raw
-http://mimir-gateway.<namespace>.svc.cluster.local/api/v1/push
-```
-
-The `remoteWrite` setting in your cluster's `<cluster-name>-vars.jsonnet` always attaches basic auth, read from a
-secret with `username` and `password` keys in the `monitoring` namespace:
 
 ```jsonnet
 prometheus+: {
   remoteWrite: [
     {
-      url: 'http://mimir-gateway.mimir.svc.cluster.local/api/v1/push',
-      basicAuth: { secret: 'mimir-remote-write' },
+      url: 'http://mimir-gateway.<namespace>.svc.cluster.local/api/v1/push',
     },
   ],
 },
 ```
 
-The gateway ignores those credentials until you turn its basic auth on, which you should if anything outside the
-cluster can reach it:
+`basicAuth` is optional. Set it when you turn on the gateway's basic auth, which you should if anything outside
+the cluster can reach the gateway. It reads a secret with `username` and `password` keys in the `monitoring`
+namespace:
+
+```jsonnet
+prometheus+: {
+  remoteWrite: [
+    {
+      url: 'http://mimir-gateway.<namespace>.svc.cluster.local/api/v1/push',
+      basicAuth: { secret: 'mimir-remote-write' },
+    },
+  ],
+},
+```
 
 ```yaml
 mimir-distributed:
@@ -125,31 +137,33 @@ mimir-distributed:
         existingSecret: mimir-gateway-htpasswd
 ```
 
-To keep several clusters apart in one Mimir, have each one send its own `X-Scope-OrgID` header. Without one, all
-data lands in the `anonymous` tenant.
+### Querying from Grafana
 
-## Adding the Grafana datasource
+Point Grafana's default `prometheus` data source at Mimir's Prometheus API, so dashboards see the full history
+and, when Prometheus is sharded, all series:
 
-Mimir speaks the Prometheus query API under `/prometheus`:
-
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: mimir-datasource
-  namespace: monitoring
-  labels:
-    grafana_datasource: "1"
-data:
-  mimir-datasource.yaml: |-
-    apiVersion: 1
-    datasources:
-      - name: Mimir
-        type: prometheus
-        access: proxy
-        url: http://mimir-gateway.mimir.svc.cluster.local/prometheus
-        isDefault: false
+```jsonnet
+grafana_prometheus_datasource_url: 'http://mimir-gateway.<namespace>.svc.cluster.local/prometheus',
 ```
 
-Adjust the label to whatever your Grafana's sidecar watches for, and the namespace in the URL to where you installed
-Mimir. If you enabled gateway basic auth, add the credentials to the datasource as well.
+### Evaluating rules in Mimir
+
+The Mimir ruler evaluates the `PrometheusRule` resources once an [`alloy`](../alloy/README.md#prometheus-rules-to-the-mimir-ruler)
+instance loads them into it. To stop Prometheus from evaluating the same rules, and firing every alert twice, remove
+its rule selector:
+
+```jsonnet
+prometheus+: {
+  ruleSelector: null,
+},
+```
+
+### Mimir alerts and dashboards
+
+Turn on the Mimir mixin to get its alerts and dashboards:
+
+```jsonnet
+addMixins+: {
+  mimir: true,
+},
+```
