@@ -39,6 +39,8 @@ jb install "github.com/grafana/jsonnet-libs/opensearch-mixin@master"
 jb install "github.com/grafana/jsonnet-libs/cilium-enterprise-mixin@master"
 jb install "github.com/adinhodovic/opencost-mixin@main"
 jb install "github.com/grafana/jsonnet-libs/mixin-utils@master"
+jb install "github.com/grafana/mimir/operations/mimir-mixin@mimir-3.2.7"
+jb install "github.com/grafana/loki/production/loki-mixin@v3.7.10"
 
 if [ "$VERSION" == "v0.13.0" ]; then
   jb install "github.com/adinhodovic/rabbitmq-mixin@master"

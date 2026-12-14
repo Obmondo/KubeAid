@@ -1,0 +1,178 @@
+# Grafana Mimir is an open source software project that provides long-term storage for Prometheus
+# and OpenTelemetry metrics.
+#
+# Prometheus instances scrape samples from various targets and push them to Grafana Mimir by using
+# Prometheus’ remote write API. Grafana Mimir requires that each HTTP request has a header that
+# specifies a tenant ID for the request. Request authentication and authorization are handled by an
+# external reverse proxy.
+#
+# Incoming samples (writes from Prometheus) are handled by the distributor, and incoming reads
+# (PromQL queries) are handled by the query frontend.
+#
+# The Grafana Mimir storage format is based on Prometheus TSDB storage. The Grafana Mimir storage
+# format stores each tenant’s time series into their own TSDB, which persists series to an
+# on-disk block. By default, each block has a two-hour range. Each on-disk block directory contains
+# an index file, a file containing metadata, and the time series chunks.
+#
+# Grafana Mimir requires an object store for the block files. We'll be using S3.
+mimir-distributed:
+  # These, if enabled, will be done via KubeAid.
+  minio:
+    enabled: false
+  kafka:
+    enabled: false
+  alertmanager:
+    enabled: false
+
+  mimir:
+    structuredConfig:
+      # We'll be using the classic architecture.
+      #
+      # Classic architecture uses stateful ingesters with local write-ahead logs to manage both
+      # the ingestion of new data and serving recent data for queries.
+      #
+      # NOTE : Classic architecture is still supported in Grafana Mimir version 3.0. However,
+      #        this architecture is set to be deprecated in a future release.
+      #
+      # Ingesters receive incoming samples from the distributors. Each push request belongs to
+      # a tenant, and the ingester appends the received samples to the specific per-tenant TSDB
+      # that is stored on the local disk. The samples that are received are both kept in-memory
+      # and written to a write-ahead log (WAL). If the ingester abruptly terminates, the WAL
+      # can help to recover the in-memory series. The per-tenant TSDB is lazily created in each
+      # ingester as soon as the first samples are received for that tenant.
+      #
+      # The in-memory samples are periodically flushed to disk, and the WAL is truncated, when
+      # a new TSDB block is created. By default, this occurs every two hours. Each newly
+      # created block is uploaded to long-term storage but kept in the ingester until the
+      # configured -blocks-storage.tsdb.retention-period expires. This gives queriers and
+      # store-gateways enough time to discover the new block on the storage and download its
+      # index-header.
+      #
+      # To effectively use the WAL, and to be able to recover the in-memory series if an
+      # ingester abruptly terminates, store the WAL to a persistent disk that can survive an
+      # ingester failure.
+      #
+      # By default, each time series is replicated to three ingesters, and each ingester writes
+      # its own block to the long-term storage. The Compactor merges blocks from multiple
+      # ingesters into a single block, and removes duplicate samples. Blocks compaction
+      # significantly reduces storage utilization.
+      ingest_storage:
+        enabled: false
+      ingester:
+        push_grpc_method_enabled: true
+
+      # The Mimir Alertmanager adds multi-tenancy support and horizontal scalability to the
+      # Prometheus Alertmanager. The Mimir Alertmanager is an optional component that accepts alert
+      # notifications from the Mimir ruler.
+      # REFER : https://grafana.com/docs/mimir/latest/references/architecture/components/alertmanager/.
+      #
+      # We'll keep using the AlertManager provided by the KubePrometheus stack.
+      ruler:
+        alertmanager_url: http://alertmanager-main.monitoring.svc:9093
+
+      limits:
+        ruler_alertmanager_client_config:
+          alertmanager_url: http://alertmanager-main.monitoring.svc:9093
+
+        # Limit increments.
+        max_global_series_per_user: 2000000
+        ingestion_rate: 50000
+        ruler_max_rules_per_rule_group: 50
+        ruler_max_rule_groups_per_tenant: 200
+
+        # By default, metrics that are stored in the object storage are never deleted, and the
+        # storage utilization will increase over time. You can configure the object storage
+        # retention to automatically delete all metrics data older than the configured period.
+        compactor_blocks_retention_period: '180d'
+
+        # Grafana Mimir supports uploading of historic TSDB blocks, sourced from Prometheus, Cortex,
+        # or even other Grafana Mimir installations.
+        compactor_block_upload_enabled: true
+
+      common:
+        # Like Amazon S3, the chosen object storage implementation must not create directories.
+        # Grafana Mimir doesn’t have any notion of object storage directories, and so will leave
+        # empty directories behind when removing blocks. For example, if you use Azure Blob Storage,
+        # you must disable hierarchical namespace.
+        storage:
+          backend: s3
+
+      blocks_storage:
+        backend: s3
+        s3:
+          sse:
+            type: SSE-S3
+      ruler_storage:
+        backend: s3
+        s3:
+          sse:
+            type: SSE-S3
+
+      # When set to true, incoming HTTP requests must specify tenant ID in HTTP X-Scope-OrgId
+      # header.
+      #
+      # After you disable multi-tenancy, Grafana Mimir components internally set the tenant ID to
+      # the string anonymous for every request.
+      #
+      # To set an alternative tenant ID, use the -auth.no-auth-tenant flag.
+      multitenancy_enabled: false
+
+  # Zone-aware replication is the replication of data across failure domains. Zone-aware
+  # replication helps to avoid data loss during a domain outage. Grafana Mimir defines failure
+  # domains as zones. Depending on the underlying infrastructure that Grafana Mimir is deployed on,
+  # zones could be, for example, anti-affinity groups within a single availability zone.
+  #
+  # Without zone-aware replication enabled, Grafana Mimir replicates data randomly across all
+  # component replicas, regardless of whether the replicas are running within the same zone. Even
+  # with a Grafana Mimir cluster deployed across multiple zones, the replicas for any given data
+  # could reside in the same zone. If an outage affects a zone containing multiple replicas, data
+  # loss might occur.
+  # With zone-aware replication enabled, Grafana Mimir ensures data replication to replicas across
+  # different zones.
+  #
+  # To ensure zone-aware replication, deploy Grafana Mimir across a number of zones equal-to or
+  # greater-than the configured replication factor. With a replication factor of 3, which is the
+  # default, deploy the Grafana Mimir cluster across at least three zones.
+  # A Grafana Mimir deployment requires at least floor(replication factor / 2) + 1 healthy zones to
+  # operate.
+  ingester:
+    zoneAwareReplication:
+      topologyKey: kubernetes.io/hostname
+
+  # The store-gateway component, which is stateful, queries blocks from long-term storage. On the
+  # read path, the querier and the ruler use the store-gateway when handling the query, whether the
+  # query comes from a user or from when a rule is being evaluated.
+  #
+  # To discover each tenant’s blocks and block deletion marks, at startup, store-gateways fetch the
+  # bucket index from long-term storage for each tenant that belongs to their shard.
+  #
+  # For each discovered block, the store-gateway downloads the index header to the local disk.
+  # During this initial bucket-synchronization phase, the store-gateway’s /ready readiness probe
+  # endpoint reports a not-ready status.
+  #
+  # It is possible that the compactor might have deleted blocks or marked others for deletion since
+  # the store-gateway last checked the block. The store-gateway downloads the index header for new
+  # blocks, and offloads (deletes) the local copy of index header for deleted blocks.
+  #
+  # When a query executes, the store-gateway downloads chunks, but it does not fully download the
+  # whole block; the store-gateway downloads only the portions of index and chunks that are
+  # required to run a given query. To avoid the store-gateway having to re-download the index
+  # header during subsequent restarts, we recommend running the store-gateway with a persistent
+  # disk.
+  #
+  # The store-gateway uses blocks sharding to horizontally scale blocks in a large cluster.
+  #
+  # Blocks are replicated across multiple store-gateway instances based on a replication factor
+  # configured via -store-gateway.sharding-ring.replication-factor. The blocks replication is used
+  # to protect from query failures caused by some blocks not loaded by any store-gateway instance
+  # at a given time, such as in the event of a store-gateway failure or while restarting a
+  # store-gateway instance (for example, during a rolling update).
+  store_gateway:
+    zoneAwareReplication:
+      topologyKey: kubernetes.io/hostname
+
+  # The store-gateway can also use a cache to store chunks that are fetched from long-term storage.
+  # Chunks contain actual samples, and can be reused if a query hits the same series for the same
+  # time range. Chunks can only be cached in Memcached.
+  #
+  # This can be enabled explicitly in query heavy scenarios.

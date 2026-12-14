@@ -56,6 +56,43 @@ local mixinAlerts(groupName, alertName) = {
   },
 };
 
+// A mixin in the old style: alerts carry only `message`, no `summary`.
+local messageOnlyMixinObj = {
+  _config+:: {},
+  prometheusAlerts+:: {
+    groups+: [{
+      name: 'mimir',
+      rules: [
+        {
+          alert: 'MimirKVStoreFailure',
+          expr: 'up == 0',
+          annotations: { message: 'KV store failing in {{ $labels.cluster }}.' },
+        },
+        {
+          alert: 'MimirIngesterUnhealthy',
+          expr: 'up == 0',
+          annotations: {
+            description: 'Ingester unhealthy.\nCheck the ring page.',
+            message: 'ignored when a description exists',
+          },
+        },
+        {
+          alert: 'MimirNoText',
+          expr: 'up == 0',
+        },
+      ],
+    }],
+  },
+  prometheusRules+:: {
+    groups+: [{
+      name: 'mimir_rules',
+      rules: [{ record: 'cluster:up:sum', expr: 'sum(up)' }],
+    }],
+  },
+};
+local cfgMimir = bw7Base { addMixins: { mimir: true } };
+local mimirRules = addMixin('mimir', messageOnlyMixinObj, cfgMimir).prometheusRules.spec.groups;
+
 local veleroMixinObj = mixinAlerts('velero', 'VeleroBackupFailed');
 local cephMixinObj = mixinAlerts('ceph', 'CephHealthWarning');
 local hpaMixinObj = mixinAlerts('kubernetes-apps', 'KubeHpaMaxedOut');
@@ -241,6 +278,41 @@ test.suite({
   testVeleroMixin_configNameMatchesMixinArg: {
     actual: addMixin('velero', veleroMixinObj, cfgVeleroOnly)._config.name,
     expect: 'velero',
+  },
+
+  // ── summary annotation ───────────────────────────────────────────────────
+
+  // An existing summary is kept as it is
+  testSummary_existingKept: {
+    actual: addMixin('velero', veleroMixinObj, cfgVeleroOnly).prometheusRules.spec.groups[0].rules[0].annotations.summary,
+    expect: 'VeleroBackupFailed fired',
+  },
+
+  // A message-only alert gets the message as its summary; message stays
+  testSummary_fromMessage: {
+    actual: mimirRules[0].rules[0].annotations,
+    expect: {
+      message: 'KV store failing in {{ $labels.cluster }}.',
+      summary: 'KV store failing in {{ $labels.cluster }}.',
+    },
+  },
+
+  // description wins over message, and only its first line is used
+  testSummary_fromDescriptionFirstLine: {
+    actual: mimirRules[0].rules[1].annotations.summary,
+    expect: 'Ingester unhealthy.',
+  },
+
+  // No text to build from: the alert is left alone
+  testSummary_noTextUntouched: {
+    actual: std.objectHas(mimirRules[0].rules[2], 'annotations'),
+    expect: false,
+  },
+
+  // Recording rules get no annotations
+  testSummary_recordingRuleUntouched: {
+    actual: mimirRules[1].rules[0],
+    expect: { record: 'cluster:up:sum', expr: 'sum(up)' },
   },
 
 }).verify

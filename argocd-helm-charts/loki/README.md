@@ -9,28 +9,74 @@ metrics, which is its main advantage over the other log options.
 
 See [Monitoring](../../docs/monitoring.md) for how Loki compares to OpenObserve, Graylog, and OpenSearch + Kibana.
 
+The chart wraps the community-maintained [`loki`](https://github.com/grafana-community/helm-charts) chart, so every
+value goes under the `loki:` key.
+
 ---
 
 ## What you get by default
 
-The defaults in `values.yaml` target a single cluster ingesting up to a few tens of GB of logs per day:
-
-- **Monolithic mode** - one Loki StatefulSet running every component in a single binary
-- **Filesystem storage** on a 50Gi PVC, with the `tsdb` store and the `v13` schema
-- **30 day retention**, actually enforced by the compactor
-- **Nginx gateway** in front of Loki, so shippers and Grafana have one address to talk to
+- **Distributed (microservices) mode** - each Loki component runs as its own workload: 3 ingesters and one each
+  of distributor, querier, query-frontend, query-scheduler, index-gateway, ruler and compactor. The
+  `SimpleScalable` targets (`backend`, `read`, `write`) are set to 0 replicas
+- **S3 object storage** with the `tsdb` store and the `v13` schema. You supply the buckets and the credentials,
+  see below
+- **Ingester write-ahead log on a PVC**, so a crashed ingester can replay what it had not flushed yet. The compactor
+  and the bloom gateway also keep their data on PVCs
+- **Zone-aware ingesters** - the upstream default, one ingester per zone. The ingesters carry a `loki` rollout-group
+  prefix and name prefix, so their anti-affinity rules do not also match the [`mimir`](../mimir/README.md)
+  ingesters
+- **Bloom filters** - a bloom planner, a bloom builder and a bloom gateway, one replica each. Queries that filter
+  on structured metadata skip the chunks the blooms rule out, so less data is read from object storage
+- **180 day retention** (`retention_period: 4320h`), enforced by the compactor
 - **Single tenant** (`auth_enabled: false`), so no `X-Scope-OrgID` header is needed
+- **Nginx gateway** (`<release>-gateway`) in front of Loki, so shippers have one address to talk to
+- **ServiceMonitor** on. Its relabelings make the `job` labels match what the Loki mixin in `kube-prometheus`
+  expects. It needs the Prometheus Operator CRDs in the cluster
 
-Turned off by default because they cost resources without buying much at this scale: the memcached chunk and
-result caches, the Loki canary, the Helm test hook, the chart's built-in MinIO, and the ServiceMonitor,
-PrometheusRules and dashboards.
+The upstream defaults that stay on: the Memcached chunk and results caches, the Loki canary DaemonSet and the
+Helm test hook. The chart's bundled MinIO subchart is removed by `.helm-prune`. Pattern extraction is off.
 
 ## Install
 
 Add it as a regular Argo CD application in your `kubeaid-config` repository, pointing at
 `argocd-helm-charts/loki`, and override whatever you need in your cluster's values file.
 
-Set the retention you actually want, the default is 30 days:
+The addresses below assume the release name `loki`. Replace `<namespace>` with the namespace you install it in.
+
+## Object storage
+
+`Distributed` mode **requires** object storage. Each ingester flushes chunks to the shared bucket and any querier
+can read any of them. The chart does not render until you set the bucket names:
+
+```yaml
+loki:
+  global:
+    extraArgs:
+      - -config.expand-env=true
+    extraEnvFrom:
+      - secretRef:
+          name: loki-s3-credentials
+  loki:
+    storage:
+      bucketNames:
+        chunks: loki-chunks
+        ruler: loki-ruler
+      s3:
+        endpoint: <your-endpoint>
+        region: <your-region>
+        accessKeyId: ${AWS_ACCESS_KEY_ID}
+        secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
+```
+
+Put the credentials in a [sealed secret](../sealed-secrets/README.md) named `loki-s3-credentials` with
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` keys rather than committing them. `-config.expand-env=true` makes
+Loki replace `${VAR}` in its config with the environment variable.
+
+Any S3-compatible backend works, including the [`minio`](../minio/), [`garage`](../garage/), and
+[`rook-ceph`](../rook-ceph/README.md) charts in this repository.
+
+Set the retention you actually want, the default is 180 days:
 
 ```yaml
 loki:
@@ -39,27 +85,17 @@ loki:
       retention_period: 2160h  # 90 days
 ```
 
-The PVC is sized at 50Gi. Grow it before you need to, a StatefulSet volume claim template cannot be resized in
-place by Helm:
-
-```yaml
-loki:
-  singleBinary:
-    persistence:
-      size: 200Gi
-      storageClass: my-storage-class
-```
-
 ## Shipping logs to Loki
 
 Point your shipper at the gateway service:
 
 ```raw
-http://<release-name>-gateway.<namespace>.svc.cluster.local/loki/api/v1/push
+http://loki-gateway.<namespace>.svc.cluster.local/loki/api/v1/push
 ```
 
-KubeAid ships two charts that can do the shipping:
+KubeAid ships charts that can do the shipping:
 
+- [`alloy`](../alloy/README.md#pod-logs-to-loki) - Grafana's collector, reads pod logs through the Kubernetes API
 - [`fluent-bit`](../fluent-bit/) - lightweight, use the `loki` output plugin
 - [`opentelemetry-operator`](../opentelemetry-operator/) - use the `loki` or `otlphttp` exporter if you
   also want traces going to the same collector
@@ -86,111 +122,37 @@ filterable once a stream is selected:
 The syntax matters. `{pod="..."}` inside the braces does not error and does not warn, it matches no stream and
 returns nothing, which reads like a broken pipeline rather than a wrong query.
 
-## Adding the Grafana datasource
 
-Add loki in the ConfigMap:
+## Grafana data source and alerts
 
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: loki-datasource
-  namespace: monitoring
-  labels:
-    grafana_datasource: "1"
-data:
-  loki-datasource.yaml: |-
-    apiVersion: 1
-    datasources:
-      - name: Loki
-        type: loki
-        access: proxy
-        url: http://loki-gateway.loki.svc.cluster.local
-        isDefault: false
+The `kube-prometheus` Grafana adds a Loki data source when you set this in your cluster's
+`<cluster-name>-vars.jsonnet`:
+
+```jsonnet
+loki+: {
+  enable: true,
+},
 ```
 
-Adjust the label to whatever your Grafana's sidecar watches for, and the URL to your release name and namespace.
+It points at `http://loki-query-frontend.monitoring.svc.cluster.local:3100`, so install Loki with the release
+name `loki` in the `monitoring` namespace, or set the URL with `settings: { url: '...' }`. With `tenants`, it adds
+one data source per tenant, each sending its own `X-Scope-OrgID`.
 
-## Growing beyond a single node
+Turn on the Loki mixin to get its alerts and dashboards:
 
-Monolithic mode with a filesystem PVC caps out at one replica. There is nothing to replicate to and no shared
-storage. Once you outgrow it, move to object storage and `Distributed`:
-
-```yaml
-loki:
-  deploymentMode: Distributed
-  loki:
-    commonConfig:
-      replication_factor: 3
-    storage:
-      type: s3
-      bucketNames:
-        chunks: loki-chunks
-        ruler: loki-ruler
-      s3:
-        endpoint: <your-endpoint>
-        region: <your-region>
-        accessKeyId: <access-key>
-        secretAccessKey: <secret-key>
-  ingester:
-    replicas: 3
-    persistence:
-      # Chart default is false, which means emptyDir, and the chart's own comment says all
-      # data in the ingester is lost on pod restart. This is the write ahead log, not the
-      # chunk store: it exists so a crashed ingester can replay what it had not flushed yet.
-      # Still wanted when chunks live in object storage.
-      enabled: true
-      claims:
-        - name: data
-          size: 10Gi
-    zoneAwareReplication:
-      # Chart default is true, which renders ingester-zone-a/b/c and expects the nodes to
-      # carry real topology zone labels. Turn it off unless they do.
-      enabled: false
-  distributor:
-    replicas: 3
-  querier:
-    replicas: 3
-  queryFrontend:
-    replicas: 2
-  queryScheduler:
-    replicas: 2
-  indexGateway:
-    replicas: 2
-  compactor:
-    # Exactly one. Two compactors will fight over the same objects.
-    replicas: 1
-  chunksCache:
-    enabled: true
-  resultsCache:
-    enabled: true
-  # Zero out the modes you are not running, their defaults collide with Distributed.
-  singleBinary:
-    replicas: 0
-  write:
-    replicas: 0
-  read:
-    replicas: 0
-  backend:
-    replicas: 0
+```jsonnet
+addMixins+: {
+  loki: true,
+},
 ```
 
-Object storage here is a correctness requirement, not just more space. Each ingester flushes chunks to the
-shared bucket and any querier can read any of them. On a filesystem PVC each ingester writes to its own volume,
-no other querier can see those chunks, and queries come back missing data without reporting an error.
+## Scaling
 
-**Skip `SimpleScalable`.** It looks like the natural middle step and most guides still recommend it, but the
-chart marks it `deprecated, removed in Loki 4`. Go from Monolithic straight to Distributed.
+Raise the replicas of the component that is the bottleneck. Keep the compactor at exactly one replica: two
+compactors will fight over the same objects. With zone-aware ingesters, each zone gets one third of
+`ingester.replicas`, so keep it a multiple of three.
 
-Put the credentials in a [sealed secret](../sealed-secrets/README.md) and reference them with
-`loki.storage.s3.secretAccessKey` read from the environment, rather than committing them. Any S3-compatible
-backend works, including the [`minio`](../minio/), [`garage`](../garage/), and
-[`rook-ceph`](../rook-ceph/README.md) charts in this repository. Do not use the Loki chart's own bundled MinIO
-subchart, it is deprecated to the point that the chart refuses to install with `minio.enabled=true` unless you
-also set `ignoreMinioDeprecation`.
-
-`SimpleScalable` and `Distributed` **require** object storage, they will not run on a filesystem PVC. The
-ingester PVCs above are the write ahead log and are not a substitute for it.
+**Skip `SimpleScalable`.** The chart marks it `deprecated, removed in Loki 4`.
 
 ## Multi-tenancy
 
@@ -228,5 +190,5 @@ This is worth using rather than setting the header in each client. The tenant co
 client cannot write into another client's tenant no matter what it sends, and shippers only need `http_user` and
 `http_passwd`. Keep the hashes in a [sealed secret](../sealed-secrets/README.md) rather than in the values file.
 
-Grafana needs one datasource per tenant, each sending its own `X-Scope-OrgID` under the datasource's HTTP
-Headers section.
+Grafana needs one data source per tenant. Set `loki.tenants` in the `kube-prometheus` vars, see
+[Grafana data source and alerts](#grafana-data-source-and-alerts).
