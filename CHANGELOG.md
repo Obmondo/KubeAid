@@ -2,6 +2,82 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 41.0.0
+
+### Major Version Upgrades
+
+- 0d262f1ad Updated loki from version 21.6.6 to 22.0.1
+
+### Minor Version Upgrades
+
+- 0d262f1ad Updated aws-ebs-csi-driver from version 2.69.0 to 2.70.0
+- 0d262f1ad Updated cloudnative-pg from version 0.29.2 to 0.30.0
+- 0d262f1ad Updated gatekeeper from version 3.23.1 to 3.24.0
+- 0d262f1ad Updated harbor from version 1.19.4 to 1.20.0
+- 0d262f1ad Updated openobserve-collector from version 0.9.2 to 0.10.2
+- 0d262f1ad Updated opentelemetry-operator from version 0.130.0 to 0.131.0
+- 0d262f1ad Updated redis-operator from version 0.27.0 to 0.28.0
+- 0d262f1ad Updated seaweedfs from version 4.56.0 to 4.57.0
+- 0d262f1ad Updated sftpgo from version 0.48.0 to 0.49.0
+- 0d262f1ad Updated sonarqube from version 2026.5.1008 to 2026.6.1000
+- 0d262f1ad Updated traefik from version 43.1.0 to 43.2.0
+- 0d262f1ad Updated trivy-operator from version 0.38.1 to 0.39.0
+
+### Patch Version Upgrades
+
+- 0d262f1ad Updated argo-cd from version 10.20.4 to 10.20.9
+- 0d262f1ad Updated argocd-image-updater from version 1.5.0 to 1.5.2
+- 0d262f1ad Updated erpnext from version 8.0.95 to 8.0.96
+- 0d262f1ad Updated funkwhale from version 3.0.10 to 3.0.11
+- 0d262f1ad Updated lemmy from version 0.6.16 to 0.6.17
+- 0d262f1ad Updated linuxaid-agents LinuxAid from version v1.8.16 to v1.8.17
+- 0d262f1ad Updated ntfy from version 0.5.28 to 0.5.29
+- 0d262f1ad Updated opencost from version 2.5.35 to 2.5.36
+- 0d262f1ad Updated openobserve from version 1.1.14 to 1.1.15
+- 0d262f1ad Updated prometheus-adapter from version 5.4.2 to 5.4.3
+- 0d262f1ad Updated rook-ceph from version v1.21.3 to v1.21.4
+- 0d262f1ad Updated rook-ceph-cluster from version v1.21.3 to v1.21.4
+- 0d262f1ad Updated spegel from version 0.8.2 to 0.8.3
+- 0d262f1ad Updated teleport-cluster from version 19.0.2 to 19.0.3
+- 0d262f1ad Updated teleport-kube-agent from version 19.0.2 to 19.0.3
+
+### Features
+
+- 475af31d9 feat(observability): adding Grafana Alloy
+- 6cba6f4ac feat(observability): adding Grafana Loki
+- dd96a9bf7 feat(observability): adding Grafana Mimir
+- 50d9c9370 feat(openolat): set the fallback language, default en
+- c89100577 feat(openolat): add OpenOlat LMS chart
+- a81650a2c feat(kubeaid-addons): add MariaDB instances with databases, users and backups
+- a3f065034 feat(kyverno): ClusterPolicy to apply Velero exclude label to Sealed Secrets managed Kubernetes Secrets
+
+### Bug Fixes
+
+- 31b5ae631 fix(kube-prometheus): add a summary annotation to mixin alerts that lack one
+- c555efddf fix(crossplane-compositions): fix Keycloak client for Grafana
+- d5ac50504 fix(kyverno): make velero-exclude-label-applier a CEL MutatingPolicy
+- 096ad8eae fix(openvox): run OpenVoxDB on 8.18.0
+- 93517e9a0 fix(openvox): run the OpenVox server on 8.19.0
+- b29b905e3 fix(strimzi-kafka-operator): render v1 KRaft resources for Strimzi 1.x
+
+### Configuration Changes
+
+- 838c12022 chore(homeassistant-operator): add an empty values file
+- 05da17557 chore(update): Updated helm chart homeassistant-operator
+- adc6198d5 chore: fix markdown lints
+
+### Other Changes
+
+- 917abafd2 docs(argocd-helm-charts): fix the markdownlint errors in the README
+- d91cd5716 added new chart and adjusted manage-helm-chart a bit
+- 30b61307b docs(alloy): describe the chart without default values
+- 70be075f6 docs(loki): describe the KubeAid default values
+- 7caec493c docs(mimir): describe the KubeAid default values
+- 0dad219d9 docs(openolat): explain the language fallback order
+- 83e2a9052 docs(keycloakx): document the kc-admin-api scope for Admin API clients
+- 38e386f69 docs: fix broken Kubernetes node selection docs link
+- 87803e9b3 docs(argo-cd): fix OutOfSync when a Kyverno policy rewrites an image
+
 ## KubeAid Release Version 40.0.0
 
 ### Major Version Upgrades
