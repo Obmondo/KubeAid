@@ -90,7 +90,10 @@ labelled with the source and destination owner (Deployment, StatefulSet, Node, .
 namespace and node. Use it to map which workloads talk to each other. It works with or without
 trace selectors, and runs the eBPF pods on the host network. The collector's own metrics
 then listen on `127.0.0.1:8888` of each node, so that port must be free there, and the
-operator's `<fullname>-ebpf-collector-monitoring` Service can't be scraped:
+operator's `<fullname>-ebpf-collector-monitoring` Service can't be scraped. It also sends
+`obi.stat.tcp.failed.connections`, failed TCP connection attempts between workloads with the
+reason, unless `ebpf.network.failedConnections` is false (see
+[docs/metrics.md](docs/metrics.md#14-ebpf-failed-connections)):
 
 ```yaml
 ebpf:

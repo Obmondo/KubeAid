@@ -184,6 +184,11 @@ service:
   # -- Kubernetes [service type](https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types).
   type: ClusterIP
 
+  # -- (string) Only applies when the service type is LoadBalancer. The [class](https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-class)
+  # of the load balancer implementation this service belongs to. Useful when multiple load balancer providers are available in the cluster.
+  # This field is immutable: changing it requires recreating the service.
+  loadBalancerClass:
+
   # -- (string) Only applies when the service type is LoadBalancer. Load balancer will get created with the IP specified in this field.
   loadBalancerIP:
 
@@ -239,7 +244,9 @@ service:
 services: {}
   # public:
   #   annotations: {}
+  #   labels: {}  # e.g. { environment: production }
   #   type: LoadBalancer
+  #   loadBalancerClass:
   #   loadBalancerIP:
   #   loadBalancerSourceRanges: []
   #   ports:
@@ -428,7 +435,7 @@ persistence:
     storageClassName: ""
 
 # -- Prometheus PodMonitor configuration.
-# See the [Prometheus Operator documentation](https://prometheus-operator.dev/docs/operator/api/#monitoring.coreos.com/v1.PodMonitor) for details.
+# See the [Prometheus Operator documentation](https://prometheus-operator.dev/docs/api-reference/api/#monitoring.coreos.com/v1.PodMonitor) for details.
 podMonitor:
   # -- Enable PodMonitor resource for Prometheus Operator to scrape pod metrics.
   enabled: false
@@ -447,9 +454,15 @@ podMonitor:
   # -- Scrape timeout (e.g., 10s).
   scrapeTimeout: 10s
 
+  # -- [Relabeling rules](https://prometheus-operator.dev/docs/api-reference/api/#monitoring.coreos.com/v1.RelabelConfig) applied to scrape targets before scraping.
+  relabelings: []
+
+  # -- [Relabeling rules](https://prometheus-operator.dev/docs/api-reference/api/#monitoring.coreos.com/v1.RelabelConfig) applied to samples before ingestion.
+  metricRelabelings: []
+
 # -- [Gateway API](https://gateway-api.sigs.k8s.io/) routes configuration.
 # HTTPRoute is part of the Gateway API standard channel (GA in v1).
-# TCPRoute requires the experimental channel CRDs to be installed in the cluster.
+# TCPRoute requires the standard channel CRDs v1.6 or later, or the experimental channel CRDs.
 # See the README for compatibility details and path-prefix semantics.
 gatewayApi:
   httpRoutes:
@@ -542,7 +555,7 @@ gatewayApi:
 
   tcpRoutes:
     sftp:
-      # -- Enable [TCPRoute](https://gateway-api.sigs.k8s.io/api-types/tcproute/) for SFTP. Requires the Gateway API experimental channel CRDs.
+      # -- Enable [TCPRoute](https://gateway-api.sigs.k8s.io/api-types/tcproute/) for SFTP. Requires the Gateway API standard channel CRDs v1.6 or later, or the experimental channel CRDs.
       enabled: false
 
       # -- Annotations to be added to the SFTP TCPRoute.
@@ -561,7 +574,7 @@ gatewayApi:
       backend: {}
 
     ftp:
-      # -- Enable [TCPRoute](https://gateway-api.sigs.k8s.io/api-types/tcproute/) for FTP. Requires the Gateway API experimental channel CRDs. Only routes the FTP control port; passive data ports are not handled.
+      # -- Enable [TCPRoute](https://gateway-api.sigs.k8s.io/api-types/tcproute/) for FTP. Requires the Gateway API standard channel CRDs v1.6 or later, or the experimental channel CRDs. Only routes the FTP control port; passive data ports are not handled.
       enabled: false
 
       # -- Annotations to be added to the FTP TCPRoute.

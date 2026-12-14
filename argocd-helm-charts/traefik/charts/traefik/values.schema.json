@@ -518,6 +518,18 @@
                     "description": "Defines whether all plugins must be loaded successfully for Traefik to start",
                     "type": "boolean"
                 },
+                "defaultRuntimeVersion": {
+                    "description": "Yaegi version (`v1` or `v2`) for plugins whose manifest does not set `runtimeVersion`. Requires traefik v3.8.0+.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "v1",
+                        "v2",
+                        null
+                    ]
+                },
                 "fastProxy": {
                     "type": "object",
                     "properties": {
@@ -3035,7 +3047,7 @@
                             "type": "boolean"
                         },
                         "crossProviderNamespaces": {
-                            "description": "List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references. Requires traefik v3.7.1+.",
+                            "description": "List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references. Requires traefik v3.7.1+. Set `[\"\"]` to reject all (v3.7.21+, v3.8.1+).",
                             "type": "array"
                         },
                         "defaultTLSResourcesNamespace": {
@@ -3083,7 +3095,7 @@
                             ]
                         },
                         "crossProviderNamespaces": {
-                            "description": "List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references. Requires traefik v3.7.1+.",
+                            "description": "List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references. Requires traefik v3.7.1+. Set `[\"\"]` to reject all (v3.7.21+, v3.8.1+).",
                             "type": "array"
                         },
                         "enabled": {
@@ -3171,7 +3183,7 @@
                             "type": "boolean"
                         },
                         "crossProviderNamespaces": {
-                            "description": "List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references. Requires traefik v3.7.1+.",
+                            "description": "List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references. Requires traefik v3.7.1+. Set `[\"\"]` to reject all (v3.7.21+, v3.8.1+).",
                             "type": "array"
                         },
                         "disableIngressClassLookup": {
@@ -3516,7 +3528,7 @@
                     "type": "boolean"
                 },
                 "namespaced": {
-                    "description": "When set to true: \u003cbr /\u003e 1. It switches respectively the use of `ClusterRole` and `ClusterRoleBinding` to `Role` and `RoleBinding`.\u003cbr /\u003e 2. It adds `disableClusterScopeResources` on Ingress and CRD (Kubernetes) providers\u003cbr /\u003e **NOTE**: `IngressClass`, `NodePortLB` and **Gateway** provider cannot be used with namespaced RBAC. \u003cbr /\u003e **NOTE**: with Traefik Hub, a cluster-scoped `ValidatingAdmissionPolicy` is deployed by default but can be opt-out. See `hub.restrictSecretTypes`. \u003cbr /\u003e See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-ingress/#opt-providers-kubernetesIngress-disableClusterScopeResources) for more details.",
+                    "description": "When set to true: \u003cbr /\u003e 1. It switches respectively the use of `ClusterRole` and `ClusterRoleBinding` to `Role` and `RoleBinding`.\u003cbr /\u003e 2. It adds `disableClusterScopeResources` on Ingress and CRD (Kubernetes) providers\u003cbr /\u003e **NOTE**: `NodePortLB` and **Gateway** provider cannot be used with namespaced RBAC. \u003cbr /\u003e **NOTE**: Traefik cannot read `IngressClass`, so Ingresses with `spec.ingressClassName` are ignored. With the Ingress provider, use the `kubernetes.io/ingress.class: traefik` annotation instead. \u003cbr /\u003e **NOTE**: with Traefik Hub, a cluster-scoped `ValidatingAdmissionPolicy` is deployed by default but can be opt-out. See `hub.restrictSecretTypes`. \u003cbr /\u003e See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-ingress/#opt-providers-kubernetesIngress-disableClusterScopeResources) for more details.",
                     "type": "boolean"
                 },
                 "secretResourceNames": {

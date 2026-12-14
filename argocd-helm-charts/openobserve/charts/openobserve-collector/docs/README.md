@@ -16,6 +16,7 @@ This chart deploys an OpenTelemetry Collector stack (agent DaemonSet + gateway S
 │  Gateway StatefulSet (1 replica)                    │
 │  • Kubernetes events       (k8sobjects/events)      │
 │  • Kubernetes object state (k8sobjects/*)           │
+│  • Node allocatable        (k8s_cluster)            │
 │  • Prometheus scraping     (prometheus receiver)    │
 │    ├─ cadvisor (container FS IOPS)                  │
 │    ├─ kube-state-metrics                            │

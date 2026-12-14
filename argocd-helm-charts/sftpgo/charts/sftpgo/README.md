@@ -32,12 +32,14 @@ config:
 
 A custom configuration file can be mounted using the `volumes` and `volumeMounts` keys (see [Values](#values)).
 
-By default, SFTPGo looks at the following locations for configuration (in the order of precedence):
+By default, SFTPGo looks for a configuration file named `sftpgo` (with any supported extension, e.g. `sftpgo.json`, `sftpgo.yaml`) in the following locations, in order of precedence (the first file found wins):
 
-- `/var/lib/.config/sftpgo`
-- `/etc/sftpgo` (already mounted by this chart)
+- the configuration directory, which defaults to the current working directory, `/var/lib/sftpgo` (it can be changed using the `SFTPGO_CONFIG_DIR` environment variable)
+- `$HOME/.config/sftpgo`, that is `/var/lib/sftpgo/.config/sftpgo` since `/var/lib/sftpgo` is the home directory of the `sftpgo` user
+- `/etc/sftpgo` (the chart mounts the configuration generated from `values.yaml` to `/etc/sftpgo/sftpgo.json`)
+- `/usr/local/etc/sftpgo`
 
-You can mount a config map or a secret to `/var/lib/.config/sftpgo`.
+You can mount a config map or a secret to `/var/lib/sftpgo/.config/sftpgo`.
 
 **Note:** this method will override all configuration set in `values.yaml`.
 
@@ -53,7 +55,7 @@ metadata:
 data:
   sftpgo.yaml: |-
     sftpd:
-        max_auth_retries: 10
+        max_auth_tries: 10
 ```
 
 ```yaml
@@ -85,13 +87,30 @@ services:
   sftp-public:
     annotations:
       external-dns.alpha.kubernetes.io/hostname: sftp.mydomain.com.
+    labels:
+      environment: production
     type: LoadBalancer
     ports:
-      sftp: 22
+      sftp:
+        port: 22
 ```
 
 Additional services accept the same options as the `service` option in the values file and
 require at least one port.
+
+If your cluster runs more than one load balancer implementation, set `loadBalancerClass`
+(on `service` or on any entry under `services`) to choose which one handles the service.
+The field only applies to `LoadBalancer` services and is immutable: changing it requires recreating the service.
+
+```yaml
+services:
+  sftp-public:
+    type: LoadBalancer
+    loadBalancerClass: metallb.io/metallb
+    ports:
+      sftp:
+        port: 22
+```
 
 ### Gateway API
 
@@ -105,8 +124,11 @@ is used for SFTP and FTP.
   resources and attaches them to an existing Gateway via `parentRefs`.
 - `HTTPRoute` is part of the Gateway API **standard** channel (GA in `gateway.networking.k8s.io/v1`,
   Gateway API v1.0, October 2023). Any conformant controller supports it.
-- `TCPRoute` is only available in the Gateway API **experimental** channel (`v1alpha2`). The
-  experimental CRDs must be installed in the cluster, and the controller must support TCPRoute.
+- `TCPRoute` is part of the **standard** channel since Gateway API v1.6 (`gateway.networking.k8s.io/v1`);
+  older releases only provide it in the **experimental** channel (`v1alpha2`). The chart uses `v1`
+  when the cluster serves it and falls back to `v1alpha2` otherwise. With `helm template`, which
+  does not query the cluster, pass `--api-versions gateway.networking.k8s.io/v1/TCPRoute` to render
+  `v1`. The controller must support TCPRoute.
   Controller support varies: for example Istio and Envoy Gateway support it; some controllers
   (e.g. upstream Nginx Gateway Fabric) do not.
 
@@ -216,7 +238,7 @@ not model port ranges.
 | ftpd.enabled | bool | `false` | Enable FTP service. |
 | ftpd.port | int | `2021` | Container FTP port. Set to 0 to disable the service. The 'enabled' flag may be removed in the future in favor of this setting. |
 | fullnameOverride | string | `""` | A name to substitute for the full names of resources. |
-| gatewayApi | object | `{"httpRoutes":{"api":{"annotations":{},"backend":{},"enabled":false,"filters":[],"hostnames":[],"labels":{},"parentRefs":[],"pathPrefix":"/api"},"ui":{"annotations":{},"backend":{},"enabled":false,"filters":[],"hostnames":[],"labels":{},"parentRefs":[],"pathPrefix":"/"},"webdav":{"annotations":{},"backend":{},"enabled":false,"filters":[],"hostnames":[],"labels":{},"parentRefs":[],"pathPrefix":"/"}},"tcpRoutes":{"ftp":{"annotations":{},"backend":{},"enabled":false,"labels":{},"parentRefs":[]},"sftp":{"annotations":{},"backend":{},"enabled":false,"labels":{},"parentRefs":[]}}}` | [Gateway API](https://gateway-api.sigs.k8s.io/) routes configuration. HTTPRoute is part of the Gateway API standard channel (GA in v1). TCPRoute requires the experimental channel CRDs to be installed in the cluster. See the README for compatibility details and path-prefix semantics. |
+| gatewayApi | object | `{"httpRoutes":{"api":{"annotations":{},"backend":{},"enabled":false,"filters":[],"hostnames":[],"labels":{},"parentRefs":[],"pathPrefix":"/api"},"ui":{"annotations":{},"backend":{},"enabled":false,"filters":[],"hostnames":[],"labels":{},"parentRefs":[],"pathPrefix":"/"},"webdav":{"annotations":{},"backend":{},"enabled":false,"filters":[],"hostnames":[],"labels":{},"parentRefs":[],"pathPrefix":"/"}},"tcpRoutes":{"ftp":{"annotations":{},"backend":{},"enabled":false,"labels":{},"parentRefs":[]},"sftp":{"annotations":{},"backend":{},"enabled":false,"labels":{},"parentRefs":[]}}}` | [Gateway API](https://gateway-api.sigs.k8s.io/) routes configuration. HTTPRoute is part of the Gateway API standard channel (GA in v1). TCPRoute requires the standard channel CRDs v1.6 or later, or the experimental channel CRDs. See the README for compatibility details and path-prefix semantics. |
 | gatewayApi.httpRoutes.api.annotations | object | `{}` | Annotations to be added to the API HTTPRoute. |
 | gatewayApi.httpRoutes.api.backend | object | `{}` | Backend override. Defaults to the main chart Service on the HTTP port. Accepted keys: `kind`, `name`, `port`, `weight`. |
 | gatewayApi.httpRoutes.api.enabled | bool | `false` | Enable [HTTPRoute](https://gateway-api.sigs.k8s.io/api-types/httproute/) for the REST API. |
@@ -243,12 +265,12 @@ not model port ranges.
 | gatewayApi.httpRoutes.webdav.pathPrefix | string | `"/"` | Path prefix for the WebDAV route. Should match the WebDAV binding prefix configured in SFTPGo (default `/`). |
 | gatewayApi.tcpRoutes.ftp.annotations | object | `{}` | Annotations to be added to the FTP TCPRoute. |
 | gatewayApi.tcpRoutes.ftp.backend | object | `{}` | Backend override. Defaults to the main chart Service on the FTP control port. Accepted keys: `kind`, `name`, `port`, `weight`. |
-| gatewayApi.tcpRoutes.ftp.enabled | bool | `false` | Enable [TCPRoute](https://gateway-api.sigs.k8s.io/api-types/tcproute/) for FTP. Requires the Gateway API experimental channel CRDs. Only routes the FTP control port; passive data ports are not handled. |
+| gatewayApi.tcpRoutes.ftp.enabled | bool | `false` | Enable [TCPRoute](https://gateway-api.sigs.k8s.io/api-types/tcproute/) for FTP. Requires the Gateway API standard channel CRDs v1.6 or later, or the experimental channel CRDs. Only routes the FTP control port; passive data ports are not handled. |
 | gatewayApi.tcpRoutes.ftp.labels | object | `{}` | Labels to be added to the FTP TCPRoute. |
 | gatewayApi.tcpRoutes.ftp.parentRefs | list | `[]` | ParentRefs for the FTP TCPRoute. At least one entry is required for the route to be attached to a Gateway. |
 | gatewayApi.tcpRoutes.sftp.annotations | object | `{}` | Annotations to be added to the SFTP TCPRoute. |
 | gatewayApi.tcpRoutes.sftp.backend | object | `{}` | Backend override. Defaults to the main chart Service on the SFTP port. Accepted keys: `kind`, `name`, `port`, `weight`. |
-| gatewayApi.tcpRoutes.sftp.enabled | bool | `false` | Enable [TCPRoute](https://gateway-api.sigs.k8s.io/api-types/tcproute/) for SFTP. Requires the Gateway API experimental channel CRDs. |
+| gatewayApi.tcpRoutes.sftp.enabled | bool | `false` | Enable [TCPRoute](https://gateway-api.sigs.k8s.io/api-types/tcproute/) for SFTP. Requires the Gateway API standard channel CRDs v1.6 or later, or the experimental channel CRDs. |
 | gatewayApi.tcpRoutes.sftp.labels | object | `{}` | Labels to be added to the SFTP TCPRoute. |
 | gatewayApi.tcpRoutes.sftp.parentRefs | list | `[]` | ParentRefs for the SFTP TCPRoute. At least one entry is required for the route to be attached to a Gateway. |
 | hostNetwork | bool | `false` | Run pods in the host network of nodes. Warning: The use of host network is [discouraged](https://kubernetes.io/docs/concepts/configuration/overview/#services). Make sure to use it only when absolutely necessary. |
@@ -275,11 +297,13 @@ not model port ranges.
 | persistence.pvc | object | `{"accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":"5Gi"}},"storageClassName":""}` | Create the pvc desired specificiation. |
 | podAnnotations | object | `{}` | Annotations to be added to pods. |
 | podLabels | object | `{}` | Labels to be added to pods. |
-| podMonitor | object | `{"annotations":{},"enabled":false,"interval":"1m","labels":{},"scrapeTimeout":"10s"}` | Prometheus PodMonitor configuration. See the [Prometheus Operator documentation](https://prometheus-operator.dev/docs/operator/api/#monitoring.coreos.com/v1.PodMonitor) for details. |
+| podMonitor | object | `{"annotations":{},"enabled":false,"interval":"1m","labels":{},"metricRelabelings":[],"relabelings":[],"scrapeTimeout":"10s"}` | Prometheus PodMonitor configuration. See the [Prometheus Operator documentation](https://prometheus-operator.dev/docs/api-reference/api/#monitoring.coreos.com/v1.PodMonitor) for details. |
 | podMonitor.annotations | object | `{}` | Additional annotations for the PodMonitor resource. |
 | podMonitor.enabled | bool | `false` | Enable PodMonitor resource for Prometheus Operator to scrape pod metrics. |
 | podMonitor.interval | string | `"1m"` | Scrape interval (e.g., 10s, 1m). |
 | podMonitor.labels | object | `{}` | Additional labels for the PodMonitor resource. Useful if your Prometheus Operator requires specific labels to discover the monitor. |
+| podMonitor.metricRelabelings | list | `[]` | [Relabeling rules](https://prometheus-operator.dev/docs/api-reference/api/#monitoring.coreos.com/v1.RelabelConfig) applied to samples before ingestion. |
+| podMonitor.relabelings | list | `[]` | [Relabeling rules](https://prometheus-operator.dev/docs/api-reference/api/#monitoring.coreos.com/v1.RelabelConfig) applied to scrape targets before scraping. |
 | podMonitor.scrapeTimeout | string | `"10s"` | Scrape timeout (e.g., 10s). |
 | podPriorityClassName | string | `nil` | Pod priority class name. |
 | podSecurityContext | object | `{"fsGroup":1000}` | Pod [security context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod). See the [API reference](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context) for details. |
@@ -291,6 +315,7 @@ not model port ranges.
 | service.annotations | object | `{}` | Annotations to be added to the service. |
 | service.externalTrafficPolicy | string | `nil` | Route external traffic to node-local or cluster-wide endoints. Useful for [preserving the client source IP](https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip). |
 | service.labels | object | `{}` | labels to be added to the service. |
+| service.loadBalancerClass | string | `nil` | Only applies when the service type is LoadBalancer. The [class](https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-class) of the load balancer implementation this service belongs to. Useful when multiple load balancer providers are available in the cluster. This field is immutable: changing it requires recreating the service. |
 | service.loadBalancerIP | string | `nil` | Only applies when the service type is LoadBalancer. Load balancer will get created with the IP specified in this field. |
 | service.loadBalancerSourceRanges | list | `[]` | If specified (and supported by the cloud provider), traffic through the load balancer will be restricted to the specified client IPs. Valid values are IP CIDR blocks. |
 | service.ports.ftp.nodePort | int | `nil` | FTP node port (when applicable). |

@@ -9,7 +9,10 @@
 {{- fail (printf "ebpf.trace.%s must be a list, e.g. --set 'ebpf.trace.%s={...}'" $name $name) }}
 {{- end }}
 {{- end }}
-{{- $network := (.Values.ebpf.network | default (dict)).enabled }}
+{{- $networkCfg := .Values.ebpf.network | default (dict) }}
+{{- $network := $networkCfg.enabled }}
+{{- /* `default` treats false as unset, so compare the string to let an explicit false disable it. */}}
+{{- $failedConnections := and $network (ne (toString $networkCfg.failedConnections) "false") }}
 {{- $tracing := or $ports $exePaths $cmdLines }}
 {{- if not (or $tracing $network) }}
 {{- fail "ebpf.enabled is true but ebpf.trace.ports, ebpf.trace.exePaths and ebpf.trace.cmdLines are all empty: set at least one to choose what to trace, or set ebpf.network.enabled=true" }}
@@ -121,7 +124,7 @@ spec:
           enable: true
         # Network flow metrics only, not application RED metrics.
         metrics:
-          features: [network]
+          features: [network{{ if $failedConnections }}, stats_tcp_failed_connections{{ end }}]
         attributes:
           select:
             # Each node sees only its own pods' flows, so both ends' nodes let the UI add
@@ -142,6 +145,21 @@ spec:
                 - k8s.cluster.name
                 - k8s.src.node.name
                 - k8s.dst.node.name
+            {{- if $failedConnections }}
+            # An include list replaces OBI's defaults, which would add both ends' addresses and ports.
+            obi.stat.tcp.failed.connections:
+              include:
+                - host.id
+                - reason
+                - network.tcp.handshake.role
+                - k8s.src.owner.name
+                - k8s.src.owner.type
+                - k8s.src.namespace
+                - k8s.dst.owner.name
+                - k8s.dst.owner.type
+                - k8s.dst.namespace
+                - k8s.cluster.name
+            {{- end }}
         {{- end }}
         enforce_sys_caps: true
         ebpf:

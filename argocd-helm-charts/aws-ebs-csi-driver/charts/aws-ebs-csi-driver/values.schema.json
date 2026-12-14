@@ -475,7 +475,34 @@
               "type": "boolean",
               "description": "Enable modification of volume type, iops, etc via volume-modifier-for-k8s sidecar",
               "default": false
+            },
+            "acknowledgeDeprecation": {
+              "type": "boolean",
+              "description": "Acknowledge the deprecation of volume-modifier-for-k8s and allow the sidecar to run. This feature will be removed entirely in releases after January 31st, 2027.",
+              "default": false
             }
+          },
+          "if": {
+            "required": ["enabled"],
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": ["acknowledgeDeprecation"],
+            "properties": {
+              "acknowledgeDeprecation": {
+                "const": true
+              }
+            },
+            "message": {
+              "const": "volume-modifier-for-k8s is deprecated. Use VolumeAttributesClass to modify volumes. To continue using the sidecar, set controller.volumeModificationFeature.acknowledgeDeprecation=true. This feature will be removed entirely in releases after January 31st, 2027."
+            }
+          },
+          "message": {
+            "required": "volume-modifier-for-k8s is deprecated. Use VolumeAttributesClass to modify volumes. To continue using the sidecar, set controller.volumeModificationFeature.acknowledgeDeprecation=true. This feature will be removed entirely in releases after January 31st, 2027."
           }
         },
         "enableNodeLocalVolumes": {
@@ -537,9 +564,6 @@
           "type": "array",
           "description": "Add additional volumes to be mounted onto the node pods",
           "default": []
-        },
-        "probeDirVolume": {
-          "type": "object"
         },
         "namespaceOverride": {
           "type": ["string", "null"],
@@ -854,6 +878,15 @@
                 "enabled": {
                   "type": "boolean",
                   "default": true
+                },
+                "leaseDuration": {
+                  "type": "string"
+                },
+                "renewDeadline": {
+                  "type": "string"
+                },
+                "retryPeriod": {
+                  "type": "string"
                 }
               }
             },
@@ -911,6 +944,15 @@
                 "enabled": {
                   "type": "boolean",
                   "default": true
+                },
+                "leaseDuration": {
+                  "type": "string"
+                },
+                "renewDeadline": {
+                  "type": "string"
+                },
+                "retryPeriod": {
+                  "type": "string"
                 }
               }
             },
@@ -1026,6 +1068,15 @@
                 "enabled": {
                   "type": "boolean",
                   "default": true
+                },
+                "leaseDuration": {
+                  "type": "string"
+                },
+                "renewDeadline": {
+                  "type": "string"
+                },
+                "retryPeriod": {
+                  "type": "string"
                 }
               }
             },
@@ -1217,6 +1268,15 @@
                 "enabled": {
                   "type": "boolean",
                   "default": true
+                },
+                "leaseDuration": {
+                  "type": "string"
+                },
+                "renewDeadline": {
+                  "type": "string"
+                },
+                "retryPeriod": {
+                  "type": "string"
                 }
               }
             },

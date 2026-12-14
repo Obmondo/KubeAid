@@ -957,7 +957,7 @@ Traefik Hub image:
 ```bash
 mkdir -p keys
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/keys:/keys" \
-  ghcr.io/traefik/traefik-hub:v3.21.14 \
+  ghcr.io/traefik/traefik-hub:v3.21.15 \
   keygen --name my-log --outputDir /keys
 ```
 
@@ -1360,9 +1360,12 @@ tlsOptions:
   custom-options:
     labels: {}
     curvePreferences:
+      - X25519MLKEM768
       - CurveP521
       - CurveP384
 ```
+
+Since v3.7.21 and v3.8.1, Traefik warns when `curvePreferences` has no [post-quantum key exchange](https://doc.traefik.io/traefik/security/tls-algorithms/).
 
 ## Use the latest build of Traefik v3 from master
 
