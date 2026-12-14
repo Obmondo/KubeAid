@@ -156,6 +156,7 @@
     opencost: false,
     'kubelet-cert-expiry': false,
     'orphan-pvc': true,
+    'constant-node-name': false,
     keycloak: false,
     mimir: false,
     loki: false,
