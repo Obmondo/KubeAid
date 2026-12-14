@@ -13,6 +13,7 @@ name: Helm Unittest
       - 'argocd-helm-charts/crossplane/**'
       - 'argocd-helm-charts/crossplane-compositions/**'
       - 'argocd-helm-charts/kubeaid-addons/**'
+      - 'argocd-helm-charts/openolat/**'
       - '.github/workflows/helm-unittest.yml'
 
 permissions:
@@ -78,3 +79,12 @@ jobs:
             -v "$PWD/argocd-helm-charts:/apps" \
             helmunittest/helm-unittest:latest \
             kubeaid-addons
+
+      - name: Run helm-unittest on the openolat chart
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "$PWD/argocd-helm-charts:/apps" \
+            helmunittest/helm-unittest:latest \
+            openolat

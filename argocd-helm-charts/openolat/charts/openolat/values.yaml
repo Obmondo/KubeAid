@@ -1,0 +1,111 @@
+# -- OpenOlat image. frentix/openolat is published by the OpenOlat maker for testing
+# (amd64 only, no support statement); build and pin your own image for production.
+image:
+  repository: frentix/openolat
+  tag: ""  # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# -- OpenOlat runs as a single Tomcat instance. Clustering needs extra setup (shared
+# storage + messaging) that this chart does not do, so keep this at 1.
+replicaCount: 1
+
+# -- JVM options appended to the Tomcat command line. Keep -Xmx below the memory limit.
+javaOpts: "-Xms1g -Xmx2g -XX:MaxMetaspaceSize=512m"
+
+# -- JVM time zone (also used by OpenOlat for dates and deadlines).
+timezone: Europe/Copenhagen
+
+# -- Public address OpenOlat uses when it builds links (mails, redirects, ICS feeds).
+url:
+  host: localhost
+  # Public HTTP port (0 = no plain HTTP links).
+  port: 8080
+  # Public HTTPS port: set 443 when OpenOlat is served through a TLS ingress.
+  sslPort: 0
+
+# -- Unique id for this installation (shows up in generated ids and mails).
+instanceId: openolat
+
+# -- Default UI language and the languages users can pick from.
+# Default and enabled languages saved later under Administration > Languages override these two.
+language:
+  default: en
+  enabled: "en,de,fr"
+  # -- Language shown for texts missing in the user's language. OpenOlat accepts only en or de;
+  # its own default is de, which mixes German into partly translated languages such as Danish.
+  fallback: en
+
+# -- SMTP host for outgoing mail ("disabled" turns mail off).
+smtp:
+  host: disabled
+  port: 25
+  from: ""
+
+# -- Extra lines appended to olat.local.properties (key: value).
+extraProperties: {}
+
+database:
+  # -- Service of the PostgreSQL primary. The default matches the CNPG cluster that the
+  # wrapper chart creates through kubeaid-addons (instanceName openolat).
+  host: openolat-pgsql-rw
+  port: 5432
+  name: openolat
+  # -- Secret with the database user and password (CNPG's <cluster>-app secret by default).
+  existingSecret: openolat-pgsql-app
+  usernameKey: username
+  passwordKey: password
+  # -- Size of the Tomcat JDBC pool.
+  maxConnections: 32
+  # -- Create the OpenOlat schema on first start when the database is empty.
+  initSchema: true
+
+persistence:
+  # -- Persistent volume for OpenOlat user data (course files, uploads, indexes).
+  enabled: true
+  size: 20Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  existingClaim: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tls:
+    enabled: false
+    secretName: ""
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 2Gi
+  limits:
+    memory: 3Gi
+
+# -- First start under emulation or on a fresh schema can take several minutes.
+startupProbe:
+  failureThreshold: 90
+  periodSeconds: 10
+
+podSecurityContext:
+  fsGroup: 1001
+  runAsUser: 1001
+  runAsGroup: 1001
+  runAsNonRoot: true
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
