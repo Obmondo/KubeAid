@@ -149,7 +149,7 @@ Here is a link that elaborately explains what roles gives what permission to a p
 Sometimes, when the changes related to your OIDC provider is done in Harbor, it starts throwing errors which goes like
 
 ```bash
-failed to create user record: user Sanskar_Bhushan or email sanskar@obmondo.com already exists
+failed to create user record: user <username> or email <email> already exists
 ```
 
 To fix this issue you should log into the KBM cluster and run the following commands to find Harbor Postgres database
