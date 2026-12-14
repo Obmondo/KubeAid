@@ -168,6 +168,38 @@ select user -> Groups.
 Troubleshooting: confirm `argocd-secret` in the `argocd` namespace has an `oidc.keycloak.clientSecret` key,
 check the user's group memberships in the Keycloak UI, and match `policy.csv` against those group names.
 
+### OutOfSync after a Kyverno policy rewrites an image
+
+An Application stays `OutOfSync` although nothing changed, and the only difference is the image: Git has
+`nginx:1.27`, the cluster has `<proxy>/docker.io/library/nginx:1.27`. This happens on clusters where a Kyverno
+policy (`harbor-proxy-cache-mutate` or `replace-container-image-registries`) rewrites images to pull them
+through Harbor or a pull-through cache. Argo CD compares Git with the cluster as written, so it reports the
+rewritten image as a difference for good.
+
+Check that the image is the only difference:
+
+```sh
+argocd app diff <app-name>
+```
+
+Fix it with one annotation on the Application that owns the rewritten workloads, in the cluster's
+`kubeaid-config` templates:
+
+```yaml
+metadata:
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
+```
+
+`ServerSideDiff=true` makes Argo CD ask the API server, in a dry run, what the object would look like after
+applying. `IncludeMutationWebhook=true` lets the Kyverno policy take part in that dry run, so Argo CD expects
+the rewritten image and shows `Synced`. Things to know:
+
+- The annotation is per Application. Each Application whose images a policy rewrites needs it, and so does a
+  new one. It does not go on the `kyverno` Application or in a chart's `values.yaml`.
+- Only the proxy prefix is ignored. A real change is still reported: when the image tag changes in Git, the
+  Application shows `OutOfSync` until that change is synced.
+
 ### Troubleshooting
 
 - **Application stuck in `Progressing`**: a known interaction between Argo CD and Traefik (and a few other
@@ -178,6 +210,8 @@ check the user's group memberships in the Keycloak UI, and match `policy.csv` ag
   Application CRD didn't pick up its new schema. Re-apply it (`kubectl apply -f application-crd.yaml`, or add
   `--server-side` if that fails). Do not delete the CRD hoping Argo CD regenerates it — that takes down every
   Application using it.
+- **Application `OutOfSync` on the image field only**, on a cluster where a Kyverno policy rewrites images:
+  see [OutOfSync after a Kyverno policy rewrites an image](#outofsync-after-a-kyverno-policy-rewrites-an-image).
 - **`ComparisonError: groupVersion shouldn't be empty`**: an Application manifest (usually the root one) has the
   wrong `apiVersion`.
 
