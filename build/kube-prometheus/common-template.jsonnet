@@ -181,6 +181,11 @@ local mixins = remove_nulls([
     vars,
   ),
   addMixin(
+    'constant-node-name',
+    (import 'mixins/constant-node-name/mixin.libsonnet'),
+    vars,
+  ),
+  addMixin(
     'keycloak',
     (import 'mixins/keycloak/mixin.libsonnet'),
     vars,
