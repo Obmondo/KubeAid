@@ -125,7 +125,7 @@ Argo CD needs one Secret per repo (see the SealedSecret note above). With `yq` a
 ```sh
 kubectl create secret generic repo-token-name --namespace argocd --dry-run=client \
   --from-literal=type='git' --from-literal=name='repo-token-name' \
-  --from-literal=url='https://gitea.obmondo.com/EnableIT/repo-name.git' \
+  --from-literal=url='https://<git-host>/<org>/repo-name.git' \
   --from-literal=username='enableit_bot' --from-literal=password='SECRETPASSWORD' \
   --output yaml \
 | yq eval '.metadata.labels.["argocd.argoproj.io/secret-type"]="repository"' - \
@@ -155,7 +155,7 @@ rbac:
 cm:
   oidc.config: |
     name: Keycloak
-    issuer: https://keycloak.obmondo.com/auth/realms/Obmondo
+    issuer: https://<keycloak-host>/auth/realms/<realm>
     clientID: argocd
     clientSecret: $oidc.keycloak.clientSecret
     requestedScopes: ["openid", "profile", "email", "groups"]

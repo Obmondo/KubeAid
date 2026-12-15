@@ -294,7 +294,7 @@ spec:
       jsonPointers:
         - /webhooks/0/namespaceSelector
   sources:
-    - repoURL: https://gitea.obmondo.com/EnableIT/KubeAid
+    - repoURL: <your-kubeaid-repo>
       path: argocd-helm-charts/cert-manager
       targetRevision: HEAD
       helm:
