@@ -52,7 +52,9 @@ Bootstrap outputs land in the same per-cluster directory:
 └── <cluster>/
     ├── configs/              # general.yaml, secrets.yaml
     ├── kubeconfigs/
-    │   └── main.yaml         # Kubeconfig for your cluster (after bootstrap)
+    │   ├── main.yaml               # Kubeconfig for cloud/bare-metal clusters
+    │   └── management/
+    │       └── host.yaml           # Kubeconfig for Local K3D clusters
     └── logs/                 # One timestamped log file per run
 ```
 

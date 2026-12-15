@@ -39,6 +39,8 @@ Here's a quick reference of the most common `kubeaid-cli` commands:
 ### Check Cluster Health
 
 ```bash
+# On Linux (for Local K3D, use kubeconfigs/management/host.yaml instead;
+# on macOS, replace ~/.config with ~/Library/Application Support)
 export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
 
 # Verify cluster info
@@ -299,7 +301,7 @@ kubeaid-cli cluster bootstrap --cluster-name <cluster>
 | CLI command not found | CLI not installed or not in PATH | Re-run the [CLI installation](./installation.md#installing-kubeaid-cli) |
 | Delete hangs | Resources stuck or network issues | Check cloud provider console for stuck resources |
 | Management cluster already deleted | Running delete twice | This is safe to ignore |
-| Kubeconfig not found | Wrong path or cluster not created | Verify `~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml` exists |
+| Kubeconfig not found | Wrong path or cluster not created | Verify `kubeconfigs/main.yaml` (or `kubeconfigs/management/host.yaml` for Local K3D) exists under `~/.config/kubeaid-cli/<cluster>/` (or `~/Library/Application Support/kubeaid-cli/<cluster>/` on macOS) |
 
 ### Viewing Logs
 
