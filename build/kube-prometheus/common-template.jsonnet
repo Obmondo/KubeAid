@@ -299,6 +299,17 @@ local kpBase =
           }],
         },
       },
+      dashboardDefinitions+: {
+        items: [
+          cm {
+            data: {
+              [k]: std.manifestJsonMinified(std.parseJson(cm.data[k]))
+              for k in std.objectFields(cm.data)
+            },
+          }
+          for cm in super.items
+        ],
+      },
     },
   } +
   {
