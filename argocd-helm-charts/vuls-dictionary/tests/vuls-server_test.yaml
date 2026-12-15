@@ -86,6 +86,16 @@ tests:
           path: data["config.toml"]
           pattern: 'Path = "/vuls-db/vuls.db"'
 
+  - it: points the built-in database update at the configured database image
+    template: templates/configmap.yaml
+    set:
+      vuls2.image.repository: example.org/vuls-db
+      vuls2.image.tag: "9"
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'Repository = "example.org/vuls-db:9"'
+
   - it: lets the server update the database by default
     template: templates/configmap.yaml
     asserts:
