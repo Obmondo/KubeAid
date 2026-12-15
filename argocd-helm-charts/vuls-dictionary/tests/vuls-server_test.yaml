@@ -86,6 +86,22 @@ tests:
           path: data["config.toml"]
           pattern: 'Path = "/vuls-db/vuls.db"'
 
+  - it: lets the server update the database by default
+    template: templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'SkipUpdate = false'
+
+  - it: turns the built-in database update off when asked
+    template: templates/configmap.yaml
+    set:
+      vuls2.skipUpdate: true
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'SkipUpdate = true'
+
   - it: mounts the database volume into the server
     template: templates/deployment-vuls-server.yaml
     asserts:
