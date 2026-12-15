@@ -1,0 +1,56 @@
+name: wazuh chart
+
+"on":
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+    paths:
+      - 'argocd-helm-charts/wazuh/**'
+      - '.github/workflows/wazuh-chart.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wazuh-chart-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CHART: argocd-helm-charts/wazuh
+
+jobs:
+  render:
+    name: Render tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: azure/setup-helm@v5
+        with:
+          version: 'v3.21.3'
+      - name: Install yq
+        run: |
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/v4.52.4/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+      - name: Hardening (demo users, SSO login, cluster key)
+        run: ${CHART}/tests/hardening_render_test.sh
+      - name: One Wazuh per tenant
+        run: ${CHART}/tests/tenant_render_test.sh
+      - name: Vendored subchart equals upstream plus patches
+        run: ./bin/manage-helm-chart.sh --verify-patches wazuh
+
+  pytest:
+    name: custom-iris.py
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install pytest
+        run: python -m pip install --quiet pytest
+      - name: pytest
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m pytest -q -p no:cacheprovider ${CHART}/tests
