@@ -1,62 +1,60 @@
-{{- define "stalwart.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- define "stalwart-wrapper.name" -}}
+{{- default .Chart.Name .Values.stalwart.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "stalwart.fullname" -}}
-{{- if .Values.fullnameOverride -}}
-{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
-{{- else if contains (include "stalwart.name" .) .Release.Name -}}
+{{/*
+Same name as the HelmForge chart gives its StatefulSet and Services.
+*/}}
+{{- define "stalwart-wrapper.fullname" -}}
+{{- if .Values.stalwart.fullnameOverride -}}
+{{- .Values.stalwart.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else if contains (include "stalwart-wrapper.name" .) .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- printf "%s-%s" .Release.Name (include "stalwart.name" .) | trunc 63 | trimSuffix "-" -}}
+{{- printf "%s-%s" .Release.Name (include "stalwart-wrapper.name" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "stalwart.labels" -}}
-app.kubernetes.io/name: {{ include "stalwart.name" . }}
+{{- define "stalwart-wrapper.labels" -}}
+app.kubernetes.io/name: {{ include "stalwart-wrapper.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-app.kubernetes.io/version: {{ .Values.image.tag | quote }}
+app.kubernetes.io/version: {{ .Values.stalwart.image.tag | quote }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end -}}
 
-{{- define "stalwart.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "stalwart.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+{{- define "stalwart-wrapper.redisName" -}}
+{{- printf "%s-redis" (include "stalwart-wrapper.fullname" .) -}}
 {{- end -}}
 
-{{- define "stalwart.redisName" -}}
-{{- printf "%s-redis" (include "stalwart.fullname" .) -}}
-{{- end -}}
-
-{{- define "stalwart.redisUrl" -}}
+{{- define "stalwart-wrapper.redisUrl" -}}
 {{- if .Values.redis.url -}}
 {{- .Values.redis.url -}}
 {{- else -}}
-{{- printf "redis://%s:6379" (include "stalwart.redisName" .) -}}
+{{- printf "redis://%s:6379" (include "stalwart-wrapper.redisName" .) -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "stalwart.dbHost" -}}
+{{- define "stalwart-wrapper.dbHost" -}}
 {{- .Values.database.host | default (printf "%s-pgsql-rw" .Values.global.postgresql.instanceName) -}}
 {{- end -}}
 
-{{- define "stalwart.dbSecret" -}}
+{{- define "stalwart-wrapper.dbSecret" -}}
 {{- .Values.database.existingSecret | default (printf "%s-pgsql-app" .Values.global.postgresql.instanceName) -}}
 {{- end -}}
 
 {{/*
 config.json: only the DataStore. The password comes from the CNPG app secret
-through the STALWART_DB_PASSWORD environment variable.
+through stalwart.extraEnvFrom (prefix STALWART_DB_).
 */}}
-{{- define "stalwart.configJson" -}}
+{{- define "stalwart-wrapper.configJson" -}}
 {{- $cfg := dict
   "@type" "PostgreSql"
-  "host" (include "stalwart.dbHost" .)
+  "host" (include "stalwart-wrapper.dbHost" .)
   "port" (int .Values.database.port)
   "database" .Values.global.postgresql.database
   "authUsername" .Values.global.postgresql.owner
-  "authSecret" (dict "@type" "EnvironmentVariable" "variableName" "STALWART_DB_PASSWORD")
+  "authSecret" (dict "@type" "EnvironmentVariable" "variableName" "STALWART_DB_password")
 -}}
 {{- toPrettyJson $cfg -}}
 {{- end -}}
@@ -66,7 +64,7 @@ NDJSON plan applied by stalwart-cli. One operation per line, ordered so that
 in-plan references (#id) are defined before use and the in-memory store is set
 before the coordinator (the server refuses the reverse order).
 */}}
-{{- define "stalwart.plan" -}}
+{{- define "stalwart-wrapper.plan" -}}
 {{- $ops := list -}}
 {{- /* Logs to stdout so `kubectl logs` works (the default Log tracer writes to a missing dir). */ -}}
 {{- $ops = append $ops (dict "@type" "upsert" "object" "Tracer" "matchOn" (list "@type") "value" (dict "tr-stdout" (dict "@type" "Stdout" "level" .Values.plan.logLevel "ansi" false) "tr-log" (dict "@type" "Log" "path" "/var/log/stalwart" "enable" false))) -}}
@@ -74,10 +72,10 @@ before the coordinator (the server refuses the reverse order).
 {{- if .Values.global.redis.enabled }}
 {{- /* myMaster is the master name that the RedisSentinel CRD sets by default. */ -}}
 {{- $sentinel := printf "redis://%s-redis-sentinel:26379" .Values.global.redis.instanceName -}}
-{{- $password := dict "@type" "EnvironmentVariable" "variableName" "STALWART_REDIS_PASSWORD" -}}
+{{- $password := dict "@type" "EnvironmentVariable" "variableName" "STALWART_REDIS_password" -}}
 {{- $ops = append $ops (dict "@type" "update" "object" "InMemoryStore" "value" (dict "@type" "RedisSentinel" "urls" (dict $sentinel true) "serviceName" "myMaster" "authSecret" $password "sentinelSecret" $password)) -}}
 {{- else }}
-{{- $ops = append $ops (dict "@type" "update" "object" "InMemoryStore" "value" (dict "@type" "Redis" "url" (include "stalwart.redisUrl" .))) -}}
+{{- $ops = append $ops (dict "@type" "update" "object" "InMemoryStore" "value" (dict "@type" "Redis" "url" (include "stalwart-wrapper.redisUrl" .))) -}}
 {{- end }}
 {{- $ops = append $ops (dict "@type" "update" "object" "Coordinator" "value" (dict "@type" "Default")) -}}
 {{- if .Values.s3.enabled }}
@@ -85,8 +83,8 @@ before the coordinator (the server refuses the reverse order).
   "@type" "S3"
   "bucket" (required "s3.bucket is required" .Values.s3.bucket)
   "region" (dict "@type" "Custom" "url" (required "s3.endpoint is required" .Values.s3.endpoint) "region" .Values.s3.region)
-  "accessKeyId" (dict "@type" "EnvironmentVariable" "variableName" "STALWART_S3_ACCESS_KEY")
-  "secretKey" (dict "@type" "EnvironmentVariable" "variableName" "STALWART_S3_SECRET_KEY")
+  "accessKeyId" (dict "@type" "EnvironmentVariable" "variableName" "STALWART_S3_AWS_ACCESS_KEY_ID")
+  "secretKey" (dict "@type" "EnvironmentVariable" "variableName" "STALWART_S3_AWS_SECRET_ACCESS_KEY")
 -}}
 {{- with .Values.s3.keyPrefix }}{{- $_ := set $s3 "keyPrefix" . -}}{{- end }}
 {{- $ops = append $ops (dict "@type" "update" "object" "BlobStore" "value" $s3) -}}
@@ -140,4 +138,52 @@ before the coordinator (the server refuses the reverse order).
 {{- range $ops }}
 {{ toJson . }}
 {{- end }}
+{{- end -}}
+
+{{/*
+The HelmForge chart takes Secret names, hosts and mounts as fixed values. Fail
+the render when they no longer match the values this chart reads.
+*/}}
+{{- define "stalwart-wrapper.validate" -}}
+{{- $sub := .Values.stalwart -}}
+{{- if ne $sub.config.source "existingConfigMap" -}}
+{{- fail "stalwart.config.source must be existingConfigMap: this chart writes config.json" -}}
+{{- end -}}
+{{- $envFrom := dict -}}
+{{- range $sub.extraEnvFrom -}}
+{{- if and .prefix .secretRef -}}{{- $_ := set $envFrom .prefix .secretRef.name -}}{{- end -}}
+{{- end -}}
+{{- $db := include "stalwart-wrapper.dbSecret" . -}}
+{{- if ne (get $envFrom "STALWART_DB_") $db -}}
+{{- fail (printf "stalwart.extraEnvFrom needs an entry with prefix STALWART_DB_ and secretRef.name %s" $db) -}}
+{{- end -}}
+{{- if .Values.global.redis.enabled -}}
+{{- $redis := required "global.redis.existingSecret is required" .Values.global.redis.existingSecret -}}
+{{- if ne (get $envFrom "STALWART_REDIS_") $redis -}}
+{{- fail (printf "stalwart.extraEnvFrom needs an entry with prefix STALWART_REDIS_ and secretRef.name %s" $redis) -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.s3.enabled (not (hasKey $envFrom "STALWART_S3_")) -}}
+{{- fail "stalwart.extraEnvFrom needs an entry with prefix STALWART_S3_ for the S3 Secret" -}}
+{{- end -}}
+{{- if .Values.tls.enabled -}}
+{{- $volume := "" -}}
+{{- range $sub.extraVolumes -}}
+{{- if and .secret (eq .secret.secretName $.Values.tls.secretName) -}}{{- $volume = .name -}}{{- end -}}
+{{- end -}}
+{{- $mounted := false -}}
+{{- range $sub.extraVolumeMounts -}}
+{{- if and $volume (eq .name $volume) (eq .mountPath "/etc/stalwart/tls") -}}{{- $mounted = true -}}{{- end -}}
+{{- end -}}
+{{- if not $mounted -}}
+{{- fail (printf "stalwart.extraVolumes and stalwart.extraVolumeMounts must mount the Secret %s at /etc/stalwart/tls" .Values.tls.secretName) -}}
+{{- end -}}
+{{- end -}}
+{{- if $sub.ingress.enabled -}}
+{{- $hosts := list -}}
+{{- range $sub.ingress.hosts -}}{{- $hosts = append $hosts .host -}}{{- end -}}
+{{- if not (has .Values.hostname $hosts) -}}
+{{- fail (printf "stalwart.ingress.hosts must contain hostname %s" .Values.hostname) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}

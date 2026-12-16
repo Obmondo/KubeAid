@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: Stalwart StatefulSet
+templates:
+  - templates/statefulset.yaml
+tests:
+  - it: uses official runtime defaults
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/stalwartlabs/stalwart:v1.2.4
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /healthz/ready
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.add[0]
+          value: NET_BIND_SERVICE
+      - notExists:
+          path: spec.volumeClaimTemplates[0].metadata.labels["helm.sh/chart"]
+      - notExists:
+          path: spec.volumeClaimTemplates[0].metadata.labels["app.kubernetes.io/version"]
+  - it: renders explicit legacy claim labels for offline GitOps upgrades
+    set:
+      persistence.claimTemplateLabels:
+        helm.sh/chart: stalwart-1.1.4
+        app.kubernetes.io/version: 1.2.0
+    asserts:
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.labels
+          value:
+            helm.sh/chart: stalwart-1.1.4
+            app.kubernetes.io/version: 1.2.0
+  - it: mounts an existing Secret config and env references
+    set:
+      config.source: existingSecret
+      config.existingSecret.name: stalwart-config
+      extraEnv:
+        - name: STALWART_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: database
+              key: password
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0].secret.secretName
+          value: stalwart-config
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name
+          value: database
+  - it: renders automatic HA placement
+    set:
+      replicaCount: 3
+      persistence.enabled: false
+      config.source: existingSecret
+      config.existingSecret.name: bootstrap
+    asserts:
+      - exists:
+          path: spec.template.spec.affinity.podAntiAffinity
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].maxSkew
+          value: 1
+  - it: keeps the data directory writable without persistence
+    set:
+      persistence.enabled: false
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].name
+          value: data
+      - exists:
+          path: spec.template.spec.volumes[1].emptyDir
+  - it: renders common annotations and retention policy
+    set:
+      commonAnnotations:
+        helmforge.dev/test: global
+      persistence.retentionPolicy:
+        whenDeleted: Retain
+        whenScaled: Delete
+    asserts:
+      - equal:
+          path: metadata.annotations["helmforge.dev/test"]
+          value: global
+      - equal:
+          path: spec.persistentVolumeClaimRetentionPolicy.whenDeleted
+          value: Retain
+      - equal:
+          path: spec.persistentVolumeClaimRetentionPolicy.whenScaled
+          value: Delete
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.annotations["helmforge.dev/test"]
+          value: global
