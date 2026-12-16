@@ -133,6 +133,11 @@ would each run with local in-memory state.
 Switching `s3.enabled` on a running server does not move existing blobs. Messages stored before
 the switch become unreadable, so choose the blob store before real mail arrives.
 
+**Upgrade from v1.1.1.** Back up the database first. Stalwart 1.2.4 migrates configuration records
+at startup and adds administrator permissions for branding and messaging gateways. To add them, set
+`extraEnv: [{name: STALWART_UPDATE_ROLE_PERMISSIONS, value: "true"}]` in the sync that changes the
+image. Remove it in the next sync.
+
 ## High availability
 
 [`examples/values-ha.yaml`](examples/values-ha.yaml) runs three Stalwart pods, each on its own node,
