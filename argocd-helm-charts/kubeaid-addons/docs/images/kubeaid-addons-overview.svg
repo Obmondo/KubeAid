@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1172 474" font-family="'Helvetica Neue', Arial, sans-serif" role="img" aria-label="kubeaid-addons overview. The kubeaid-addons chart in the KubeAid repo holds a default-deny template and the per-app network policy templates. Inside the Kubernetes cluster, in namespace argocd, two kinds of Argo CD app pull the chart over git. The standalone kubeaid-addons app renders one default-deny policy in each namespace listed in defaultDeny.namespaces: once per namespace, never per app. Each application's own Argo CD app includes kubeaid-addons as a subchart through the charts/kubeaid-addons symlink and renders only its own targeted CiliumNetworkPolicy, when global.netpol.enabled and the component's own netpol flag are set. Namespaces team-a and team-b each get one default-deny, and every app gets its own policy.">
+  <!--
+    kubeaid-addons overview (light theme), drawn in the classic Prometheus architecture-overview
+    style. The dark variant (kubeaid-addons-overview-dark.svg) is this file with the palette
+    swapped: edit this file first, then mirror the change there. See "Architecture diagram style"
+    in the repository CLAUDE.md.
+
+    Arrow direction is who OPENS the connection, not which way bytes travel. An Argo CD app pulls
+    the chart, so those arrows point AT the chart; it applies policies, so those arrows point AT
+    the namespace or the policy it writes to. Do not "correct" them to the data direction.
+
+    The Argo CD mark is inlined twice. Each copy has its own id prefix (argos-, argop-) because ids
+    are document-global.
+  -->
+  <style>
+    .box     { fill: #FFFFFF; stroke: #666666; stroke-width: 1.2; }
+    .keybox  { fill: #FFE7C8; stroke: #666666; stroke-width: 1.2; }
+    .infohead{ fill: #AFD3EE; stroke: #666666; stroke-width: 1.2; }
+    .infobody{ fill: #E1F0FB; stroke: #666666; stroke-width: 1.2; }
+    .greybox { fill: #E6E6E6; stroke: #888888; stroke-width: 1.2; }
+    .group   { fill: #FFF7EC; stroke: #C77E2E; stroke-width: 1.4; stroke-dasharray: 6 5; }
+    .t       { font-size: 14px; font-weight: 700; fill: #1F2328; }
+    .tt      { font-size: 15px; font-weight: 700; fill: #1F2328; }
+    .s       { font-size: 12px; fill: #57606A; }
+    .b       { font-size: 12px; fill: #1F2328; }
+    .lbl     { font-size: 12px; fill: #57606A; }
+    .edge    { fill: none; stroke: #666666; stroke-width: 1.3; }
+  </style>
+  <defs>
+    <marker id="ao-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,1.2 L9,5 L0,8.8 z" fill="#666666"/>
+    </marker>
+  </defs>
+
+  <!-- Kubernetes cluster (outermost boundary); the chart pulls below cross it, so they are egress -->
+  <rect class="group" x="356" y="24" width="792" height="426"/>
+  <text class="tt" x="376" y="50">Kubernetes cluster</text>
+  <text class="s" x="532" y="50">Cilium enforces the policies</text>
+  <!-- namespace: argocd (holds both kinds of Argo CD app) -->
+  <rect class="group" x="376" y="66" width="260" height="326"/>
+  <text class="t" x="390" y="88">namespace: argocd</text>
+  <!-- namespace: team-a (shared by two apps) and namespace: team-b -->
+  <rect class="group" x="666" y="196" width="256" height="174"/>
+  <text class="t" x="680" y="217">namespace: team-a</text>
+  <rect class="group" x="942" y="196" width="186" height="174"/>
+  <text class="t" x="956" y="217">namespace: team-b</text>
+  <!-- kubeaid-addons chart (key component, outside the cluster): one source, two ways in -->
+  <rect class="keybox" x="24" y="66" width="240" height="234"/>
+  <svg x="36" y="76" width="17.68" height="26" viewBox="1 0 68 100"><path d="M12.9998 73.6001C19.1998 73.6001 24.1998 78.6001 24.1998 84.8001C24.1998 91.0001 19.1998 96.0001 12.9998 96.0001C6.7998 96.0001 1.7998 91.0001 1.7998 84.8001C1.7998 78.6001 6.7998 73.6001 12.9998 73.6001Z" fill="#2ea043"/><path d="M1.7998 15.2C1.7998 9 6.7998 4 12.9998 4C19.1998 4 24.1998 9 24.1998 15.2C24.1998 21.4 19.1998 26.4 12.9998 26.4C6.7998 26.4 1.7998 21.4 1.7998 15.2Z" fill="#2ea043"/><path d="M55.2 28C59.3 28 63 26.1 65.5 23.2C67.7 20.7 69 17.5 69 14C69 6.3 62.7 0 55 0C47.8 0 41.9 5.4 41.1 12.3C39.5 25.6 28.3 35.8 14.8 36C7.1 36.1 1 42.3 1 50C1 57.7 7.1 63.9 14.8 64C28.3 64.2 39.5 74.4 41.1 87.7C41.9 94.6 47.8 100 55 100C62.7 100 69 93.7 69 86C69 82.5 67.7 79.3 65.5 76.8C63 73.9 59.3 72 55.2 72C52.9 71.9 50.7 71.6 48.6 71C38.8 68.4 29.2 60 29.2 50C29.2 40 38.8 31.6 48.6 29C50.7 28.4 52.9 28.1 55.2 28Z" fill="#11151c"/><path d="M43.4004 49.9998C43.4004 43.7998 48.4004 38.7998 54.6004 38.7998C60.8004 38.7998 65.8004 43.7998 65.8004 49.9998C65.8004 56.1998 60.8004 61.1998 54.6004 61.1998C48.4004 61.1998 43.4004 56.1998 43.4004 49.9998Z" fill="#2ea043"/></svg>
+  <text class="t" x="63" y="92">kubeaid-addons</text>
+  <text class="s" x="63" y="108">chart in the KubeAid repo</text>
+  <rect class="box" x="36" y="126" width="216" height="74"/>
+  <text class="t" x="48" y="146">default-deny</text>
+  <text class="s" x="48" y="164">templates/</text>
+  <text class="s" x="56" y="180">networkpolicy-default-deny.yaml</text>
+  <rect class="box" x="36" y="212" width="216" height="74"/>
+  <text class="t" x="48" y="232">per-app policies</text>
+  <text class="s" x="48" y="250">charts/network-policies/templates/</text>
+  <text class="s" x="56" y="266">networkpolicy-&lt;component&gt;.yaml</text>
+  <!-- standalone kubeaid-addons Argo CD app: one per cluster, renders default-deny -->
+  <rect class="box" x="390" y="104" width="222" height="108"/>
+  <svg x="402" y="112" width="26.4" height="34" viewBox="0 0 581 747"><path id="argos-a" fill="#fff" d="M336.76 437.61c0 28.31-18.83 43.36-49.29 43.36-30.45 0-47.2-17.84-47.2-43.36 0 0 16.75 23.65 47.2 23.65 30.46 0 49.3-23.65 49.3-23.65Z"/>
+  <path fill="#E2F5FC" d="M290.5 547.98c148.47 0 268.84-120.45 268.84-269.04 0-148.58-120.37-269.03-268.84-269.03-148.47 0-268.84 120.45-268.84 269.03 0 148.59 120.37 269.04 268.84 269.04Z"/>
+  <path fill="#CDECF6" d="M290.5 504.04c121.36 0 219.74-98.45 219.74-219.9S411.86 64.24 290.5 64.24c-121.36 0-219.74 98.45-219.74 219.9s98.38 219.9 219.74 219.9Z"/>
+  <path fill="#fff" d="M208.31 91.51a12.98 12.98 0 1 0 0-25.96 12.98 12.98 0 0 0 0 25.96Zm-96.57 325.82a4.5 4.5 0 1 0 7.08-5.54c-87.8-112.21-37.15-257.65 62.5-314.74a4.5 4.5 0 0 0-4.47-7.8C73.23 148.6 20.03 300.12 111.74 417.33Z"/>
+  <path fill="#B5D2F3" d="M19.26 225.54a3.5 3.5 0 1 0-7 0h7Zm-7 105.38a3.5 3.5 0 1 0 7 0h-7Zm555.07-105.88a3.5 3.5 0 1 0-7 0h7Zm-7 105.38a3.5 3.5 0 1 0 7 0h-7ZM289.79 555.97c153.28 0 277.54-124.35 277.54-277.73h-7c0 149.52-121.13 270.73-270.54 270.73v7Zm277.54-277.73C567.33 124.84 443.07.5 289.79.5v7c149.41 0 270.54 121.21 270.54 270.74h7ZM289.79.5C136.51.5 12.26 124.85 12.26 278.24h7C19.26 128.7 140.38 7.5 289.79 7.5v-7ZM12.26 278.24c0 153.38 124.25 277.73 277.53 277.73v-7c-149.4 0-270.53-121.2-270.53-270.73h-7Zm0-52.7v105.38h7V225.54h-7Zm548.07-.5v105.38h7V225.04h-7Z"/>
+  <path fill="#B5D2F3" d="M21.66 225.73a10.84 10.84 0 1 0-21.66 0v106.43a10.84 10.84 0 1 0 21.66 0V225.73Zm559.34 0a10.84 10.84 0 1 0-21.66 0v106.43a10.84 10.84 0 1 0 21.66 0V225.73Z"/>
+  <path fill="#FE733E" d="M171.17 687.76c12.53-5.1 9.98-10.2 9.98-12.74l-6.1-92.55-5.37-46.3-8.12-289.07c0-68.6 50.73-132.72 127.3-132.72s130.76 61.71 130.88 132.77c-2.2 137.24-5.9 189.47-11.07 288.02-.63 13.47-2.38 33.86-2.96 46.32-2.88 61.66-6.14 91.87-6.14 93.53 0 2.55-2.54 7.64 9.98 12.74 12.52 5.1 41.46 11.71 41.46 13.33 0 1.6-48.89 0-48.89 0-28.02 0-28.02-20.98-28.02-26.07 0-5.1-7.64-92.6-7.64-92.6l-2.55 112.99c0 5.1 2.55 12.74 20.38 17.84 0 0 38.91 5.89 38.91 8.01 0 2.13-46.55 0-46.55 0-35.45 0-35.45-20.75-35.45-20.75l-7.64-92.6S331 700.5 331 713.24c0 9.99 1.73 17.63 29.54 22.73 13.43 3.73 40.54 8.35 40.54 10.2 0 1.85-61.86 0-61.86 0-33.11-2.55-36.24-25.5-36.24-25.5l-12.55-46.14-12.5 46.15s-5.09 22.94-38.2 25.49c0 0-56.17 1.85-56.17 0s22.5-5.99 36.81-10.2c19.36-5.69 29.55-12.74 29.55-22.73 0-12.74-2.55-105.35-2.55-105.35l-7.64 92.6s0 22.74-35.45 22.74c0 0-50.5.15-50.5-1.98 0-2.12 42.64-8 42.64-8 17.83-5.1 20.38-12.75 20.38-17.85l-2.55-113s-7.64 87.5-7.64 92.6c0 5.1 0 28.05-28.02 28.05 0 0-47.13-2.33-47.13-3.95 0-1.6 27.18-6.25 39.7-11.35Z"/>
+  <path fill="#FE6446" d="M169.68 536.16s-5.23 12.8-17.05 19.7c-11.81 6.9-25.51 9.14-38.4 10.84 0 0 17.72 8.87 39.39 6.9 13.58-1.1 19.28 2.36 21.42 8.87l-5.36-46.3Zm238.99-.99s7.63 12.8 19.45 19.7c11.82 6.9 25.51 9.15 38.4 10.85 0 0-17.72 8.87-39.38 6.9-13.58-1.1-19.29 2.35-21.43 8.87l2.96-46.32Z"/>
+  <path fill="#FE6446" d="m408.81 533 .99-16.02c-62.56 29.54-120.7 26.43-120.7 26.43s-58.49 2.45-119.92-26.57l.4 15.57s43.82 26.94 119.52 26.94c75.7 0 119.71-26.35 119.71-26.35Z" opacity=".3"/>
+  <path fill="#FEA777" d="M238.78 194.25a17.84 17.84 0 1 0-.01-35.67 17.84 17.84 0 0 0 .01 35.67Z" opacity=".5"/>
+  <path fill="#FE6B3C" d="M419.5 249.06s1.88-22.34-7.88-48.94c-26.77-73.01-92.56-87.71-128.02-85.64 0 0 50.28 23.76 52.61 99.8 1.06 33.72 1.06 34.78 1.06 34.78h82.23Z"/>
+  <use xlink:href="#argos-a"/>
+  <use xlink:href="#argos-a"/>
+  <path fill="#fff" d="M336.76 437.61c0 28.31-11.39 72.92-49.29 72.92s-47.2-47.4-47.2-72.92c0 0 0 43.36 47.2 43.36 51.62 0 49.3-43.36 49.3-43.36Z"/>
+  <path fill="#070909" d="M336.76 437.61c0 28.31-11.39 72.92-49.29 72.92s-47.2-47.4-47.2-72.92c0 0 0 43.36 47.2 43.36 51.62 0 49.3-43.36 49.3-43.36Z"/>
+  <path fill="#FE6446" d="M197.93 394.25a77.82 77.82 0 0 0 77.8-77.85c0-43-34.83-77.85-77.8-77.85a77.82 77.82 0 0 0-77.8 77.85c0 43 34.84 77.85 77.8 77.85Z"/>
+  <path fill="#fff" d="M197.73 378.32a60.94 60.94 0 0 0 60.92-60.96 60.94 60.94 0 0 0-60.92-60.97 60.94 60.94 0 0 0-60.92 60.97 60.94 60.94 0 0 0 60.92 60.96Z"/>
+  <path fill="#090B0B" d="M195.96 325.27a18.72 18.72 0 1 0-.01-37.44 18.72 18.72 0 0 0 .01 37.44Z"/>
+  <path fill="#FE6446" d="M381.1 394.25a77.82 77.82 0 0 0 77.79-77.85c0-43-34.83-77.85-77.8-77.85a77.82 77.82 0 0 0-77.79 77.85c0 43 34.83 77.85 77.8 77.85Z"/>
+  <path fill="#fff" d="M378 378.21a60.94 60.94 0 0 0 60.93-60.96A60.94 60.94 0 0 0 378 256.29a60.94 60.94 0 0 0-60.92 60.96A60.94 60.94 0 0 0 378 378.21Z"/>
+  <path fill="#090B0B" d="M379.13 325.27a18.72 18.72 0 1 0-.02-37.44 18.72 18.72 0 0 0 .01 37.44Z"/></svg>
+  <text class="t" x="438" y="127">kubeaid-addons</text>
+  <text class="s" x="438" y="143">standalone Argo CD app</text>
+  <text class="s" x="402" y="166">one per cluster</text>
+  <text class="s" x="402" y="184">values</text>
+  <text class="b" x="446" y="184">defaultDeny.enabled</text>
+  <text class="b" x="446" y="200">defaultDeny.namespaces</text>
+  <!-- each app's own Argo CD app (stacked for multiplicity): kubeaid-addons rides along as a subchart -->
+  <rect class="box" x="402" y="244" width="222" height="126"/>
+  <rect class="box" x="396" y="248" width="222" height="126"/>
+  <rect class="box" x="390" y="252" width="222" height="126"/>
+  <svg x="402" y="260" width="26.4" height="34" viewBox="0 0 581 747"><path id="argop-a" fill="#fff" d="M336.76 437.61c0 28.31-18.83 43.36-49.29 43.36-30.45 0-47.2-17.84-47.2-43.36 0 0 16.75 23.65 47.2 23.65 30.46 0 49.3-23.65 49.3-23.65Z"/>
+  <path fill="#E2F5FC" d="M290.5 547.98c148.47 0 268.84-120.45 268.84-269.04 0-148.58-120.37-269.03-268.84-269.03-148.47 0-268.84 120.45-268.84 269.03 0 148.59 120.37 269.04 268.84 269.04Z"/>
+  <path fill="#CDECF6" d="M290.5 504.04c121.36 0 219.74-98.45 219.74-219.9S411.86 64.24 290.5 64.24c-121.36 0-219.74 98.45-219.74 219.9s98.38 219.9 219.74 219.9Z"/>
+  <path fill="#fff" d="M208.31 91.51a12.98 12.98 0 1 0 0-25.96 12.98 12.98 0 0 0 0 25.96Zm-96.57 325.82a4.5 4.5 0 1 0 7.08-5.54c-87.8-112.21-37.15-257.65 62.5-314.74a4.5 4.5 0 0 0-4.47-7.8C73.23 148.6 20.03 300.12 111.74 417.33Z"/>
+  <path fill="#B5D2F3" d="M19.26 225.54a3.5 3.5 0 1 0-7 0h7Zm-7 105.38a3.5 3.5 0 1 0 7 0h-7Zm555.07-105.88a3.5 3.5 0 1 0-7 0h7Zm-7 105.38a3.5 3.5 0 1 0 7 0h-7ZM289.79 555.97c153.28 0 277.54-124.35 277.54-277.73h-7c0 149.52-121.13 270.73-270.54 270.73v7Zm277.54-277.73C567.33 124.84 443.07.5 289.79.5v7c149.41 0 270.54 121.21 270.54 270.74h7ZM289.79.5C136.51.5 12.26 124.85 12.26 278.24h7C19.26 128.7 140.38 7.5 289.79 7.5v-7ZM12.26 278.24c0 153.38 124.25 277.73 277.53 277.73v-7c-149.4 0-270.53-121.2-270.53-270.73h-7Zm0-52.7v105.38h7V225.54h-7Zm548.07-.5v105.38h7V225.04h-7Z"/>
+  <path fill="#B5D2F3" d="M21.66 225.73a10.84 10.84 0 1 0-21.66 0v106.43a10.84 10.84 0 1 0 21.66 0V225.73Zm559.34 0a10.84 10.84 0 1 0-21.66 0v106.43a10.84 10.84 0 1 0 21.66 0V225.73Z"/>
+  <path fill="#FE733E" d="M171.17 687.76c12.53-5.1 9.98-10.2 9.98-12.74l-6.1-92.55-5.37-46.3-8.12-289.07c0-68.6 50.73-132.72 127.3-132.72s130.76 61.71 130.88 132.77c-2.2 137.24-5.9 189.47-11.07 288.02-.63 13.47-2.38 33.86-2.96 46.32-2.88 61.66-6.14 91.87-6.14 93.53 0 2.55-2.54 7.64 9.98 12.74 12.52 5.1 41.46 11.71 41.46 13.33 0 1.6-48.89 0-48.89 0-28.02 0-28.02-20.98-28.02-26.07 0-5.1-7.64-92.6-7.64-92.6l-2.55 112.99c0 5.1 2.55 12.74 20.38 17.84 0 0 38.91 5.89 38.91 8.01 0 2.13-46.55 0-46.55 0-35.45 0-35.45-20.75-35.45-20.75l-7.64-92.6S331 700.5 331 713.24c0 9.99 1.73 17.63 29.54 22.73 13.43 3.73 40.54 8.35 40.54 10.2 0 1.85-61.86 0-61.86 0-33.11-2.55-36.24-25.5-36.24-25.5l-12.55-46.14-12.5 46.15s-5.09 22.94-38.2 25.49c0 0-56.17 1.85-56.17 0s22.5-5.99 36.81-10.2c19.36-5.69 29.55-12.74 29.55-22.73 0-12.74-2.55-105.35-2.55-105.35l-7.64 92.6s0 22.74-35.45 22.74c0 0-50.5.15-50.5-1.98 0-2.12 42.64-8 42.64-8 17.83-5.1 20.38-12.75 20.38-17.85l-2.55-113s-7.64 87.5-7.64 92.6c0 5.1 0 28.05-28.02 28.05 0 0-47.13-2.33-47.13-3.95 0-1.6 27.18-6.25 39.7-11.35Z"/>
+  <path fill="#FE6446" d="M169.68 536.16s-5.23 12.8-17.05 19.7c-11.81 6.9-25.51 9.14-38.4 10.84 0 0 17.72 8.87 39.39 6.9 13.58-1.1 19.28 2.36 21.42 8.87l-5.36-46.3Zm238.99-.99s7.63 12.8 19.45 19.7c11.82 6.9 25.51 9.15 38.4 10.85 0 0-17.72 8.87-39.38 6.9-13.58-1.1-19.29 2.35-21.43 8.87l2.96-46.32Z"/>
+  <path fill="#FE6446" d="m408.81 533 .99-16.02c-62.56 29.54-120.7 26.43-120.7 26.43s-58.49 2.45-119.92-26.57l.4 15.57s43.82 26.94 119.52 26.94c75.7 0 119.71-26.35 119.71-26.35Z" opacity=".3"/>
+  <path fill="#FEA777" d="M238.78 194.25a17.84 17.84 0 1 0-.01-35.67 17.84 17.84 0 0 0 .01 35.67Z" opacity=".5"/>
+  <path fill="#FE6B3C" d="M419.5 249.06s1.88-22.34-7.88-48.94c-26.77-73.01-92.56-87.71-128.02-85.64 0 0 50.28 23.76 52.61 99.8 1.06 33.72 1.06 34.78 1.06 34.78h82.23Z"/>
+  <use xlink:href="#argop-a"/>
+  <use xlink:href="#argop-a"/>
+  <path fill="#fff" d="M336.76 437.61c0 28.31-11.39 72.92-49.29 72.92s-47.2-47.4-47.2-72.92c0 0 0 43.36 47.2 43.36 51.62 0 49.3-43.36 49.3-43.36Z"/>
+  <path fill="#070909" d="M336.76 437.61c0 28.31-11.39 72.92-49.29 72.92s-47.2-47.4-47.2-72.92c0 0 0 43.36 47.2 43.36 51.62 0 49.3-43.36 49.3-43.36Z"/>
+  <path fill="#FE6446" d="M197.93 394.25a77.82 77.82 0 0 0 77.8-77.85c0-43-34.83-77.85-77.8-77.85a77.82 77.82 0 0 0-77.8 77.85c0 43 34.84 77.85 77.8 77.85Z"/>
+  <path fill="#fff" d="M197.73 378.32a60.94 60.94 0 0 0 60.92-60.96 60.94 60.94 0 0 0-60.92-60.97 60.94 60.94 0 0 0-60.92 60.97 60.94 60.94 0 0 0 60.92 60.96Z"/>
+  <path fill="#090B0B" d="M195.96 325.27a18.72 18.72 0 1 0-.01-37.44 18.72 18.72 0 0 0 .01 37.44Z"/>
+  <path fill="#FE6446" d="M381.1 394.25a77.82 77.82 0 0 0 77.79-77.85c0-43-34.83-77.85-77.8-77.85a77.82 77.82 0 0 0-77.79 77.85c0 43 34.83 77.85 77.8 77.85Z"/>
+  <path fill="#fff" d="M378 378.21a60.94 60.94 0 0 0 60.93-60.96A60.94 60.94 0 0 0 378 256.29a60.94 60.94 0 0 0-60.92 60.96A60.94 60.94 0 0 0 378 378.21Z"/>
+  <path fill="#090B0B" d="M379.13 325.27a18.72 18.72 0 1 0-.02-37.44 18.72 18.72 0 0 0 .01 37.44Z"/></svg>
+  <text class="t" x="438" y="275">my-app</text>
+  <text class="s" x="438" y="291">Argo CD app per application</text>
+  <text class="s" x="402" y="314">kubeaid-addons as subchart</text>
+  <text class="s" x="402" y="330">(charts/kubeaid-addons symlink)</text>
+  <text class="s" x="402" y="350">values</text>
+  <text class="b" x="446" y="350">global.netpol.enabled</text>
+  <text class="b" x="446" y="366">global.&lt;component&gt;.netpol</text>
+  <!-- namespace contents: one default-deny band per namespace, one policy row per app -->
+  <rect class="greybox" x="678" y="232" width="232" height="44"/>
+  <text class="t" x="794.0" y="251" text-anchor="middle">default-deny</text>
+  <text class="s" x="794.0" y="267" text-anchor="middle">deny all except DNS</text>
+  <rect class="greybox" x="954" y="232" width="162" height="44"/>
+  <text class="t" x="1035.0" y="251" text-anchor="middle">default-deny</text>
+  <text class="s" x="1035.0" y="267" text-anchor="middle">deny all except DNS</text>
+  <rect class="box" x="678" y="288" width="112" height="32"/>
+  <rect class="greybox" x="678" y="320" width="112" height="34"/>
+  <text class="t" x="734.0" y="309" text-anchor="middle">my-app</text>
+  <text class="s" x="734.0" y="341" text-anchor="middle">targeted policy</text>
+  <rect class="box" x="798" y="288" width="112" height="32"/>
+  <rect class="greybox" x="798" y="320" width="112" height="34"/>
+  <text class="t" x="854.0" y="309" text-anchor="middle">my-api</text>
+  <text class="s" x="854.0" y="341" text-anchor="middle">targeted policy</text>
+  <rect class="box" x="979.0" y="288" width="112" height="32"/>
+  <rect class="greybox" x="979.0" y="320" width="112" height="34"/>
+  <text class="t" x="1035.0" y="309" text-anchor="middle">my-worker</text>
+  <text class="s" x="1035.0" y="341" text-anchor="middle">targeted policy</text>
+  <!-- info box: why default-deny lives in one place -->
+  <rect class="infobody" x="24" y="324" width="240" height="126"/>
+  <rect class="infohead" x="24" y="324" width="240" height="28"/>
+  <text class="t" x="36" y="343">Why one default-deny</text>
+  <text class="b" x="36" y="372">•</text>
+  <text class="b" x="48" y="372">avoids a pile-up of overlapping</text>
+  <text class="b" x="48" y="388">per-team policies in a shared</text>
+  <text class="b" x="48" y="404">namespace</text>
+  <text class="b" x="36" y="424">•</text>
+  <text class="b" x="48" y="424">in a pile-up, nobody can tell</text>
+  <text class="b" x="48" y="440">which rule dropped a packet</text>
+  <!-- both Argo CD apps pull the chart over git: one bus, one label, crosses the cluster boundary (egress) -->
+  <path class="edge" d="M 390,140 H 342 V 206 H 264" marker-end="url(#ao-arrow)"/>
+  <path class="edge" d="M 390,288 H 342 V 206"/>
+  <text class="lbl" x="303.0" y="198" text-anchor="middle">pulls chart</text>
+  <text class="lbl" x="303.0" y="224" text-anchor="middle">(git)</text>
+  <!-- standalone app renders default-deny: once per namespace, never per app -->
+  <path class="edge" d="M 612,158 H 1100 V 232" marker-end="url(#ao-arrow)"/>
+  <path class="edge" d="M 894,158 V 232" marker-end="url(#ao-arrow)"/>
+  <text class="lbl" x="658" y="134">renders default-deny</text>
+  <text class="lbl" x="658" y="150">once per namespace, never per app</text>
+  <!-- each app's own Argo CD app renders only its own targeted policy: one per app -->
+  <path class="edge" d="M 624,315 H 651 V 404 H 1035.0 V 354" marker-end="url(#ao-arrow)"/>
+  <path class="edge" d="M 734.0,404 V 354" marker-end="url(#ao-arrow)"/>
+  <path class="edge" d="M 854.0,404 V 354" marker-end="url(#ao-arrow)"/>
+  <text class="lbl" x="663" y="422">renders its own policy, one per app</text>
+</svg>
