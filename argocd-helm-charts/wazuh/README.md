@@ -77,7 +77,10 @@ rbacRules:
 A PostSync Job then applies them through the API on every sync: it creates or updates each rule
 as `kubeaid_<name>` (`rbacRulesJob.rulePrefix`), links it to exactly the listed roles, and
 deletes `kubeaid_` rules that are no longer listed. Rules without the prefix, the defaults and
-any made in the dashboard, are left alone. Emptying the list removes the Job but not the rules.
+any made in the dashboard, are left alone. The one exception: Wazuh refuses two rules with the
+same definition, so a rule that already holds a listed definition under another name (one made
+by hand before, say) is taken over and renamed. Emptying the list removes the Job but not the
+rules.
 
 ## Agents outside the cluster
 
