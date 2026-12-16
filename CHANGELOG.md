@@ -2,6 +2,62 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 41.1.0
+
+### New Charts Added
+
+- 51428e0da chore(new): Added new helm chart everest 1.13.0
+
+### Features
+
+- 12db143c9 feat(stalwart): run Stalwart on the HelmForge stalwart chart
+- 83886989b feat(velero): fail the render when a provider has no plugin image
+- bde7747cd feat(bulwark-mail): add chart for the Bulwark webmail
+- 75a1d4755 feat(velero): load only the plugins the storage locations name
+- 7b329aea2 feat(stalwart): add extraEnv for the Stalwart container
+- 78417931b feat(kubeaid-addons): add network policies for Redis and the Sentinels
+- 38aa08df5 feat(kubeaid-addons): protect Redis and the Sentinels with a password
+- 79a39fff3 feat(stalwart): upgrade to Stalwart v1.3.0
+- 71614b752 feat(stalwart): use Redis with Sentinel from kubeaid-addons
+- 97b91acba feat(kubeaid-addons): add Redis with Sentinel
+- 416ff5425 feat(kubeaid-addons): add optional synchronous replication for postgresql
+- 4702086da feat(vuls-dictionary): give the Vuls server the database image to update from
+- 789deb1ac feat(vuls-dictionary): let the Vuls server keep its database current
+- b5d850422 feat(kube-prometheus): write Grafana dashboards as compact JSON
+- dd3f40a05 feat(wazuh): add the wazuh chart
+- 6eb2a6b0b feat(kubeaid-agent): forward the obmondo_osquery fact
+
+### Bug Fixes
+
+- cf05bb26a fix(wazuh): give the managers room for the vulnerability database
+- 2b4f156d6 fix(wazuh): drop the bundled cert-manager subchart
+- d6c5bd7f6 fix(velero): update the AWS example to the current chart
+- 0791dbe68 fix(kubeaid-addons): escape the brackets in a mariadb test regex
+- 88cc8d116 fix: move the kubeaid-addons pin to 1.2.1 in the 27 charts that use it
+- dcb1e58e4 fix(kubeaid-addons): default dump job to <instance>-pgsql-rw and -pgsql-app
+- 4f22a705f fix(kube-prometheus): register the constant-node-name mixin
+
+### Configuration Changes
+
+- 7ed505e8b chore(vuls-dictionary): bump chart version to 0.4.3
+- 65d439180 chore(everest): add safer default values and a README
+- 8f1a3a194 chore(everest): skip helm-template verification, requires everest-system namespace
+
+### Other Changes
+
+- 821d9c271 docs(kubeaid-addons): redraw the network diagram as an SVG pair
+- 054056700 docs(kubeaid-addons): split the README per subchart
+- 3340cbe55 docs(stalwart): add an HA example and its rollout
+- 976ec4774 docs: replace/remove internal Gitea links
+- cd653268e docs(vuls-dictionary): describe how the database is kept current
+- d7eb68767 docs(harbor): remove personal details from OIDC error example
+- a246f9c68 docs: replace internal Gitea and Keycloak hosts with placeholders in examples
+- 702c24072 test(vuls-dictionary): remove the unused ci/test-chart.sh
+- 96a921f8e ci(helm-unittest): run the vuls-dictionary chart tests
+- 7f4abc81f test(vuls-dictionary): add helm-unittest suite for the vuls-exporter sidecar
+- ad1a5cb07 test(vuls-dictionary): add helm-unittest suite for the ingress
+- 5540d60a4 test(vuls-dictionary): add helm-unittest suite for the vuls server
+
 ## KubeAid Release Version 41.0.0
 
 ### Major Version Upgrades
