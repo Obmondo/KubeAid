@@ -61,12 +61,18 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 
-  {{- with $postgresql.parameters }}
+  {{- if or $postgresql.parameters $postgresql.synchronous }}
   postgresql:
+    {{- with $postgresql.parameters }}
     parameters:
       {{- range $name, $value := . }}
       {{ $name }}: {{ $value | toString | quote }}
       {{- end }}
+    {{- end }}
+    {{- with $postgresql.synchronous }}
+    synchronous:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
   {{- end }}
 
   storage:

@@ -1,0 +1,64 @@
+suite: postgresql cluster
+release:
+  name: test
+  namespace: app
+values:
+  - values/postgresql.yaml
+templates:
+  - templates/postgresql-cluster.yaml
+tests:
+  - it: renders no spec.postgresql without parameters or synchronous
+    asserts:
+      - isKind:
+          of: Cluster
+      - notExists:
+          path: spec.postgresql
+
+  - it: renders synchronous alone
+    set:
+      global.postgresql.synchronous:
+        method: any
+        number: 1
+        dataDurability: required
+    asserts:
+      - equal:
+          path: spec.postgresql
+          value:
+            synchronous:
+              method: any
+              number: 1
+              dataDurability: required
+
+  - it: renders parameters alone, as strings
+    set:
+      global.postgresql.parameters:
+        max_connections: 200
+        shared_buffers: 512MB
+    asserts:
+      - equal:
+          path: spec.postgresql
+          value:
+            parameters:
+              max_connections: "200"
+              shared_buffers: 512MB
+
+  - it: renders parameters and synchronous under one postgresql key
+    set:
+      global.postgresql.parameters:
+        max_connections: "200"
+      global.postgresql.synchronous:
+        method: any
+        number: 1
+        dataDurability: required
+        failoverQuorum: true
+    asserts:
+      - equal:
+          path: spec.postgresql
+          value:
+            parameters:
+              max_connections: "200"
+            synchronous:
+              method: any
+              number: 1
+              dataDurability: required
+              failoverQuorum: true
