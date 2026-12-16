@@ -2,6 +2,15 @@
 # a dashboard and an agent DaemonSet. Set credentials and the ingress per cluster, see
 # README.md.
 wazuh:
+  dashboard:
+    sso:
+      oidc:
+        # The only effect of primary is the indexer's openid domain challenge (not primary).
+        # A challenging openid domain answers 401 to every request without a Bearer token
+        # before the password domain is tried, so with OIDC on, filebeat, the managers'
+        # indexer-connector, kibanaserver and the admin login all fail. Only matters when
+        # dashboard.sso.oidc.enabled is true.
+        primary: true
   wazuh:
     # The vulnerability scanner decompresses its CVE database (about 2.4G on disk) on a
     # manager's first start. Under the upstream 1Gi limit the master is OOMKilled in that
@@ -22,3 +31,31 @@ wazuh:
         limits:
           cpu: "1"
           memory: 3Gi
+
+# Wazuh API RBAC rules, kept in git. The dashboard queries the API on behalf of the logged-in
+# user (run_as), and only these rules give that user (user_name, SSO backend_roles, ...) a
+# Wazuh role; the defaults map just "admin". Upstream keeps them only in the manager's
+# rbac.db. With entries here, a PostSync Job creates or updates each one as
+# <rulePrefix><name>, links it to exactly the listed roles, and deletes prefixed rules that
+# are no longer listed. Unprefixed rules (defaults, made in the dashboard) are left alone.
+# Emptying the list removes the Job, not the rules: delete the last ones by hand.
+rbacRules: []
+#  - name: wazuh_admins
+#    rule:
+#      FIND:
+#        backend_roles: wazuh-admins
+#    roles:
+#      - administrator
+
+rbacRulesJob:
+  rulePrefix: kubeaid_
+  # How long to wait for the API before giving up, and the Job's overall deadline.
+  timeoutSeconds: 300
+  activeDeadlineSeconds: 600
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

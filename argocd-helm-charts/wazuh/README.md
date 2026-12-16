@@ -53,6 +53,42 @@ wazuh:
           secretName: wazuh-tls
 ```
 
+## Single sign-on
+
+With `wazuh.dashboard.sso.oidc.enabled`, the wrapper also sets `wazuh.dashboard.sso.oidc.primary:
+true`. Its only effect is `challenge: false` on the indexer's openid domain: a challenging openid
+domain answers 401 to every request without a Bearer token before the password domain is tried,
+which locks out the managers' Filebeat and indexer-connector, `kibanaserver` and the `admin` login.
+
+## Wazuh API permissions
+
+The dashboard calls the Wazuh API as its API user with `run_as`, on behalf of whoever is logged
+in. What that person may see then comes from the API's own RBAC rules, which match the login
+(`user_name`, and with SSO the `backend_roles` from `wazuh.dashboard.sso.oidc.config.rolesKey`)
+to Wazuh roles. The defaults only map the user `admin` to `administrator`. Anyone else, the
+`kibanaserver` service user and SSO users included, logs in fine but sees no agents.
+
+Upstream keeps these rules only in the manager's database. List them under `rbacRules` to keep
+them in git:
+
+```yaml
+rbacRules:
+  - name: wazuh_admins
+    rule:
+      FIND:
+        backend_roles: wazuh-admins
+    roles:
+      - administrator
+```
+
+A PostSync Job then applies them through the API on every sync: it creates or updates each rule
+as `kubeaid_<name>` (`rbacRulesJob.rulePrefix`), links it to exactly the listed roles, and
+deletes `kubeaid_` rules that are no longer listed. Rules without the prefix, the defaults and
+any made in the dashboard, are left alone. The one exception: Wazuh refuses two rules with the
+same definition, so a rule that already holds a listed definition under another name (one made
+by hand before, say) is taken over and renamed. Emptying the list removes the Job but not the
+rules.
+
 ## Agents outside the cluster
 
 Agents enrol on port 1515 (the master) and send events on 1514 (the workers). The manager
