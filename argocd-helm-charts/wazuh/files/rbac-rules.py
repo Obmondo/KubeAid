@@ -3,7 +3,9 @@
 
 Each listed rule becomes RULE_PREFIX + name: it is created or updated, and linked to exactly
 the listed roles. Rules with the prefix that are no longer listed are deleted. Rules without
-the prefix (the Wazuh defaults, rules made in the dashboard) are never touched.
+the prefix (the Wazuh defaults, rules made in the dashboard) are left alone, with one
+exception: Wazuh refuses two rules with the same definition (error 4005), so a rule that
+already has a listed definition under another name is taken over and renamed instead.
 
 Any change to Wazuh's security resources revokes every API token, including one issued in
 the same second, so a 401 makes the client wait and authenticate again.
@@ -104,8 +106,12 @@ def main():
     roles = {r["name"]: r["id"] for r in api.call("GET", "/security/roles", {"limit": 500})["affected_items"]}
     existing = {r["name"]: r for r in api.call("GET", "/security/rules", {"limit": 500})["affected_items"]}
 
+    def definition(rule):
+        return json.dumps(rule, sort_keys=True)
+
     # Validate everything before the first change, so a bad entry changes nothing.
     wanted_names = set()
+    wanted_definitions = set()
     for item in wanted:
         missing = [k for k in ("name", "rule", "roles") if not item.get(k)]
         if missing:
@@ -113,16 +119,28 @@ def main():
         name = PREFIX + item["name"]
         if name in wanted_names:
             raise ApiError("rule {} is listed twice".format(name))
+        if definition(item["rule"]) in wanted_definitions:
+            raise ApiError("rule {}: another entry has the same definition".format(name))
         wanted_names.add(name)
+        wanted_definitions.add(definition(item["rule"]))
         unknown = [r for r in item["roles"] if r not in roles]
         if unknown:
             raise ApiError("rule {}: unknown Wazuh roles {}".format(name, unknown))
 
+    by_definition = {definition(r["rule"]): r for r in existing.values()}
+    adopted = set()
     for item in wanted:
         name = PREFIX + item["name"]
         want_roles = {roles[r] for r in item["roles"]}
 
         current = existing.get(name)
+        same = by_definition.get(definition(item["rule"]))
+        if current is None and same is not None:
+            # Wazuh allows one rule per definition: take the existing one over.
+            change("adopt rule {} (id {}) as {}".format(same["name"], same["id"], name), api.call,
+                   "PUT", "/security/rules/{}".format(same["id"]), body={"name": name})
+            adopted.add(same["id"])
+            current = dict(same, name=name)
         if current is None:
             created = change("create rule {}".format(name), api.call, "POST", "/security/rules",
                              body={"name": name, "rule": item["rule"]})
@@ -143,7 +161,7 @@ def main():
                    "/security/roles/{}/rules".format(role_id), {"rule_ids": rule_id})
 
     for name, rule in sorted(existing.items()):
-        if name.startswith(PREFIX) and name not in wanted_names:
+        if name.startswith(PREFIX) and name not in wanted_names and rule["id"] not in adopted:
             change("delete rule {} (id {})".format(name, rule["id"]), api.call, "DELETE",
                    "/security/rules", {"rule_ids": rule["id"]})
 
