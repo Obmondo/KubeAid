@@ -1,0 +1,20 @@
+suite: wazuh SSO
+release:
+  name: wazuh
+  namespace: wazuh
+templates:
+  - charts/wazuh/templates/indexer/secret-securityconfig.yaml
+tests:
+  - it: keeps password logins working next to OIDC (openid domain does not challenge)
+    set:
+      wazuh.dashboard.sso.oidc.enabled: true
+      wazuh.dashboard.sso.oidc.url: https://idp.example.com/realms/x/.well-known/openid-configuration
+      wazuh.dashboard.sso.oidc.logoutUrl: https://idp.example.com/realms/x/protocol/openid-connect/logout
+      wazuh.dashboard.sso.oidc.existingSecret: wazuh-dashboard-oidc
+    asserts:
+      - matchRegex:
+          path: stringData["config.yml"]
+          pattern: 'type: openid\s+challenge: false'
+      - matchRegex:
+          path: stringData["config.yml"]
+          pattern: 'type: basic\s+challenge: true'

@@ -53,6 +53,13 @@ wazuh:
           secretName: wazuh-tls
 ```
 
+## Single sign-on
+
+With `wazuh.dashboard.sso.oidc.enabled`, the wrapper also sets `wazuh.dashboard.sso.oidc.primary:
+true`. Its only effect is `challenge: false` on the indexer's openid domain: a challenging openid
+domain answers 401 to every request without a Bearer token before the password domain is tried,
+which locks out the managers' Filebeat and indexer-connector, `kibanaserver` and the `admin` login.
+
 ## Wazuh API permissions
 
 The dashboard calls the Wazuh API as its API user with `run_as`, on behalf of whoever is logged
