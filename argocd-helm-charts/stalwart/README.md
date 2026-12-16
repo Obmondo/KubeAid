@@ -15,7 +15,7 @@ derived from it and adapted to KubeAid.
 | Data store (accounts, mailboxes, settings) | CNPG PostgreSQL (`global.postgresql`, via kubeaid-addons) | `config.json` (ConfigMap) |
 | Full-text search | Same PostgreSQL (`SearchStore: Default`) | plan |
 | Message blobs | Same PostgreSQL by default; S3 with `s3.enabled` | plan |
-| In-memory store + cluster coordinator | Redis (opstree `Redis` CR) | plan |
+| In-memory store + cluster coordinator | Redis (opstree `Redis` CR), or Redis with Sentinel (`global.redis`, via kubeaid-addons) | plan |
 | Login | Keycloak through an OIDC directory | plan |
 | TLS for SMTP/IMAP | cert-manager `Certificate`, mounted at `/etc/stalwart/tls` | plan |
 

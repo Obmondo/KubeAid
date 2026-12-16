@@ -62,6 +62,18 @@ global:
       enabled: false
     logicalbackup:
       enabled: false
+  # -- Redis primary with two replicas, watched by three Sentinels, from
+  # kubeaid-addons. It replaces the standalone Redis below and needs three
+  # nodes. Keep instanceName different from the release name: the standalone
+  # Redis is <fullname>-redis.
+  redis:
+    enabled: false
+    instanceName: stalwart-ha
+    # https://stalw.art/docs/storage/backends/redis: use volatile-lru or
+    # volatile-lfu, because noeviction makes a full Redis reject writes.
+    additionalConfig:
+      maxmemory: 128mb
+      maxmemory-policy: volatile-lru
 
 database:
   # -- Override the database host. Defaults to <global.postgresql.instanceName>-pgsql-rw.
