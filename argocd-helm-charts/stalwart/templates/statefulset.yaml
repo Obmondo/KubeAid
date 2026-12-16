@@ -69,6 +69,13 @@ spec:
                   name: {{ .Values.s3.existingSecret }}
                   key: AWS_SECRET_ACCESS_KEY
             {{- end }}
+            {{- if .Values.global.redis.enabled }}
+            - name: STALWART_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "global.redis.existingSecret is required" .Values.global.redis.existingSecret }}
+                  key: password
+            {{- end }}
             {{- with .Values.recoveryAdmin.existingSecret }}
             - name: STALWART_RECOVERY_ADMIN
               valueFrom:
