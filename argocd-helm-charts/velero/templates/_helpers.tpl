@@ -29,3 +29,27 @@ template:
     labels:
       argocd.argoproj.io/instance: velero
 {{- end -}}
+
+{{/*
+Init containers for the plugins named by this cluster's backup and snapshot locations,
+images from velero.pluginImages. Called through the velero subchart's initContainers
+tpl, so . is the subchart's context and .Values is the velero: block.
+*/}}
+{{- define "velero.pluginInitContainers" -}}
+{{- $providers := dict }}
+{{- range concat (.Values.configuration.backupStorageLocation | default list) (.Values.configuration.volumeSnapshotLocation | default list) }}
+{{- with .provider }}
+{{- $_ := set $providers (trimPrefix "velero.io/" .) true }}
+{{- end }}
+{{- end }}
+{{- range $provider, $image := .Values.pluginImages }}
+{{- if hasKey $providers $provider }}
+- name: velero-plugin-for-{{ $provider }}
+  image: {{ $image }}
+  imagePullPolicy: IfNotPresent
+  volumeMounts:
+    - mountPath: /target
+      name: plugins
+{{- end }}
+{{- end }}
+{{- end -}}
