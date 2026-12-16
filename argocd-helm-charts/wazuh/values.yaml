@@ -2,6 +2,15 @@
 # a dashboard and an agent DaemonSet. Set credentials and the ingress per cluster, see
 # README.md.
 wazuh:
+  dashboard:
+    sso:
+      oidc:
+        # The only effect of primary is the indexer's openid domain challenge (not primary).
+        # A challenging openid domain answers 401 to every request without a Bearer token
+        # before the password domain is tried, so with OIDC on, filebeat, the managers'
+        # indexer-connector, kibanaserver and the admin login all fail. Only matters when
+        # dashboard.sso.oidc.enabled is true.
+        primary: true
   wazuh:
     # The vulnerability scanner decompresses its CVE database (about 2.4G on disk) on a
     # manager's first start. Under the upstream 1Gi limit the master is OOMKilled in that
