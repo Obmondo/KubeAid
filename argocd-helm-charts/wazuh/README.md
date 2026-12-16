@@ -2,12 +2,13 @@
 
 Wazuh (SIEM/XDR): a manager cluster, an indexer, a dashboard and an agent DaemonSet, from the
 upstream [morgoved/wazuh-helm](https://github.com/morgoved/wazuh-helm/tree/main/charts/wazuh)
-chart 2.5.6 (Wazuh 4.14.11), unchanged. Its values go under `wazuh:`.
+chart 2.5.6 (Wazuh 4.14.11). Its values go under `wazuh:`.
 
 The defaults run three indexers, one master and two worker managers with 50Gi volumes each, a
 dashboard, and an agent on every node. The chart issues its certificates with cert-manager, so
-the cluster needs the KubeAid cert-manager Application. Leave the bundled `cert-manager`
-subchart off, which is the upstream default.
+the cluster needs the KubeAid cert-manager Application. Upstream bundles cert-manager as an
+optional subchart; `.helm-prune` removes it from the vendored copy, so leave
+`wazuh.cert-manager.enabled` unset. Apart from that the chart is unchanged.
 
 ## Credentials
 
