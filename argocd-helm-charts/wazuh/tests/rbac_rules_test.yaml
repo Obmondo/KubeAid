@@ -1,0 +1,134 @@
+suite: wazuh rbacRules
+release:
+  name: wazuh
+  namespace: wazuh
+templates:
+  - templates/rbac-rules.yaml
+tests:
+  - it: renders nothing without rbacRules
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: ships the rules and the script in a ConfigMap
+    set:
+      rbacRules:
+        - name: wazuh_admins
+          rule:
+            FIND:
+              backend_roles: wazuh-admins
+          roles:
+            - administrator
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: metadata.name
+          value: wazuh-rbac-rules
+      - matchRegex:
+          path: data["rules.json"]
+          pattern: '"backend_roles": "wazuh-admins"'
+      - matchRegex:
+          path: data["rbac-rules.py"]
+          pattern: 'def main\(\)'
+
+  - it: applies them with a PostSync Job on the subchart's manager image and API secret
+    set:
+      rbacRules:
+        - name: wazuh_admins
+          rule:
+            FIND:
+              backend_roles: wazuh-admins
+          roles:
+            - administrator
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PostSync
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: wazuh/wazuh-manager:4.14.11
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WAZUH_API_URL
+            value: https://wazuh:55000
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: API_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: wazuh-api-cred
+                key: API_PASSWORD
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RULE_PREFIX
+            value: kubeaid_
+
+  - it: reads the API credentials from wazuh.wazuh.apiCred.existingSecret
+    set:
+      wazuh.wazuh.apiCred.existingSecret: wazuh-api-credentials
+      rbacRules:
+        - name: wazuh_admins
+          rule:
+            FIND:
+              backend_roles: wazuh-admins
+          roles:
+            - administrator
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: API_USERNAME
+            valueFrom:
+              secretKeyRef:
+                name: wazuh-api-credentials
+                key: API_USERNAME
+
+  - it: lets the Job reach the master's API next to the subchart's NetworkPolicy
+    set:
+      rbacRules:
+        - name: wazuh_admins
+          rule:
+            FIND:
+              backend_roles: wazuh-admins
+          roles:
+            - administrator
+    documentSelector:
+      path: kind
+      value: NetworkPolicy
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app: wazuh-manager
+            node-type: master
+      - equal:
+          path: spec.ingress[0].from[0].podSelector.matchLabels.app
+          value: wazuh-rbac-rules
+      - equal:
+          path: spec.ingress[0].ports[0].port
+          value: 55000
+
+  - it: skips the NetworkPolicy when the master has none
+    set:
+      wazuh.wazuh.master.networkPolicy.enabled: false
+      rbacRules:
+        - name: wazuh_admins
+          rule:
+            FIND:
+              backend_roles: wazuh-admins
+          roles:
+            - administrator
+    asserts:
+      - hasDocuments:
+          count: 2
