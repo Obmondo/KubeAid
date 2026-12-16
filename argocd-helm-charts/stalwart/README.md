@@ -243,6 +243,24 @@ external-dns changes only the records it owns. Records made by hand or owned by 
 for example MX and SPF at a zone apex, stay in the DNS provider. Point them at names in this list, such as
 `include:_spf.example.com`.
 
+## JMAP for a webmail
+
+A webmail such as [Bulwark](../bulwark-mail/README.md) runs in the browser and calls JMAP. When JMAP is on another
+host, Stalwart must send CORS headers. Instead, put JMAP on the webmail's host. `jmapIngress` renders an Ingress
+that sends only `/jmap` and `/.well-known/jmap` to Stalwart, so the admin and account WebUI stay on
+`stalwart.ingress`:
+
+```yaml
+jmapIngress:
+  ingressClassName: traefik
+  hosts:
+    - webmail.example.com
+```
+
+Set the webmail's JMAP URL to `https://webmail.example.com`. Without `jmapIngress.tls`, Traefik serves the
+certificate that another Ingress loaded for the host, such as the webmail's Ingress. Check that the JMAP session
+at `https://webmail.example.com/.well-known/jmap` lists URLs on that host.
+
 ## Verified
 
 Tested with Stalwart v1.1.1 and stalwart-cli 2.0.0, as an internal pilot on kcm: two replicas,
