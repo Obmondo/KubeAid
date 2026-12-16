@@ -74,7 +74,8 @@ before the coordinator (the server refuses the reverse order).
 {{- if .Values.global.redis.enabled }}
 {{- /* myMaster is the master name that the RedisSentinel CRD sets by default. */ -}}
 {{- $sentinel := printf "redis://%s-redis-sentinel:26379" .Values.global.redis.instanceName -}}
-{{- $ops = append $ops (dict "@type" "update" "object" "InMemoryStore" "value" (dict "@type" "RedisSentinel" "urls" (dict $sentinel true) "serviceName" "myMaster")) -}}
+{{- $password := dict "@type" "EnvironmentVariable" "variableName" "STALWART_REDIS_PASSWORD" -}}
+{{- $ops = append $ops (dict "@type" "update" "object" "InMemoryStore" "value" (dict "@type" "RedisSentinel" "urls" (dict $sentinel true) "serviceName" "myMaster" "authSecret" $password "sentinelSecret" $password)) -}}
 {{- else }}
 {{- $ops = append $ops (dict "@type" "update" "object" "InMemoryStore" "value" (dict "@type" "Redis" "url" (include "stalwart.redisUrl" .))) -}}
 {{- end }}

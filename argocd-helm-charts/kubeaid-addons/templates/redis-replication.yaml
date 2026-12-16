@@ -9,6 +9,9 @@ spec:
   clusterSize: {{ $redis.instances }}
   kubernetesConfig:
     image: {{ $redis.image }}
+    redisSecret:
+      name: {{ required "global.redis.existingSecret is required" $redis.existingSecret }}
+      key: password
     {{- with $redis.resources }}
     resources:
       {{- toYaml . | nindent 6 }}

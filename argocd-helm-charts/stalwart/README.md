@@ -55,6 +55,7 @@ exposed. Mail clients use 465 (implicit TLS) and 993.
   | `s3.existingSecret` (only with `s3.enabled`) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
   | `recoveryAdmin.existingSecret` | `STALWART_RECOVERY_ADMIN` = `admin:<password>` |
   | `plan.existingSecret` (default `stalwart-admin`) | `STALWART_USER` + `STALWART_PASSWORD`, or `STALWART_TOKEN` (API key) |
+  | `global.redis.existingSecret` (only with `global.redis.enabled`) | `password`: Redis, the Sentinels and Stalwart use it |
 
   One Secret can hold all three admin keys, and both settings can point at it.
 - Egress from the pods to:
@@ -137,7 +138,8 @@ the switch become unreadable, so choose the blob store before real mail arrives.
 [`examples/values-ha.yaml`](examples/values-ha.yaml) runs three Stalwart pods, each on its own node,
 with PostgreSQL in synchronous replication (`global.postgresql.synchronous`) and Redis with
 Sentinel (`global.redis`), both from kubeaid-addons. It needs at least three nodes. Add it after
-your own values file. Its pod anti-affinity expects the release name `stalwart`.
+your own values file. Its pod anti-affinity expects the release name `stalwart`, and Redis expects
+the Secret `stalwart-redis` (see [Prerequisites](#prerequisites)).
 
 Roll it out in the order of [Rollout](#rollout):
 

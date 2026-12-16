@@ -28,6 +28,11 @@ tests:
           path: spec.clusterSize
           value: 3
       - equal:
+          path: spec.kubernetesConfig.redisSecret
+          value:
+            name: app-redis-auth
+            key: password
+      - equal:
           path: spec.pdb
           value:
             enabled: true
@@ -50,9 +55,18 @@ tests:
           path: metadata.name
           value: app-redis
       - equal:
+          path: spec.kubernetesConfig.redisSecret
+          value:
+            name: app-redis-auth
+            key: password
+      - equal:
           path: spec.redisSentinelConfig
           value:
             redisReplicationName: app-redis
+            redisReplicationPassword:
+              secretKeyRef:
+                name: app-redis-auth
+                key: password
       - equal:
           path: spec.pdb
           value:
@@ -64,6 +78,14 @@ tests:
                 matchLabels:
                   app: app-redis-sentinel
               topologyKey: kubernetes.io/hostname
+
+  - it: fails without existingSecret
+    template: templates/redis-sentinel.yaml
+    set:
+      global.redis.existingSecret: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: global.redis.existingSecret is required
 
   - it: renders no ConfigMap without additionalConfig
     template: templates/redis-config.yaml

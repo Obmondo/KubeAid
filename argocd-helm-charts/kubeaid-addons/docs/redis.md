@@ -10,6 +10,7 @@ global:
   redis:
     enabled: true
     instanceName: my-app
+    existingSecret: my-app-redis
     additionalConfig:
       maxmemory: 128mb
       maxmemory-policy: volatile-lru
@@ -26,7 +27,8 @@ Good to know:
 
 - **One node per pod.** Each Redis pod and each Sentinel needs its own node, so the cluster needs at
   least three nodes. Both get a PodDisruptionBudget.
-- **No password.** Every pod that can reach the Services can use Redis.
+- **Password.** `existingSecret` names a Secret with the key `password`. Redis and the Sentinels
+  both ask for it, so give it to your client for both.
 - **Keep `maxmemory` below `resources.limits.memory`.** If not, the container runs out of memory
   before Redis evicts keys.
 - **A change to `additionalConfig` restarts the Redis pods.**

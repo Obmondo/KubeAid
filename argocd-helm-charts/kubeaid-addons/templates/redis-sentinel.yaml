@@ -8,12 +8,19 @@ metadata:
 spec:
   kubernetesConfig:
     image: {{ $redis.sentinel.image }}
+    redisSecret:
+      name: {{ required "global.redis.existingSecret is required" $redis.existingSecret }}
+      key: password
     {{- with $redis.sentinel.resources }}
     resources:
       {{- toYaml . | nindent 6 }}
     {{- end }}
   redisSentinelConfig:
     redisReplicationName: {{ $name }}
+    redisReplicationPassword:
+      secretKeyRef:
+        name: {{ $redis.existingSecret }}
+        key: password
   podSecurityContext:
     runAsUser: 1000
     fsGroup: 1000
