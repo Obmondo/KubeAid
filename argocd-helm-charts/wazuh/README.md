@@ -10,6 +10,11 @@ the cluster needs the KubeAid cert-manager Application. Upstream bundles cert-ma
 optional subchart; `.helm-prune` removes it from the vendored copy, so leave
 `wazuh.cert-manager.enabled` unset. Apart from that the chart is unchanged.
 
+The wrapper's `values.yaml` raises the manager memory: 1Gi requests, 4Gi limit on the
+master and 3Gi on the workers. On a manager's first start the vulnerability scanner
+decompresses its CVE database (about 2.4G on disk), and under the upstream 1Gi limit the
+master is OOMKilled in that step on every start.
+
 ## Credentials
 
 The chart's default passwords and cluster key are public. Set your own before the first sync:

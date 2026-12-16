@@ -1,4 +1,24 @@
 # Upstream defaults: three indexers, one master and two worker managers (50Gi each),
 # a dashboard and an agent DaemonSet. Set credentials and the ingress per cluster, see
 # README.md.
-wazuh: {}
+wazuh:
+  wazuh:
+    # The vulnerability scanner decompresses its CVE database (about 2.4G on disk) on a
+    # manager's first start. Under the upstream 1Gi limit the master is OOMKilled in that
+    # step on every start, and the workers peak just above 1Gi.
+    master:
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: "1"
+          memory: 4Gi
+    worker:
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: "1"
+          memory: 3Gi
