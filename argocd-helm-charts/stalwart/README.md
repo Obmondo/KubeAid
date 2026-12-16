@@ -130,7 +130,7 @@ Mail apps such as Thunderbird and phones cannot obtain Keycloak tokens themselve
 4. Set `stalwart.replicaCount: 2` and sync. Every pod reads the same configuration from PostgreSQL. Check
    that they coordinate: `redis-cli PUBSUB NUMSUB stwt.agora` should equal the replica count.
 5. Publish DNS: MX, SPF, DKIM (the WebUI shows the records per domain), DMARC, and the PTR of the
-   LoadBalancer IP.
+   LoadBalancer IP. With external-dns, see [DNS records](#dns-records).
 6. Create a permanent admin, or an API key for `plan.existingSecret`. Then drop
    `STALWART_RECOVERY_ADMIN` from the secret, because Stalwart discourages keeping it on
    production.
@@ -221,6 +221,27 @@ preserves it with MetalLB, and with any LoadBalancer that forwards packets witho
 
 Behind a proxying load balancer, such as the Hetzner Cloud LB, enable PROXY protocol on the load
 balancer. Also enable it on Stalwart's listeners through a `Listener` upsert in `plan.extra`.
+
+## DNS records
+
+With external-dns in the cluster, list the mail records in `dnsEndpoints`. The chart renders them into one
+`DNSEndpoint`. external-dns needs the `crd` source, and `TXT` in `managedRecordTypes` for SPF and DKIM:
+
+```yaml
+dnsEndpoints:
+  - dnsName: _spf.example.com
+    recordType: TXT
+    targets:
+      - v=spf1 ip4:192.0.2.10 -all
+  - dnsName: <selector>._domainkey.example.com
+    recordType: TXT
+    targets:
+      - v=DKIM1; k=rsa; p=<public key from the WebUI>
+```
+
+external-dns changes only the records it owns. Records made by hand or owned by another cluster's external-dns,
+for example MX and SPF at a zone apex, stay in the DNS provider. Point them at names in this list, such as
+`include:_spf.example.com`.
 
 ## Verified
 
