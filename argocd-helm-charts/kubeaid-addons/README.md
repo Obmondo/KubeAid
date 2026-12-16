@@ -28,6 +28,7 @@ nobody can tell which rule dropped a packet.
 | MongoDB replica set + logical backup | `MongoDBCommunity`, `CronJob` | `global.mongodb.enabled` |
 | MariaDB instance, databases, users + logical backup | `MariaDB`, `Database`, `User`, `Grant`, `Backup`, `PhysicalBackup` | `global.mariadb.enabled` (`Backup`: `global.mariadb.backup.enabled`) |
 | RabbitMQ cluster (via Cluster Operator) | `RabbitmqCluster` | `global.rabbitmq.enabled` |
+| Redis primary with replicas, watched by Sentinel (via redis-operator) | `RedisReplication`, `RedisSentinel` | `global.redis.enabled` |
 | Argo CD baseline policy | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.argocd.netpol` |
 | Harbor network policies | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.harbor.netpol` |
 | SonarQube network policy | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.sonarqube.netpol` |
@@ -246,6 +247,37 @@ Good to know:
   pods are labelled `app.kubernetes.io/name: mariadb-backup` and
   `app.kubernetes.io/part-of: <instanceName>`; give a restore Job (`Restore`, or `bootstrapFrom` on a
   new MariaDB) the same labels so it gets through.
+
+### Redis with Sentinel
+
+`global.redis` creates a Redis primary with replicas (`RedisReplication`) and three Sentinels
+(`RedisSentinel`) through the `redis-operator`. All options are in `values.yaml`.
+
+```yaml
+global:
+  redis:
+    enabled: true
+    instanceName: my-app
+    additionalConfig:
+      maxmemory: 128mb
+      maxmemory-policy: volatile-lru
+```
+
+Clients connect through the Services that the operator creates:
+
+| Service | Port | Use |
+|---|---|---|
+| `<instanceName>-redis-sentinel` | 26379 | Clients with Sentinel support. The master name is `myMaster`. |
+| `<instanceName>-redis-master` | 6379 | Clients without Sentinel support. After a failover, the operator moves it to the new primary. |
+
+Good to know:
+
+- **One node per pod.** Each Redis pod and each Sentinel needs its own node, so the cluster needs at
+  least three nodes. Both get a PodDisruptionBudget.
+- **No password.** Every pod that can reach the Services can use Redis.
+- **Keep `maxmemory` below `resources.limits.memory`.** If not, the container runs out of memory
+  before Redis evicts keys.
+- **A change to `additionalConfig` restarts the Redis pods.**
 
 ### 3. From outside this repository (OCI)
 

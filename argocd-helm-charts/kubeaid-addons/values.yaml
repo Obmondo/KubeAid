@@ -500,6 +500,57 @@ global:
         cpu: "1"
         memory: 512Mi
 
+  # redis
+  # Provisions a RedisReplication (one primary and its replicas) and a
+  # RedisSentinel that watches it, both named <instanceName>-redis.
+  # Requires the redis-operator to be installed in the cluster.
+  redis:
+    # -- Provision a RedisReplication and a RedisSentinel.
+    enabled: false
+
+    # -- Enable the CiliumNetworkPolicy for the oncall Redis (requires
+    # global.netpol.enabled). It does not cover the Redis provisioned here.
+    netpol: false
+
+    # -- Prefix of the resource names: <instanceName>-redis
+    instanceName: ""
+
+    # -- Number of Redis pods: one primary, the others replicas. Each pod runs
+    # on a different node.
+    instances: 3
+
+    # -- Redis image
+    image: quay.io/opstree/redis:v8.10.1
+
+    # -- Additional redis.conf key-value pairs, e.g. maxmemory: 128mb
+    additionalConfig: {}
+
+    # -- PVC size for each Redis pod
+    size: 1Gi
+
+    # -- StorageClass for PVCs. Omit to use the cluster default.
+    # storageClass: ""
+
+    # -- Resource requests and limits of each Redis pod
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+
+    sentinel:
+      # -- Redis Sentinel image. Three Sentinels run, each on a different node.
+      image: quay.io/opstree/redis-sentinel:v8.10.1
+
+      # -- Resource requests and limits of each Sentinel pod
+      resources:
+        requests:
+          cpu: 20m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+
   # component netpols
   # Per-component CiliumNetworkPolicy flags. All require global.netpol.enabled: true.
   engine:
@@ -508,10 +559,6 @@ global:
 
   celery:
     # -- Enable CiliumNetworkPolicy for the oncall-celery component
-    netpol: false
-
-  redis:
-    # -- Enable CiliumNetworkPolicy for Redis
     netpol: false
 
   whoami:

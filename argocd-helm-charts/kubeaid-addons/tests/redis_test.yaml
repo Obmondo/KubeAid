@@ -1,0 +1,93 @@
+suite: redis with sentinel
+release:
+  name: test
+  namespace: app
+values:
+  - values/redis.yaml
+templates:
+  - templates/redis-replication.yaml
+  - templates/redis-sentinel.yaml
+  - templates/redis-config.yaml
+tests:
+  - it: renders nothing when disabled
+    set:
+      global.redis.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a RedisReplication with one pod per node
+    template: templates/redis-replication.yaml
+    asserts:
+      - isKind:
+          of: RedisReplication
+      - equal:
+          path: metadata.name
+          value: app-redis
+      - equal:
+          path: spec.clusterSize
+          value: 3
+      - equal:
+          path: spec.pdb
+          value:
+            enabled: true
+      - equal:
+          path: spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution
+          value:
+            - labelSelector:
+                matchLabels:
+                  app: app-redis
+              topologyKey: kubernetes.io/hostname
+      - notExists:
+          path: spec.redisConfig
+
+  - it: renders a RedisSentinel that watches the RedisReplication
+    template: templates/redis-sentinel.yaml
+    asserts:
+      - isKind:
+          of: RedisSentinel
+      - equal:
+          path: metadata.name
+          value: app-redis
+      - equal:
+          path: spec.redisSentinelConfig
+          value:
+            redisReplicationName: app-redis
+      - equal:
+          path: spec.pdb
+          value:
+            enabled: true
+      - equal:
+          path: spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution
+          value:
+            - labelSelector:
+                matchLabels:
+                  app: app-redis-sentinel
+              topologyKey: kubernetes.io/hostname
+
+  - it: renders no ConfigMap without additionalConfig
+    template: templates/redis-config.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders additionalConfig into the ConfigMap that the Redis pods load
+    set:
+      global.redis.additionalConfig:
+        maxmemory: 128mb
+        maxmemory-policy: volatile-lru
+    asserts:
+      - template: templates/redis-config.yaml
+        equal:
+          path: metadata.name
+          value: app-redis-config
+      - template: templates/redis-config.yaml
+        equal:
+          path: data["redis-additional.conf"]
+          value: |
+            maxmemory 128mb
+            maxmemory-policy volatile-lru
+      - template: templates/redis-replication.yaml
+        equal:
+          path: spec.redisConfig.additionalRedisConfig
+          value: app-redis-config
