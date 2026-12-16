@@ -25,7 +25,7 @@ If you're new to KubeAid, check out our [README](../../README.md).
 
 ## How a login flows
 
-```
+```text
 browser            app (Mattermost)      hub realm            tenant realm
   |  open app            |                   |                     |
   |--------------------->|                   |                     |
@@ -259,7 +259,7 @@ dedicated scope -> **Add mapper** -> **By configuration**, five times, each with
 **Add to userinfo** on:
 
 | Name | Mapper type | Source | Token Claim Name | Claim JSON Type |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `mattermost-id` | User Attribute | `obmondo_user_id` | `id` | long |
 | `mattermost-username` | User Property | `username` | `username` | String |
 | `mattermost-login` | User Property | `username` | `login` | String |
@@ -311,4 +311,5 @@ is idempotent when each step first checks whether its object already exists.
   and [GitLab SSO docs](https://docs.mattermost.com/administration-guide/onboard/sso-gitlab.html).
 - Ashish Jaiswal, [How to make Mattermost Team Edition work with Keycloak 20 and above](https://ashish1099.me/posts/mattermost-team-edition-keycloak-openid-scope-catch22/)
   (the `openid` client scope workaround and the five userinfo mappers).
-- Keycloak issue [#52676](https://github.com/keycloak/keycloak/issues/52676), CVE-2026-4633, identity-first login domain enumeration.
+- Keycloak issue [#52676](https://github.com/keycloak/keycloak/issues/52676), CVE-2026-4633,
+  identity-first login domain enumeration.
