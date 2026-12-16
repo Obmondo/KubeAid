@@ -12,8 +12,9 @@ handled by postgres-operator/cloudnative-pg and the Sealed Secrets key backup. S
 ## Key values
 
 - **Plugins:** a cluster loads only the plugins its storage locations name: `velero-plugin-for-aws` for
-  `provider: aws` (any S3 store) and `velero-plugin-for-microsoft-azure` for `azure`. Setting `velero.initContainers`
-  in a cluster's values replaces this, so list every plugin that cluster needs there.
+  `provider: aws` (any S3 store) and `velero-plugin-for-microsoft-azure` for `azure`. Any other provider stops the
+  render until its image is added under `velero.pluginImages`. Setting `velero.initContainers` in a cluster's values
+  replaces all of this, so list every plugin that cluster needs there.
 - **Snapshot mechanism:**
   - Azure: CSI snapshots via Azure Disk CSI Driver
   - AWS: EBS snapshots via AWS EBS CSI Driver

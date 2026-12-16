@@ -32,8 +32,9 @@ template:
 
 {{/*
 Init containers for the plugins named by this cluster's backup and snapshot locations,
-images from velero.pluginImages. Called through the velero subchart's initContainers
-tpl, so . is the subchart's context and .Values is the velero: block.
+images from velero.pluginImages; fails the render for a provider without an image.
+Called through the velero subchart's initContainers tpl, so . is the subchart's
+context and .Values is the velero: block.
 */}}
 {{- define "velero.pluginInitContainers" -}}
 {{- $providers := dict }}
@@ -42,14 +43,16 @@ tpl, so . is the subchart's context and .Values is the velero: block.
 {{- $_ := set $providers (trimPrefix "velero.io/" .) true }}
 {{- end }}
 {{- end }}
-{{- range $provider, $image := .Values.pluginImages }}
-{{- if hasKey $providers $provider }}
+{{- range $provider, $_ := $providers }}
+{{- $image := get $.Values.pluginImages $provider }}
+{{- if not $image }}
+{{- fail (printf "velero: no plugin image for provider %q; add it under velero.pluginImages or set velero.initContainers" $provider) }}
+{{- end }}
 - name: velero-plugin-for-{{ $provider }}
   image: {{ $image }}
   imagePullPolicy: IfNotPresent
   volumeMounts:
     - mountPath: /target
       name: plugins
-{{- end }}
 {{- end }}
 {{- end -}}
