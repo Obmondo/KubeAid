@@ -7,13 +7,26 @@ here rather than being scattered across individual application charts.
 
 ## How it fits together
 
-![kubeaid-addons overview: one default-deny per namespace, one targeted network policy per app](./docs/images/kubeaid-addons-overview.png)
+<!-- markdownlint-disable MD033 -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/kubeaid-addons-overview-dark.svg">
+  <img alt="kubeaid-addons overview. The kubeaid-addons chart in the KubeAid repo holds a default-deny template and the
+    per-app network policy templates. Inside the Kubernetes cluster, in namespace argocd, two kinds of Argo CD app pull
+    the chart over git. The standalone kubeaid-addons app renders one default-deny policy in each namespace listed in
+    defaultDeny.namespaces: once per namespace, never per app. Each application's own Argo CD app includes
+    kubeaid-addons as a subchart through the charts/kubeaid-addons symlink and renders only its own targeted
+    CiliumNetworkPolicy, when global.netpol.enabled and the component's own netpol flag are set. Namespaces team-a and
+    team-b each get one default-deny, and every app gets its own policy."
+    src="./docs/images/kubeaid-addons-overview.svg">
+</picture>
+<!-- markdownlint-enable MD033 -->
 
 `kubeaid-addons` renders two kinds of network policy, and they are deliberately kept apart:
 
-- **Network policies** - one targeted `CiliumNetworkPolicy` per app (red lines). Each app only gets the rules it needs.
-- **Default-deny** - rendered **exactly once per namespace, never per app** (blue lines), by the standalone
-  `kubeaid-addons` Argo CD app (see [Setup](#1-standalone-argocd-app-default-deny)).
+- **Network policies** - one targeted `CiliumNetworkPolicy` per app (arrows labelled "renders its own policy").
+  Each app only gets the rules it needs.
+- **Default-deny** - rendered **exactly once per namespace, never per app** (arrows labelled "renders default-deny"),
+  by the standalone `kubeaid-addons` Argo CD app (see [Setup](#1-standalone-argocd-app-default-deny)).
 
 Keeping default-deny in one place avoids the pile-up of overlapping per-team policies in a shared namespace, where
 nobody can tell which rule dropped a packet.
