@@ -6,39 +6,18 @@
 #   - in-memory store + cluster coordinator: Redis (opstree redis-operator, provisioned here)
 #   - login:                   Keycloak via an OIDC directory
 #
-# Only the data store lives in config.json. Everything else is stored in the
-# database and applied by the `plan` Job (stalwart-cli apply) on every Argo CD sync.
-
-image:
-  repository: stalwartlabs/stalwart
-  tag: v1.3.0
-  pullPolicy: IfNotPresent
-
-nameOverride: ""
-fullnameOverride: ""
-
-# -- Keep at 1 for the first install. Raise to 2+ only after the plan Job has
-# applied the shared stores once and the pod was restarted (README, step 4).
-replicaCount: 1
+# The HelmForge stalwart chart (`stalwart:` below) runs the StatefulSet, the
+# Services and the Ingress. This chart writes config.json, which holds only the
+# data store, and the plan: everything else is stored in the database and
+# applied by the `plan` Job (stalwart-cli apply) on every Argo CD sync.
 
 # -- Public hostname of the server: MX target, IMAP/SMTP host, WebUI host.
+# Set the same host in stalwart.ingress.hosts and stalwart.ingress.tls.
 hostname: mail.example.com
 
 # -- Mail domains served. The first one is the default domain.
 domains: []
 #  - example.com
-
-# -- Recovery administrator. Required for the first install: the chart always
-# ships a config.json, so Stalwart never enters bootstrap mode and prints no
-# temporary password. existingSecret must hold the key STALWART_RECOVERY_ADMIN
-# with the value "username:password". Clear it once a permanent admin exists.
-recoveryAdmin:
-  existingSecret: ""
-
-# -- Starts the pods in recovery mode: only the management listener on 8080,
-# no mail services.
-recoveryMode:
-  enabled: false
 
 # Database (CNPG). Provisioned by kubeaid-addons; Stalwart connects to the
 # <instanceName>-pgsql-rw service with the <instanceName>-pgsql-app secret.
@@ -83,7 +62,8 @@ database:
   host: ""
   port: 5432
   # -- Override the secret holding the database password (key `password`).
-  # Defaults to <global.postgresql.instanceName>-pgsql-app.
+  # Defaults to <global.postgresql.instanceName>-pgsql-app. Set the same name in
+  # the stalwart.extraEnvFrom entry with the prefix STALWART_DB_.
   existingSecret: ""
 
 # Redis: in-memory store (locks, rate limits, sessions) and cluster coordinator.
@@ -112,8 +92,6 @@ s3:
   region: us-east-1
   # -- Optional prefix for every object key.
   keyPrefix: ""
-  # -- Secret with keys AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
-  existingSecret: ""
 
 # Keycloak login through an OIDC directory.
 oidc:
@@ -140,36 +118,13 @@ oidc:
 # mounted into the pod. The pods are restarted by stakater/reloader on renewal.
 tls:
   enabled: true
+  # -- Mounted through stalwart.extraVolumes; set the same name there.
   secretName: stalwart-tls
   issuerRef:
     kind: ClusterIssuer
     name: letsencrypt
-  # -- Extra SANs besides `hostname` (e.g. autoconfig.example.com).
+  # -- Extra SANs besides `hostname` and the Ingress hosts.
   extraDnsNames: []
-
-# Mail listeners exposed on L4. Must keep the client IP for SPF/DNSBL/rate
-# limits: externalTrafficPolicy: Local works with MetalLB and hostNetwork-like
-# setups; behind a proxying LB (e.g. Hetzner LB), enable PROXY protocol on the LB
-# and on the Stalwart listeners instead (README).
-mailService:
-  type: LoadBalancer
-  externalTrafficPolicy: Local
-  loadBalancerIP: ""
-  annotations: {}
-  ports:
-    smtp: 25
-    smtps: 465
-    imaps: 993
-    sieve: 4190
-
-# HTTP (WebUI, JMAP, CalDAV/CardDAV, autoconfig) through the ingress controller.
-# TLS terminates at the ingress; Stalwart is reached on its plain HTTP listener 8080.
-ingress:
-  enabled: true
-  className: ""
-  annotations: {}
-  # -- Extra hosts besides `hostname` (e.g. autoconfig.example.com, mta-sts.example.com).
-  extraHosts: []
 
 # Spam filter DNS blocklists to turn off, by rule name and variant (Ip, Domain,
 # Email, Url). Lists that hang or refuse queries from the cluster's resolver delay
@@ -199,42 +154,88 @@ plan:
   #  - {"@type": "upsert", "object": "Account", "matchOn": ["name"],
   #     "value": {"acc-postmaster": {"@type": "User", "name": "postmaster", "domainId": "#dom-0"}}}
 
-podAnnotations: {}
-
-# -- Extra environment variables appended to the Stalwart container.
-extraEnv: []
-
-resources:
-  requests:
-    cpu: 100m
-    memory: 512Mi
-  limits:
-    memory: 2Gi
-
-podSecurityContext:
-  runAsNonRoot: true
-  runAsUser: 2000
-  runAsGroup: 2000
-  fsGroup: 2000
-  seccompProfile:
-    type: RuntimeDefault
-
-# The binary has a cap_net_bind_service file capability, so NET_BIND_SERVICE
-# must stay in the bounding set even though everything else is dropped.
-containerSecurityContext:
-  runAsNonRoot: true
-  allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: true
-  capabilities:
-    drop: [ALL]
-    add: [NET_BIND_SERVICE]
-  seccompProfile:
-    type: RuntimeDefault
-
-podDisruptionBudget:
-  # -- Rendered only when replicaCount > 1.
-  maxUnavailable: 1
-
-nodeSelector: {}
-tolerations: []
-affinity: {}
+# HelmForge stalwart chart. The render fails when a Secret name, the TLS mount
+# or the Ingress host here no longer matches the values above.
+stalwart:
+  image:
+    tag: v1.3.0
+  persistence:
+    enabled: false
+  config:
+    source: existingConfigMap
+    existingConfigMap:
+      name: stalwart-config
+  statefulSetAnnotations:
+    reloader.stakater.com/auto: "true"
+  # Secret keys become variables named <prefix><key>, e.g. STALWART_DB_password.
+  # stalwart-admin holds STALWART_RECOVERY_ADMIN (README, Prerequisites).
+  extraEnvFrom:
+    - prefix: STALWART_DB_
+      secretRef:
+        name: stalwart-pgsql-app
+    - prefix: STALWART_REDIS_
+      secretRef:
+        name: stalwart-redis
+        optional: true
+    - prefix: STALWART_S3_
+      secretRef:
+        name: stalwart-s3
+        optional: true
+    - secretRef:
+        name: stalwart-admin
+        optional: true
+  extraVolumes:
+    - name: tls
+      secret:
+        secretName: stalwart-tls
+        optional: true
+    # The WebUI bundle unpacks to /tmp.
+    - name: tmp
+      emptyDir: {}
+  extraVolumeMounts:
+    - name: tls
+      mountPath: /etc/stalwart/tls
+      readOnly: true
+    - name: tmp
+      mountPath: /tmp
+  # Mail on 25, 465, 993 and 4190 only; the Ingress reaches the HTTP listener on 8080.
+  ports:
+    submission:
+      enabled: false
+    imap:
+      enabled: false
+    pop3:
+      enabled: false
+    pop3s:
+      enabled: false
+    https:
+      enabled: false
+  # Must keep the client IP for SPF/DNSBL/rate limits: externalTrafficPolicy:
+  # Local works with MetalLB and hostNetwork-like setups; behind a proxying LB
+  # (e.g. Hetzner LB), enable PROXY protocol on the LB and on the Stalwart
+  # listeners instead (README).
+  service:
+    mail:
+      type: LoadBalancer
+      externalTrafficPolicy: Local
+  # TLS terminates at the ingress.
+  ingress:
+    enabled: true
+    hosts:
+      - host: mail.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+            portName: management
+    tls:
+      - secretName: stalwart-tls
+        hosts:
+          - mail.example.com
+  pdb:
+    maxUnavailable: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi

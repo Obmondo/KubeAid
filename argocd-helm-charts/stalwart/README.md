@@ -4,9 +4,9 @@
 IMAP, POP3, JMAP, CalDAV/CardDAV and ManageSieve, with built-in spam filtering and DKIM/SPF/DMARC.
 It ships as a single binary.
 
-Stalwart publishes no chart repository; its Helm chart exists only as
-[documentation](https://stalw.art/docs/cluster/orchestration/kubernetes-chart). These templates are
-derived from it and adapted to KubeAid.
+This chart wraps the community `stalwart` chart from HelmForge (`https://repo.helmforge.dev`), under the
+`stalwart:` key. HelmForge runs the StatefulSet, the Services and the Ingress. This chart adds what HelmForge
+leaves out: `config.json`, the plan (`templates/object.yaml`), the certificate and the stores.
 
 ## Layout
 
@@ -35,7 +35,8 @@ Network exposure:
 - **Mail** (25, 465, 993, 4190) goes through the `<release>-mail` Service, a `LoadBalancer` with
   `externalTrafficPolicy: Local` by default.
 - **HTTP** (WebUI `/admin` and `/account`, JMAP, CalDAV/CardDAV, autoconfig) goes through the
-  Ingress to Stalwart's plain-HTTP listener on 8080. TLS terminates at the ingress.
+  Ingress and the `<release>-http` Service to Stalwart's plain-HTTP listener on 8080. TLS terminates
+  at the ingress.
 
 Port 587 and plain IMAP 143 have no listener in Stalwart's default configuration and are not
 exposed. Mail clients use 465 (implicit TLS) and 993.
@@ -52,12 +53,13 @@ exposed. Mail clients use 465 (implicit TLS) and 993.
 
   | Secret | Keys |
   | --- | --- |
-  | `s3.existingSecret` (only with `s3.enabled`) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
-  | `recoveryAdmin.existingSecret` | `STALWART_RECOVERY_ADMIN` = `admin:<password>` |
-  | `plan.existingSecret` (default `stalwart-admin`) | `STALWART_USER` + `STALWART_PASSWORD`, or `STALWART_TOKEN` (API key) |
-  | `global.redis.existingSecret` (only with `global.redis.enabled`) | `password`: Redis, the Sentinels and Stalwart use it |
+  | `stalwart-admin` | `STALWART_RECOVERY_ADMIN` = `admin:<password>`, for the Stalwart pods. `STALWART_USER` + `STALWART_PASSWORD`, or `STALWART_TOKEN` (API key), for the plan Job (`plan.existingSecret`) |
+  | `stalwart-s3` (only with `s3.enabled`) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
+  | `stalwart-redis` (only with `global.redis.enabled`, set `global.redis.existingSecret` to it) | `password`: Redis, the Sentinels and Stalwart use it |
 
-  One Secret can hold all three admin keys, and both settings can point at it.
+  The Stalwart pods get every key of `stalwart-admin` as an environment variable. The first install
+  needs `STALWART_RECOVERY_ADMIN`: the chart always ships a `config.json`, so Stalwart never enters
+  bootstrap mode and prints no temporary password.
 - Egress from the pods to:
   - `github.com`: the WebUI bundle is downloaded at startup.
   - The Keycloak issuer.
@@ -101,25 +103,31 @@ Mail apps such as Thunderbird and phones cannot obtain Keycloak tokens themselve
 
 ## Rollout
 
-1. Prepare the secrets, and set the values. Example for kcm:
+1. Prepare the secrets, and set the values. Example:
 
    ```yaml
-   hostname: mail.obmondo.com
-   domains: [obmondo.com]
-   recoveryAdmin: {existingSecret: stalwart-admin}
-   plan: {existingSecret: stalwart-admin}
+   hostname: mail.example.com
+   domains: [example.com]
    oidc:
      enabled: true
      issuerUrl: https://<keycloak>/realms/<realm>
-     usernameDomain: obmondo.com
-   ingress: {className: traefik}
+     usernameDomain: example.com
+   stalwart:
+     ingress:
+       ingressClassName: traefik
+       hosts:
+         - host: mail.example.com
+           paths: [{path: /, pathType: Prefix, portName: management}]
+       tls:
+         - secretName: stalwart-tls
+           hosts: [mail.example.com]
    ```
 
-2. Sync with `replicaCount: 1`. The PostSync Job applies the plan. Check it with
+2. Sync with `stalwart.replicaCount: 1`. The PostSync Job applies the plan. Check it with
    `kubectl logs job/stalwart-plan`.
 3. Restart once so that the new in-memory store, coordinator and blob store take effect:
    `kubectl rollout restart sts/stalwart`.
-4. Set `replicaCount: 2` and sync. Every pod reads the same configuration from PostgreSQL. Check
+4. Set `stalwart.replicaCount: 2` and sync. Every pod reads the same configuration from PostgreSQL. Check
    that they coordinate: `redis-cli PUBSUB NUMSUB stwt.agora` should equal the replica count.
 5. Publish DNS: MX, SPF, DKIM (the WebUI shows the records per domain), DMARC, and the PTR of the
    LoadBalancer IP.
@@ -127,7 +135,7 @@ Mail apps such as Thunderbird and phones cannot obtain Keycloak tokens themselve
    `STALWART_RECOVERY_ADMIN` from the secret, because Stalwart discourages keeping it on
    production.
 
-Do not raise `replicaCount` above 1 before step 3. Pods that start before the shared stores exist
+Do not raise `stalwart.replicaCount` above 1 before step 3. Pods that start before the shared stores exist
 would each run with local in-memory state.
 
 Switching `s3.enabled` on a running server does not move existing blobs. Messages stored before
@@ -135,8 +143,31 @@ the switch become unreadable, so choose the blob store before real mail arrives.
 
 **Upgrade from v1.1.1.** Back up the database first. Stalwart 1.2.4 migrates configuration records
 at startup and adds administrator permissions for branding and messaging gateways. To add them, set
-`extraEnv: [{name: STALWART_UPDATE_ROLE_PERMISSIONS, value: "true"}]` in the sync that changes the
-image. Remove it in the next sync.
+`stalwart.extraEnv: [{name: STALWART_UPDATE_ROLE_PERMISSIONS, value: "true"}]` in the sync that changes
+the image. Remove it in the next sync.
+
+**Upgrade from the chart's own StatefulSet.** The StatefulSet and the `<release>-mail` Service keep
+their names and update in place. The HTTP Service is now `<release>-http`. Values for the pods, the
+Services and the Ingress move under `stalwart:`. `mailService.loadBalancerIP` is gone: request the
+address with your load balancer's Service annotation in `stalwart.service.mail.annotations` before
+the upgrade, or the mail IP can change.
+
+## Values shared with HelmForge
+
+The HelmForge chart takes names as fixed values, so some names are set in two places. The render
+fails when they no longer match:
+
+| This chart | `stalwart:` |
+| --- | --- |
+| `database.existingSecret`, or `<global.postgresql.instanceName>-pgsql-app` | `extraEnvFrom` entry with prefix `STALWART_DB_` |
+| `global.redis.existingSecret` | `extraEnvFrom` entry with prefix `STALWART_REDIS_` |
+| `s3.enabled` | `extraEnvFrom` entry with prefix `STALWART_S3_` |
+| `tls.secretName` | `extraVolumes` + `extraVolumeMounts` at `/etc/stalwart/tls` |
+| `hostname` | `ingress.hosts` |
+
+Helm replaces lists, so to change one `extraEnvFrom` or `extraVolumes` entry, copy the whole list from
+`values.yaml`. `extraEnv` is free for your own variables. Reloader restarts the pods when a mounted
+or referenced ConfigMap or Secret changes (`reloader.stakater.com/auto`).
 
 ## High availability
 
@@ -148,11 +179,11 @@ the Secret `stalwart-redis` (see [Prerequisites](#prerequisites)).
 
 Roll it out in the order of [Rollout](#rollout):
 
-1. Sync with the file and `replicaCount: 1`. The PostSync Job sets the in-memory store to Redis
+1. Sync with the file and `stalwart.replicaCount: 1`. The PostSync Job sets the in-memory store to Redis
    Sentinel. On a running server the standalone Redis goes away in the same sync, so Stalwart has
    no in-memory store until the restart.
 2. Restart: `kubectl rollout restart sts/stalwart`.
-3. Sync with the file's `replicaCount: 3`.
+3. Sync with the file's `stalwart.replicaCount: 3`.
 
 Good to know:
 
