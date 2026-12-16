@@ -63,7 +63,7 @@ drift, systemd services, HAProxy, Docker, backups, and more (see `rules/` and `t
   - test the new rule: `docker run -ti --rm -v $(pwd):/etc/prometheus/:ro --entrypoint /bin/promtool prom/prometheus test rules /etc/prometheus/tests/${NEW_RULE}.yaml` (run from `argocd-helm-charts/prometheus-linuxaid`);
   - add a `PrometheusRule` template under `templates/`;
   - enable the corresponding LinuxAid Puppet module in
-    [`modules/enableit/monitor/manifests/system`](https://gitea.obmondo.com/EnableIT/LinuxAid/src/branch/master/modules/enableit/monitor/manifests/system)
+    [`modules/enableit/monitor/manifests/system`](https://github.com/Obmondo/LinuxAid/tree/master/modules/enableit/monitor/manifests/system)
     (create a new manifest there if one doesn't already exist for the check);
   - flip its `prometheusRule.<name>` value to `true`.
 - Take regular Velero backups of Prometheus data; there is no other backup path for this instance.
