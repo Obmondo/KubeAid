@@ -29,6 +29,9 @@ Good to know:
   least three nodes. Both get a PodDisruptionBudget.
 - **Password.** `existingSecret` names a Secret with the key `password`. Redis and the Sentinels
   both ask for it, so give it to your client for both.
+- **Network policies.** With `global.netpol.enabled` and `netpol: true`, only the Redis pods, the
+  Sentinels, the redis-operator and the pods in `clients` can reach Redis and the Sentinels. If
+  the operator does not run in the namespace `redis-operator`, set `operator.selectorLabels`.
 - **Keep `maxmemory` below `resources.limits.memory`.** If not, the container runs out of memory
   before Redis evicts keys.
 - **A change to `additionalConfig` restarts the Redis pods.**

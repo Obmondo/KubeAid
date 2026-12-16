@@ -163,6 +163,8 @@ Good to know:
   roles, so every pod does that.
 - **Outbound mail leaves from every pod.** The same page says that SPF and reverse DNS "must
   therefore cover the addresses of every node in the transfer group".
+- **Network policies.** With `global.netpol.enabled` and `global.redis.netpol`, only Stalwart, the
+  redis-operator and the Redis pods themselves can reach Redis and the Sentinels.
 
 ## Spam filter DNS blocklists
 

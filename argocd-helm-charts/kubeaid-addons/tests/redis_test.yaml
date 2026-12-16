@@ -8,6 +8,9 @@ templates:
   - templates/redis-replication.yaml
   - templates/redis-sentinel.yaml
   - templates/redis-config.yaml
+  - charts/network-policies/templates/networkpolicy-redis-replication.yaml
+  - charts/network-policies/templates/networkpolicy-redis-sentinel.yaml
+  - charts/network-policies/templates/networkpolicy-redis.yaml
 tests:
   - it: renders nothing when disabled
     set:
@@ -113,3 +116,193 @@ tests:
         equal:
           path: spec.redisConfig.additionalRedisConfig
           value: app-redis-config
+
+  - it: renders no network policies without netpol
+    set:
+      global.netpol.enabled: true
+    templates:
+      - charts/network-policies/templates/networkpolicy-redis-replication.yaml
+      - charts/network-policies/templates/networkpolicy-redis-sentinel.yaml
+      - charts/network-policies/templates/networkpolicy-redis.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: lets replicas, the Sentinels, the operator and clients reach Redis
+    template: charts/network-policies/templates/networkpolicy-redis-replication.yaml
+    set:
+      global.netpol.enabled: true
+      global.redis.netpol: true
+      global.redis.clients:
+        - selectorLabels:
+            app.kubernetes.io/name: my-app
+        - namespace: other
+          selectorLabels:
+            app.kubernetes.io/name: other-app
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: app-redis-networkpolicy
+      - equal:
+          path: spec.endpointSelector.matchLabels
+          value:
+            app: app-redis
+      - equal:
+          path: spec.egress
+          value:
+            - toEndpoints:
+                - matchLabels:
+                    app: app-redis
+              toPorts:
+                - ports:
+                    - port: "6379"
+                      protocol: TCP
+      - equal:
+          path: spec.ingress
+          value:
+            - fromEndpoints:
+                - matchLabels:
+                    app: app-redis
+              toPorts:
+                - ports:
+                    - port: "6379"
+                      protocol: TCP
+            - fromEndpoints:
+                - matchLabels:
+                    app: app-redis-sentinel
+              toPorts:
+                - ports:
+                    - port: "6379"
+                      protocol: TCP
+            - fromEndpoints:
+                - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: redis-operator
+                    name: redis-operator
+              toPorts:
+                - ports:
+                    - port: "6379"
+                      protocol: TCP
+            - fromEndpoints:
+                - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: app
+                    app.kubernetes.io/name: my-app
+              toPorts:
+                - ports:
+                    - port: "6379"
+                      protocol: TCP
+            - fromEndpoints:
+                - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: other
+                    app.kubernetes.io/name: other-app
+              toPorts:
+                - ports:
+                    - port: "6379"
+                      protocol: TCP
+
+  - it: lets the Sentinels reach Redis and each other, and the operator and clients reach them
+    template: charts/network-policies/templates/networkpolicy-redis-sentinel.yaml
+    set:
+      global.netpol.enabled: true
+      global.redis.netpol: true
+      global.redis.clients:
+        - selectorLabels:
+            app.kubernetes.io/name: my-app
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: app-redis-sentinel-networkpolicy
+      - equal:
+          path: spec.endpointSelector.matchLabels
+          value:
+            app: app-redis-sentinel
+      - equal:
+          path: spec.egress
+          value:
+            - toEndpoints:
+                - matchLabels:
+                    app: app-redis
+              toPorts:
+                - ports:
+                    - port: "6379"
+                      protocol: TCP
+            - toEndpoints:
+                - matchLabels:
+                    app: app-redis-sentinel
+              toPorts:
+                - ports:
+                    - port: "26379"
+                      protocol: TCP
+      - equal:
+          path: spec.ingress
+          value:
+            - fromEndpoints:
+                - matchLabels:
+                    app: app-redis-sentinel
+              toPorts:
+                - ports:
+                    - port: "26379"
+                      protocol: TCP
+            - fromEndpoints:
+                - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: redis-operator
+                    name: redis-operator
+              toPorts:
+                - ports:
+                    - port: "26379"
+                      protocol: TCP
+            - fromEndpoints:
+                - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: app
+                    app.kubernetes.io/name: my-app
+              toPorts:
+                - ports:
+                    - port: "26379"
+                      protocol: TCP
+
+  - it: takes the operator labels from operator.selectorLabels
+    template: charts/network-policies/templates/networkpolicy-redis-sentinel.yaml
+    set:
+      global.netpol.enabled: true
+      global.redis.netpol: true
+      global.redis.operator.selectorLabels:
+        k8s:io.kubernetes.pod.namespace: ops
+        app.kubernetes.io/name: redis-operator
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: ops
+                  app.kubernetes.io/name: redis-operator
+            toPorts:
+              - ports:
+                  - port: "26379"
+                    protocol: TCP
+
+  - it: renders no oncall Redis policy when Redis is provisioned here
+    template: charts/network-policies/templates/networkpolicy-redis.yaml
+    set:
+      global.netpol.enabled: true
+      global.redis.netpol: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: keeps the oncall Redis policy without a provisioned Redis
+    template: charts/network-policies/templates/networkpolicy-redis.yaml
+    set:
+      global.netpol.enabled: true
+      global.netpol.releaseName: oncall
+      global.redis.enabled: false
+      global.redis.netpol: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: oncall-redis-networkpolicy

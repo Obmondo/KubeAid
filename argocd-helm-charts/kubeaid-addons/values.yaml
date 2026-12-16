@@ -508,8 +508,9 @@ global:
     # -- Provision a RedisReplication and a RedisSentinel.
     enabled: false
 
-    # -- Enable the CiliumNetworkPolicy for the oncall Redis (requires
-    # global.netpol.enabled). It does not cover the Redis provisioned here.
+    # -- Enable the CiliumNetworkPolicies for the Redis of this release
+    # (requires global.netpol.enabled): with enabled, the Redis and the
+    # Sentinels provisioned here; without it, the oncall Redis.
     netpol: false
 
     # -- Prefix of the resource names: <instanceName>-redis
@@ -554,6 +555,16 @@ global:
           memory: 32Mi
         limits:
           memory: 128Mi
+
+    # -- Pods allowed to connect to Redis and the Sentinels, e.g.
+    # [{ namespace: other-ns, selectorLabels: { app.kubernetes.io/name: my-app } }]
+    # (namespace defaults to the release namespace).
+    clients: []
+
+    # -- Labels of the redis-operator pods, for the network policies.
+    # Default: namespace redis-operator, name: redis-operator.
+    operator:
+      selectorLabels: {}
 
   # component netpols
   # Per-component CiliumNetworkPolicy flags. All require global.netpol.enabled: true.

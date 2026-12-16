@@ -1,0 +1,67 @@
+{{- if and ((.Values.global).netpol).enabled ((.Values.global).redis).enabled ((.Values.global).redis).netpol }}
+{{- $redis := .Values.global.redis }}
+{{- $name := printf "%s-redis" $redis.instanceName }}
+{{- $operatorLabels := ($redis.operator).selectorLabels | default (dict "k8s:io.kubernetes.pod.namespace" "redis-operator" "name" "redis-operator") }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $name }}-networkpolicy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/component: cilium-networkpolicy
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{ $name }}
+
+  # The operator points replicas at the primary's pod IP, so no DNS.
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app: {{ $name }}
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: {{ $name }}
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+
+    - fromEndpoints:
+        - matchLabels:
+            app: {{ $name }}-sentinel
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+
+    # redis-operator: replication setup and failover checks.
+    - fromEndpoints:
+        - matchLabels:
+            {{- range $key, $value := $operatorLabels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+
+    {{- range $redis.clients }}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .namespace | default $.Release.Namespace }}
+            {{- range $key, $value := .selectorLabels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+    {{- end }}
+{{- end }}
