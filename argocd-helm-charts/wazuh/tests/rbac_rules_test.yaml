@@ -70,6 +70,15 @@ tests:
           content:
             name: RULE_PREFIX
             value: kubeaid_
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TIMEOUT_SECONDS
+            value: "1200"
+      # The deadline also has to cover pulling the manager image onto a fresh node.
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 1800
 
   - it: reads the API credentials from wazuh.wazuh.apiCred.existingSecret
     set:

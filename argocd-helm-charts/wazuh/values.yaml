@@ -49,9 +49,11 @@ rbacRules: []
 
 rbacRulesJob:
   rulePrefix: kubeaid_
-  # How long to wait for the API before giving up, and the Job's overall deadline.
-  timeoutSeconds: 300
-  activeDeadlineSeconds: 600
+  # Retry budget for a busy or unreachable API (a manager that just started can time out
+  # while it unpacks its CVE database), and the Job's overall deadline, which also covers
+  # pulling the manager image onto a node that does not have it yet.
+  timeoutSeconds: 1200
+  activeDeadlineSeconds: 1800
   resources:
     requests:
       cpu: 50m

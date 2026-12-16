@@ -10,9 +10,15 @@ already has a listed definition under another name is taken over and renamed ins
 Any change to Wazuh's security resources revokes every API token, including one issued in
 the same second, so a 401 makes the client wait and authenticate again.
 
+A manager that has just started can answer 5xx or time out (error 3021 "Timeout executing
+API request") while it unpacks its CVE database, sometimes after it already stored the
+change. Those errors, and connection errors, re-run the whole reconcile from a fresh read
+until TIMEOUT_SECONDS runs out; each run only does what is still missing, so a change that
+did go through is not repeated. Anything else (a bad entry, a 4xx) fails at once.
+
 Environment: WAZUH_API_URL, API_USERNAME, API_PASSWORD, RULES_FILE (JSON list of
-{name, rule, roles}), RULE_PREFIX (default kubeaid_), TIMEOUT_SECONDS (default 300),
-DRY_RUN (1 prints the plan and changes nothing).
+{name, rule, roles}), RULE_PREFIX (default kubeaid_), TIMEOUT_SECONDS (retry budget,
+default 1200), DRY_RUN (1 prints the plan and changes nothing).
 """
 import base64
 import json
@@ -26,12 +32,16 @@ import urllib.request
 
 API_URL = os.environ["WAZUH_API_URL"].rstrip("/")
 PREFIX = os.environ.get("RULE_PREFIX", "kubeaid_")
-TIMEOUT_SECONDS = int(os.environ.get("TIMEOUT_SECONDS", "300"))
+TIMEOUT_SECONDS = int(os.environ.get("TIMEOUT_SECONDS", "1200"))
 DRY_RUN = os.environ.get("DRY_RUN", "") == "1"
 
 
 class ApiError(Exception):
     pass
+
+
+class RetryableError(ApiError):
+    """The API is busy or unreachable: worth trying the whole reconcile again."""
 
 
 class Api:
@@ -82,8 +92,11 @@ class Api:
                     self.token = None
                     time.sleep(2)
                     continue
-                raise ApiError("{} {}: HTTP {} {}".format(
+                error = RetryableError if e.code >= 500 else ApiError
+                raise error("{} {}: HTTP {} {}".format(
                     method, path, e.code, e.read().decode(errors="replace"))) from e
+            except (urllib.error.URLError, OSError) as e:
+                raise RetryableError("{} {}: {}".format(method, path, e)) from e
             payload = out.get("data") or {}
             if out.get("error", 0) != 0 or payload.get("total_failed_items", 0):
                 raise ApiError("{} {}: {}".format(method, path, json.dumps(out)))
@@ -98,11 +111,7 @@ def change(description, fn, *args, **kwargs):
     return fn(*args, **kwargs)
 
 
-def main():
-    with open(os.environ["RULES_FILE"]) as f:
-        wanted = json.load(f)
-
-    api = Api()
+def reconcile(api, wanted):
     roles = {r["name"]: r["id"] for r in api.call("GET", "/security/roles", {"limit": 500})["affected_items"]}
     existing = {r["name"]: r for r in api.call("GET", "/security/rules", {"limit": 500})["affected_items"]}
 
@@ -166,6 +175,25 @@ def main():
                    "/security/rules", {"rule_ids": rule["id"]})
 
     print("{} RBAC rules in sync".format(len(wanted)) if not DRY_RUN else "dry run done", flush=True)
+
+
+def main():
+    with open(os.environ["RULES_FILE"]) as f:
+        wanted = json.load(f)
+    api = Api()
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    delay = 10
+    while True:
+        try:
+            reconcile(api, wanted)
+            return
+        except RetryableError as e:
+            if time.monotonic() + delay > deadline:
+                raise
+            print("retrying in {}s: {}".format(delay, e), flush=True)
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
+            api.token = None
 
 
 if __name__ == "__main__":
