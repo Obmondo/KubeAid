@@ -15,7 +15,7 @@ derived from it and adapted to KubeAid.
 | Data store (accounts, mailboxes, settings) | CNPG PostgreSQL (`global.postgresql`, via kubeaid-addons) | `config.json` (ConfigMap) |
 | Full-text search | Same PostgreSQL (`SearchStore: Default`) | plan |
 | Message blobs | Same PostgreSQL by default; S3 with `s3.enabled` | plan |
-| In-memory store + cluster coordinator | Redis (opstree `Redis` CR) | plan |
+| In-memory store + cluster coordinator | Redis (opstree `Redis` CR), or Redis with Sentinel (`global.redis`, via kubeaid-addons) | plan |
 | Login | Keycloak through an OIDC directory | plan |
 | TLS for SMTP/IMAP | cert-manager `Certificate`, mounted at `/etc/stalwart/tls` | plan |
 
@@ -131,6 +131,36 @@ would each run with local in-memory state.
 
 Switching `s3.enabled` on a running server does not move existing blobs. Messages stored before
 the switch become unreadable, so choose the blob store before real mail arrives.
+
+## High availability
+
+[`examples/values-ha.yaml`](examples/values-ha.yaml) runs three Stalwart pods, each on its own node,
+with PostgreSQL in synchronous replication (`global.postgresql.synchronous`) and Redis with
+Sentinel (`global.redis`), both from kubeaid-addons. It needs at least three nodes. Add it after
+your own values file. Its pod anti-affinity expects the release name `stalwart`.
+
+Roll it out in the order of [Rollout](#rollout):
+
+1. Sync with the file and `replicaCount: 1`. The PostSync Job sets the in-memory store to Redis
+   Sentinel. On a running server the standalone Redis goes away in the same sync, so Stalwart has
+   no in-memory store until the restart.
+2. Restart: `kubectl rollout restart sts/stalwart`.
+3. Sync with the file's `replicaCount: 3`.
+
+Good to know:
+
+- **Writes pause when no standby is in sync.** With `dataDurability: required`, every commit waits
+  for one standby. If no standby is available, Stalwart cannot write. That is intended: sending
+  servers retry later.
+- **Check the connections.** Each Stalwart pod opens its own PostgreSQL connections. At peak,
+  `SELECT count(*) FROM pg_stat_activity;` must stay well below `SHOW max_connections;`. If not,
+  raise `max_connections` in `global.postgresql.parameters`.
+- **Periodic tasks run on every pod.** From the
+  [Stalwart topology docs](https://stalw.art/docs/cluster/deployment/topology/): "Each node that runs
+  the `taskScheduler` task queues its own copy of every periodic task". This chart sets no node
+  roles, so every pod does that.
+- **Outbound mail leaves from every pod.** The same page says that SPF and reverse DNS "must
+  therefore cover the addresses of every node in the transfer group".
 
 ## Spam filter DNS blocklists
 

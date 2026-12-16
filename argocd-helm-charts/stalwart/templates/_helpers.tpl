@@ -71,7 +71,13 @@ before the coordinator (the server refuses the reverse order).
 {{- /* Logs to stdout so `kubectl logs` works (the default Log tracer writes to a missing dir). */ -}}
 {{- $ops = append $ops (dict "@type" "upsert" "object" "Tracer" "matchOn" (list "@type") "value" (dict "tr-stdout" (dict "@type" "Stdout" "level" .Values.plan.logLevel "ansi" false) "tr-log" (dict "@type" "Log" "path" "/var/log/stalwart" "enable" false))) -}}
 {{- /* Shared stores: required before replicaCount > 1. */ -}}
+{{- if .Values.global.redis.enabled }}
+{{- /* myMaster is the master name that the RedisSentinel CRD sets by default. */ -}}
+{{- $sentinel := printf "redis://%s-redis-sentinel:26379" .Values.global.redis.instanceName -}}
+{{- $ops = append $ops (dict "@type" "update" "object" "InMemoryStore" "value" (dict "@type" "RedisSentinel" "urls" (dict $sentinel true) "serviceName" "myMaster")) -}}
+{{- else }}
 {{- $ops = append $ops (dict "@type" "update" "object" "InMemoryStore" "value" (dict "@type" "Redis" "url" (include "stalwart.redisUrl" .))) -}}
+{{- end }}
 {{- $ops = append $ops (dict "@type" "update" "object" "Coordinator" "value" (dict "@type" "Default")) -}}
 {{- if .Values.s3.enabled }}
 {{- $s3 := dict

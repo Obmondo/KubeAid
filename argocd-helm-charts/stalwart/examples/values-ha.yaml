@@ -1,0 +1,30 @@
+replicaCount: 3
+
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: stalwart
+            # The release name.
+            app.kubernetes.io/instance: stalwart
+
+global:
+  postgresql:
+    instances: 3
+    size: 50Gi
+    resources:
+      requests:
+        cpu: 500m
+        memory: 2Gi
+      limits:
+        memory: 2Gi
+    parameters:
+      shared_buffers: 512MB
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+  redis:
+    enabled: true

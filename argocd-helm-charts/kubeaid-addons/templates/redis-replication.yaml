@@ -1,0 +1,43 @@
+{{- if ((.Values.global).redis).enabled }}
+{{- $redis := .Values.global.redis }}
+{{- $name := printf "%s-redis" $redis.instanceName }}
+apiVersion: redis.redis.opstreelabs.in/v1beta2
+kind: RedisReplication
+metadata:
+  name: {{ $name }}
+spec:
+  clusterSize: {{ $redis.instances }}
+  kubernetesConfig:
+    image: {{ $redis.image }}
+    {{- with $redis.resources }}
+    resources:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  {{- if $redis.additionalConfig }}
+  redisConfig:
+    additionalRedisConfig: {{ $name }}-config
+  {{- end }}
+  storage:
+    volumeClaimTemplate:
+      spec:
+        {{- with $redis.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ $redis.size }}
+  podSecurityContext:
+    runAsUser: 1000
+    fsGroup: 1000
+  pdb:
+    enabled: true
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app: {{ $name }}
+          topologyKey: kubernetes.io/hostname
+{{- end }}
