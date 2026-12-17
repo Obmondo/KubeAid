@@ -26,7 +26,10 @@ What changes in the values:
   `<wazuh_config>`.
 - **Indexer**: `indexer.config.whitelist` is now `indexer.config.allowlist`; the default
   `opensearch.yml` and `roles.yml` come from the 5.0 image. `indexer.securityContext` no longer
-  sets `fsGroup`: the 5.0 images start as root and drop to their own user.
+  sets `fsGroup`: the 5.0 images start as root and drop to their own user. The default heap is
+  now 2 GB (`-Xms2g -Xmx2g`, 3Gi request, 4Gi limit): with 1 GB the indexer answers the managers
+  and the dashboard with HTTP 429 (circuit breaker) while it loads the 5.0 threat-intelligence
+  content. `network.publish_host` is the pod's DNS name under the `-indexer-nodes` Service.
 - **Agents**: 5.0 agents connect on 1517 (HTTPS) and verify the manager certificate
   (`wazuh.manager.extraDnsNames`); 4.x agents keep using 1514.
 - **Agent DaemonSet**: now the official `wazuh/wazuh-agent:5.0.0` image with a chart

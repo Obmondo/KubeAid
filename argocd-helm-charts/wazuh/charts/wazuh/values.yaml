@@ -143,10 +143,10 @@ indexer:
   resources: # @schema additionalProperties: true; skipProperties: true
     requests:
       cpu: 500m
-      memory: 1Gi
+      memory: 3Gi
     limits:
       cpu: 1000m
-      memory: 2Gi
+      memory: 4Gi
   ## @param indexer.pdb.enabled Enables pdb for indexer.
   ## @skip indexer.pdb.maxUnavailable
   pdb:
@@ -171,15 +171,20 @@ indexer:
   ## @param indexer.readinessProbe.failureThreshold Minimum failures for the probe to be considered failed after having succeeded.
   ## @param indexer.readinessProbe.successThreshold Minimum successes for the probe to be considered successful after having failed.
   ## @param indexer.readinessProbe.initialDelaySeconds Delay before liveness probe is initiated.
-  ## @skip indexer.readinessProbe.tcpSocket
+  ## @skip indexer.readinessProbe.exec
+  ## Ready only when the security plugin reports UP: a node that has not joined the cluster
+  ## (no cluster manager) or whose security index is not initialized gets no traffic.
   readinessProbe: # @schema additionalProperties: true; skipProperties: true
     periodSeconds: 20
     timeoutSeconds: 5
     failureThreshold: 10
     successThreshold: 1
     initialDelaySeconds: 10
-    tcpSocket:
-      port: 9200
+    exec:
+      command:
+        - /bin/sh
+        - -c
+        - curl -fsk --max-time 4 https://localhost:9200/_plugins/_security/health | grep -q '"status":"UP"'
   ## @param indexer.securityContext Pod security context. Wazuh 5.0 starts as root, resolves its
   ## credentials and drops to wazuh-indexer (uid 101): no runAsUser and no fsGroup.
   securityContext: {} # @schema additionalProperties: true; skipProperties: true
@@ -341,12 +346,14 @@ indexer:
 
   ## @skip indexer.env
   env:
-    OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g -Dlog4j2.formatMsgNoLookups=true"
+    # 2 GB heap as in wazuh-kubernetes v5.0.0; keep indexer.resources.limits.memory about twice
+    # the heap. 1 GB trips the circuit breakers (HTTP 429) while 5.0 content loads.
+    OPENSEARCH_JAVA_OPTS: "-Xms2g -Xmx2g -Dlog4j2.formatMsgNoLookups=true"
     CLUSTER_NAME: "wazuh"
     NETWORK_HOST: "0.0.0.0"
     DISABLE_INSTALL_DEMO_CONFIG: "true"
-  ## @param indexer.pvc.extraLabels Add addtional labels to the PersistentVolumeClaim metadata
-  ## @param indexer.pvc.extraAnnotations Add addtional annotations to the PersistentVolumeClaim metadata
+  ## @param indexer.pvc.extraLabels Add additional labels to the PersistentVolumeClaim metadata
+  ## @param indexer.pvc.extraAnnotations Add additional annotations to the PersistentVolumeClaim metadata
   pvc:
     extraLabels: {} # @schema additionalProperties: true; skipProperties: true
     extraAnnotations: {} # @schema additionalProperties: true; skipProperties: true
@@ -979,8 +986,8 @@ wazuh:
       enabled: true
       extraIngresses: []
       extraEgresses: []
-    ## @param wazuh.master.pvc.extraLabels Add addtional labels to the PersistentVolumeClaim metadata
-    ## @param wazuh.master.pvc.extraAnnotations Add addtional annotations to the PersistentVolumeClaim metadata
+    ## @param wazuh.master.pvc.extraLabels Add additional labels to the PersistentVolumeClaim metadata
+    ## @param wazuh.master.pvc.extraAnnotations Add additional annotations to the PersistentVolumeClaim metadata
     pvc:
       extraLabels: {} # @schema additionalProperties: true; skipProperties: true
       extraAnnotations: {} # @schema additionalProperties: true; skipProperties: true
@@ -1079,8 +1086,8 @@ wazuh:
       enabled: true
       extraIngresses: []
       extraEgresses: []
-    ## @param wazuh.worker.pvc.extraLabels Add addtional labels to the PersistentVolumeClaim metadata
-    ## @param wazuh.worker.pvc.extraAnnotations Add addtional annotations to the PersistentVolumeClaim metadata
+    ## @param wazuh.worker.pvc.extraLabels Add additional labels to the PersistentVolumeClaim metadata
+    ## @param wazuh.worker.pvc.extraAnnotations Add additional annotations to the PersistentVolumeClaim metadata
     pvc:
       extraLabels: {} # @schema additionalProperties: true; skipProperties: true
       extraAnnotations: {} # @schema additionalProperties: true; skipProperties: true

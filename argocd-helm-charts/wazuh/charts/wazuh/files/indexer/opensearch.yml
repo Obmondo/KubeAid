@@ -1,24 +1,21 @@
 # Wazuh 5.0.0 opensearch.yml (wazuh/wazuh-indexer:5.0.0), templated by the chart.
 network.host: ${NETWORK_HOST}
+# Address the other nodes dial for transport. Left unset it is the pod IP, which the node
+# certificate does not carry, so transport.ssl.enforce_hostname_verification rejects it.
+network.publish_host: ${NODE_NAME}.{{ include "wazuh.indexer.fullname" . }}-indexer-nodes.${KUBERNETES_NAMESPACE}.svc.cluster.local
 node.name: ${NODE_NAME}
 cluster.initial_cluster_manager_nodes:
 - "{{ include "wazuh.indexer.fullname" . }}-indexer-0"
-discovery.seed_hosts: {{ include "wazuh.indexer.fullname" . }}-indexer-nodes
-#- "node-2"
-#- "node-3"
+# Seed by each pod's DNS name: with hostname verification a seed is dialled by the name given
+# here, which must match the node certificate (the Service name alone does not).
+discovery.seed_hosts:
+{{- range $i, $e := until (int .Values.indexer.replicas) }}
+- {{ include "wazuh.indexer.fullname" $ }}-indexer-{{ $i }}.{{ include "wazuh.indexer.fullname" $ }}-indexer-nodes.{{ $.Release.Namespace }}.svc.cluster.local
+{{- end }}
 cluster.name: ${CLUSTER_NAME}
-#discovery.seed_hosts:
-#  - "node-1-ip"
-#  - "node-2-ip"
-#  - "node-3-ip"
 node.max_local_storage_nodes: "3"
 path.data: /var/lib/wazuh-indexer
 path.logs: /var/log/wazuh-indexer
-# Default location for filesystem snapshot repositories, so one can be registered with no further
-# configuration. This is only a default: change or extend the list to keep backups elsewhere, for
-# example on a mounted volume. It applies to fs and url repositories; s3, azure and hdfs do not
-# use it. The directory ships empty.
-
 plugins.security.ssl.http.pemcert_filepath: /usr/share/wazuh-indexer/config/certs/indexer.pem
 plugins.security.ssl.http.pemkey_filepath: /usr/share/wazuh-indexer/config/certs/indexer-key.pem
 plugins.security.ssl.http.pemtrustedcas_filepath: /usr/share/wazuh-indexer/config/certs/root-ca.pem
@@ -105,4 +102,7 @@ logger.org.opensearch.alerting.util.destinationmigration.DestinationMigrationCoo
 # securityadmin (the chart's Job) applies later changes of the chart-managed files.
 plugins.security.allow_default_init_securityindex: true
 {{- if .Values.indexer.snapshot.enabled }}
+# Filesystem snapshot repositories (indexer.snapshot), on the shared snapshot volume.
+path.repo:
+- {{ .Values.indexer.snapshot.fs.path | quote }}
 {{- end }}
