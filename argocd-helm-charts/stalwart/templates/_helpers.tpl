@@ -95,14 +95,7 @@ before the coordinator (the server refuses the reverse order).
 {{- /* Domains and server identity. */ -}}
 {{- if .Values.domains }}
 {{- $doms := dict -}}
-{{- range $i, $d := .Values.domains }}
-{{- $dom := dict "name" $d -}}
-{{- if kindIs "map" $d }}
-{{- $dom = dict "name" (required "domains[].name is required" $d.name) -}}
-{{- with $d.aliases }}{{- $a := dict -}}{{- range . }}{{- $_ := set $a . true -}}{{- end }}{{- $_ := set $dom "aliases" $a -}}{{- end }}
-{{- end }}
-{{- $_ := set $doms (printf "dom-%d" $i) $dom -}}
-{{- end }}
+{{- range $i, $d := .Values.domains }}{{- $_ := set $doms (printf "dom-%d" $i) (dict "name" $d) -}}{{- end }}
 {{- $ops = append $ops (dict "@type" "upsert" "object" "Domain" "matchOn" (list "name") "value" $doms) -}}
 {{- $ops = append $ops (dict "@type" "update" "object" "SystemSettings" "value" (dict "defaultHostname" .Values.hostname "defaultDomainId" "#dom-0")) -}}
 {{- else }}
@@ -191,21 +184,6 @@ the render when they no longer match the values this chart reads.
 {{- range $sub.ingress.hosts -}}{{- $hosts = append $hosts .host -}}{{- end -}}
 {{- if not (has .Values.hostname $hosts) -}}
 {{- fail (printf "stalwart.ingress.hosts must contain hostname %s" .Values.hostname) -}}
-{{- end -}}
-{{- end -}}
-{{- $names := list -}}
-{{- $aliases := list -}}
-{{- range .Values.domains -}}
-{{- if kindIs "map" . -}}
-{{- $names = append $names .name -}}
-{{- with .aliases -}}{{- $aliases = concat $aliases . -}}{{- end -}}
-{{- else -}}
-{{- $names = append $names . -}}
-{{- end -}}
-{{- end -}}
-{{- range $aliases -}}
-{{- if has . $names -}}
-{{- fail (printf "domains: %s is listed as a domain and as an alias" .) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
