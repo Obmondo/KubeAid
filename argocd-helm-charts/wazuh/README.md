@@ -5,7 +5,9 @@ upstream [morgoved/wazuh-helm](https://github.com/morgoved/wazuh-helm/tree/main/
 chart 2.5.6 (Wazuh 4.14.11). Its values go under `wazuh:`.
 
 The defaults run three indexers, one master and two worker managers with 50Gi volumes each, a
-dashboard, and an agent on every worker node (see "Agents on the nodes"). The chart issues its certificates with cert-manager, so
+dashboard, and an agent on every node that reports on the node itself (see "Agents on the
+nodes"); the subchart's own agent DaemonSet is off. The chart issues its certificates with
+cert-manager, so
 the cluster needs the KubeAid cert-manager Application. Upstream bundles cert-manager as an
 optional subchart; `.helm-prune` removes it from the vendored copy, so leave
 `wazuh.cert-manager.enabled` unset. Apart from that the chart is unchanged.
@@ -97,15 +99,22 @@ database, always under `/`, so every node shows up with the agent image's OS (De
 packages, and its vulnerability findings are those of the image. The host paths the subchart
 mounts under `/host` are not read by the inventory.
 
-`hostAgent` runs the agent on the node instead:
+The wrapper therefore turns the subchart's agent off (`wazuh.agent.enabled: false`) and runs
+`hostAgent` instead, on by default. To go back to the container agent:
 
 ```yaml
 wazuh:
   agent:
-    enabled: false
+    enabled: true
 hostAgent:
-  enabled: true
+  enabled: false
 ```
+
+Rendering fails when both are on, since both would enrol under the node's name.
+
+Upgrading a cluster that ran the subchart's agent removes its DaemonSet (`<release>-agent`), its
+Service and its ConfigMap. Sync with prune, or delete that DaemonSet by hand: left running, it
+competes with the host agent for the node names.
 
 The DaemonSet (`hostPID`, privileged) copies the agent from the image to `/var/ossec` on the
 node and starts it with `nsenter` in the node's mount, UTS, IPC, network and PID namespaces.
@@ -122,13 +131,14 @@ stops them. What it changes on the node:
 Removing the DaemonSet leaves both on the nodes: delete `/var/ossec` and the user by hand.
 
 The agent enrols as `<wazuh.agent.namePrefix><node name>`, in group
-`wazuh.agent.joinManager.wazuh.group`, with the authd password when
-`wazuh.wazuh.authd.enabled`. Agents the subchart's DaemonSet enrolled under the same names stay
-in the manager: remove them (`DELETE /agents`) so the new ones take the names. The agent talks
-to the manager from the node's network namespace, so the script resolves the manager Services
-to their addresses first, and a NetworkPolicy opens the master's enrolment port (1515) to node
-addresses. Active response is off by default: a firewall-drop response on a cluster node can
-cut it off.
+`wazuh.agent.joinManager.wazuh.group`, with the authd password when `wazuh.wazuh.authd.enabled`.
+On a cluster that ran the subchart's agent, its agents hold the node names. The manager hands a
+name over once its old agent has been disconnected for
+`wazuh.wazuh.authd.force.disconnectedTime` (1h by default); until then enrolment is refused and
+retried. Delete the old agents (`DELETE /agents`) to switch at once. The agent talks to the
+manager from the node's network namespace, so the script resolves the manager Services to their
+addresses first, and a NetworkPolicy opens the master's enrolment port (1515) to node addresses.
+Active response is off by default: a firewall-drop response on a cluster node can cut it off.
 
 `files/host-agent-ossec.conf` is the default `ossec.conf`, close to the packages' default for
 Linux, with journald and `dpkg.log` collected. Replace it with `hostAgent.ossecConf`, or extend
@@ -139,7 +149,7 @@ it from the manager with a group `agent.conf`. Nodes need a regular userland (`u
 
 Agents enrol on port 1515 (the master) and send events on 1514 (the workers). The manager
 Services are ClusterIP, and each component has a deny-by-default NetworkPolicy. The master
-accepts 1515 only from the dashboard and the subchart's agents (and node addresses with
-`hostAgent`), so external agents need the
+accepts 1515 only from the dashboard and the subchart's agents, and from node addresses for
+`hostAgent`, so external agents need the
 Services exposed and an extra rule, for example
 `wazuh.wazuh.master.networkPolicy.extraIngresses`.

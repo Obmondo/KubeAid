@@ -2,6 +2,9 @@
 # a dashboard and an agent DaemonSet. Set credentials and the ingress per cluster, see
 # README.md.
 wazuh:
+  # Off in favour of hostAgent (below): this agent reports on its own container, not the node.
+  agent:
+    enabled: false
   dashboard:
     sso:
       oidc:
@@ -60,15 +63,16 @@ rbacRulesJob:
       cpu: 500m
       memory: 256Mi
 
-# A Wazuh agent that reports on the node itself. The subchart's agent (wazuh.agent) reports
-# only on its own container: Wazuh reads /etc/os-release, /var/lib/dpkg and the rpm database
-# from /, so each node shows up with the agent image's OS and packages, and its vulnerability
-# findings are the image's. hostAgent copies the agent from the same image into /var/ossec on
-# the node and runs it in the node's namespaces (hostPID + nsenter), like an agent installed
-# from packages. Turn the subchart's agent off with it (wazuh.agent.enabled: false): both
-# would enrol under the node's name. See README.md, "Agents on the nodes".
+# The Wazuh agent on every node, reporting on the node itself. The subchart's agent
+# (wazuh.agent, off above) reports only on its own container: Wazuh reads /etc/os-release,
+# /var/lib/dpkg and the rpm database from /, so each node shows up with the agent image's OS
+# and packages, and its vulnerability findings are the image's. hostAgent copies the agent
+# from the same image into /var/ossec on the node and runs it in the node's namespaces
+# (hostPID + nsenter), like an agent installed from packages. Turning wazuh.agent back on
+# needs hostAgent.enabled: false: both would enrol under the node's name. See README.md,
+# "Agents on the nodes".
 hostAgent:
-  enabled: false
+  enabled: true
   # Defaults to the subchart's agent image (wazuh.agent.images), which carries the agent in
   # /var/ossec. The pod's own image only supplies those files and nsenter.
   image: {}

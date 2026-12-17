@@ -5,26 +5,36 @@ release:
 templates:
   - templates/host-agent.yaml
 tests:
-  - it: renders nothing by default
+  - it: is on by default, with the subchart's agent off
+    asserts:
+      - hasDocuments:
+          count: 3
+      - containsDocument:
+          kind: DaemonSet
+          apiVersion: apps/v1
+          name: wazuh-host-agent
+        documentSelector:
+          path: kind
+          value: DaemonSet
+
+  - it: renders nothing when turned off
+    set:
+      hostAgent:
+        enabled: false
     asserts:
       - hasDocuments:
           count: 0
 
   - it: refuses to run next to the subchart's agent
     set:
-      hostAgent:
-        enabled: true
+      wazuh:
+        agent:
+          enabled: true
     asserts:
       - failedTemplate:
           errorMessage: "hostAgent.enabled needs wazuh.agent.enabled: false: both agents would enrol under the node's name"
 
   - it: runs the subchart's agent image in the node's PID namespace, privileged, on every node
-    set:
-      hostAgent:
-        enabled: true
-      wazuh:
-        agent:
-          enabled: false
     documentSelector:
       path: kind
       value: DaemonSet
@@ -56,11 +66,8 @@ tests:
 
   - it: names the agent after the node and points it at the manager Services
     set:
-      hostAgent:
-        enabled: true
       wazuh:
         agent:
-          enabled: false
           namePrefix: "k8s-"
     documentSelector:
       path: kind
@@ -85,13 +92,9 @@ tests:
   - it: takes an image override
     set:
       hostAgent:
-        enabled: true
         image:
           repository: registry.example.com/wazuh-agent
           tag: "4.14.1-1"
-      wazuh:
-        agent:
-          enabled: false
     documentSelector:
       path: kind
       value: DaemonSet
@@ -102,11 +105,7 @@ tests:
 
   - it: mounts the authd password and enrols with it
     set:
-      hostAgent:
-        enabled: true
       wazuh:
-        agent:
-          enabled: false
         wazuh:
           authd:
             existingSecret: my-authd
@@ -132,11 +131,7 @@ tests:
 
   - it: enrols without a password when authd is off
     set:
-      hostAgent:
-        enabled: true
       wazuh:
-        agent:
-          enabled: false
         wazuh:
           authd:
             enabled: false
@@ -158,11 +153,8 @@ tests:
 
   - it: ships the start script and an ossec.conf with the ports, group and placeholders
     set:
-      hostAgent:
-        enabled: true
       wazuh:
         agent:
-          enabled: false
           joinManager:
             wazuh:
               group: nodes
@@ -189,11 +181,7 @@ tests:
   - it: replaces the whole ossec.conf when set
     set:
       hostAgent:
-        enabled: true
         ossecConf: "<ossec_config><client><server><address>@MANAGER_ADDRESS@</address></server></client></ossec_config>"
-      wazuh:
-        agent:
-          enabled: false
     documentSelector:
       path: kind
       value: ConfigMap
@@ -203,12 +191,6 @@ tests:
           value: "<ossec_config><client><server><address>@MANAGER_ADDRESS@</address></server></client></ossec_config>\n"
 
   - it: opens the enrolment port on the master to node addresses
-    set:
-      hostAgent:
-        enabled: true
-      wazuh:
-        agent:
-          enabled: false
     documentSelector:
       path: kind
       value: NetworkPolicy
@@ -230,11 +212,7 @@ tests:
 
   - it: leaves the policy out when the master has none
     set:
-      hostAgent:
-        enabled: true
       wazuh:
-        agent:
-          enabled: false
         wazuh:
           master:
             networkPolicy:
