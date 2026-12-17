@@ -68,9 +68,15 @@ bulwark-mail:
 - `config.jmap.serverUrl` is the public Stalwart URL. The browser connects to it, so it must resolve and be trusted
   outside the cluster. When Bulwark and Stalwart have different origins, Stalwart or its proxy must send
   `Access-Control-Allow-Origin` with the exact webmail origin and `Access-Control-Allow-Credentials: true`.
-- `config.oauth.only: true` hides the password login. `config.oauth.clientId` is the Keycloak client.
+- `config.oauth.only: true` hides the password login. `config.oauth.clientId` is the Keycloak client. See
+  [Keycloak integration](#keycloak-integration).
 - The image serves only at the path `/`. Give Bulwark its own hostname.
 - Upstream defaults already set `TRUSTED_PROXY_DEPTH=1` and `SETTINGS_SYNC_ENABLED=true`.
+
+## Keycloak integration
+
+Bulwark signs users in through a public Keycloak client with PKCE. To set up the client, and to let Stalwart accept
+its tokens, see [Keycloak integration](docs/keycloak-integration.md).
 
 ## Store
 
