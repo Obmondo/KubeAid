@@ -140,6 +140,22 @@ manager from the node's network namespace, so the script resolves the manager Se
 addresses first, and a NetworkPolicy opens the master's enrolment port (1515) to node addresses.
 Active response is off by default: a firewall-drop response on a cluster node can cut it off.
 
+Configuration assessment (SCA) needs a policy for the node's distribution, and the agent image
+only has the one for its own. `files/sca` adds the CIS policy for Ubuntu 26.04 from Wazuh 5.0.0
+(GPLv2), converted with `files/sca/convert.sh` since no 4.14 release has one. To cover another
+distribution, put its `.yml` from the
+[Wazuh rule set](https://github.com/wazuh/wazuh/tree/main/ruleset/sca) there. Agents skip the
+policies that do not match their node.
+
+Rootcheck's defaults report a healthy node as compromised, so `hostAgent` narrows them:
+
+- The hidden port check is off: it reports every NodePort that the CNI serves from eBPF.
+- `/var/lib/containerd`, `/var/lib/kubelet` and `/run/containerd` are skipped, because files
+  come and go there during a scan, and so is `/dev/termination-log`.
+- The trojan check leaves out the tools that link to the Rust coreutils (Ubuntu 25.10 and
+  later), whose binaries match its signatures. A tool that no longer links there is checked
+  again from the agent's next start, and file integrity monitoring covers them all along.
+
 `files/host-agent-ossec.conf` is the default `ossec.conf`, close to the packages' default for
 Linux, with journald and `dpkg.log` collected. Replace it with `hostAgent.ossecConf`, or extend
 it from the manager with a group `agent.conf`. Nodes need a regular userland (`useradd`, `tar`,

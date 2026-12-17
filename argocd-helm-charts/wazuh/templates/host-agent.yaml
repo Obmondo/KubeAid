@@ -15,6 +15,22 @@ subchart's agent, read through .Subcharts.
 {{- $ha := .Values.hostAgent }}
 {{- $image := mergeOverwrite (deepCopy $agent.images) ($ha.image | default dict) }}
 {{- $ossecConf := tpl ($ha.ossecConf | default (.Files.Get "files/host-agent-ossec.conf")) . }}
+{{- /*
+SCA policies are larger than what kubectl and Argo CD can apply in one object (256KiB in the
+last-applied annotation), so each goes into ConfigMaps of 160000 bytes that the start script
+puts together again.
+*/ -}}
+{{- $partSize := 160000 }}
+{{- $scaParts := list }}
+{{- range $path, $_ := .Files.Glob "files/sca/*.yml" }}
+{{- $content := $.Files.Get $path }}
+{{- range $i := until (int (ceil (divf (len $content) $partSize))) }}
+{{- $name := printf "%s-host-agent-sca-%s-%02d" $fullname (base $path | trimSuffix ".yml" | replace "_" "-") $i }}
+{{- $file := printf "%s.part%02d" (base $path) $i }}
+{{- $end := min (mul (add $i 1) $partSize) (len $content) }}
+{{- $scaParts = append $scaParts (dict "name" $name "file" $file "data" (substr (int (mul $i $partSize)) (int $end) $content)) }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -29,6 +45,18 @@ data:
     {{- $ossecConf | nindent 4 }}
   local_internal_options.conf: |
     {{- $ha.localInternalOptions | nindent 4 }}
+{{- range $scaParts }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-host-agent
+data:
+  {{ .file }}: {{ .data | toJson }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -48,7 +76,7 @@ spec:
       labels:
         app: {{ $fullname }}-host-agent
       annotations:
-        checksum/config: {{ list (.Files.Get "files/host-agent.sh") $ossecConf $ha.localInternalOptions | toJson | sha256sum }}
+        checksum/config: {{ list (.Files.Get "files/host-agent.sh") $ossecConf $ha.localInternalOptions $scaParts | toJson | sha256sum }}
     spec:
       # nsenter --target 1 must reach the node's init.
       hostPID: true
@@ -94,6 +122,9 @@ spec:
             - name: config
               mountPath: /opt/host-agent
               readOnly: true
+            - name: sca
+              mountPath: /opt/host-agent-sca
+              readOnly: true
             {{- if $w.authd.enabled }}
             - name: authd-pass
               mountPath: /opt/host-agent-authd
@@ -107,6 +138,13 @@ spec:
         - name: config
           configMap:
             name: {{ $fullname }}-host-agent
+        - name: sca
+          projected:
+            sources:
+              {{- range $scaParts }}
+              - configMap:
+                  name: {{ .name }}
+              {{- end }}
         {{- if $w.authd.enabled }}
         - name: authd-pass
           secret:

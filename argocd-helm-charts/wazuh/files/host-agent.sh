@@ -13,6 +13,7 @@ set -euo pipefail
 OSSEC=/var/ossec
 MARKER="$OSSEC/.kubeaid-host-agent"
 CONFIG=/opt/host-agent
+SCA=/opt/host-agent-sca
 AUTHD_PASS=/opt/host-agent-authd/authd.pass
 
 log() { echo "host-agent: $*"; }
@@ -70,6 +71,26 @@ if host test -d "$OSSEC/queue"; then
   excludes+=(--exclude=./queue --exclude=./logs --exclude=./var --exclude=./etc/shared)
 fi
 tar -C "$OSSEC" "${excludes[@]}" -cf - . | host tar -C "$OSSEC" --no-same-owner -xf -
+
+# The packages install the configuration assessment (SCA) policy of the distribution they are
+# installed on, so the image only has its own. Add the chart's; the agent skips the ones that
+# do not match the node. Each comes in parts, as it is too large for one ConfigMap.
+for first in "$SCA"/*.part00; do
+  [ -e "$first" ] || continue
+  policy=${first%.part00}
+  cat "$policy".part* | host_write "$OSSEC/ruleset/sca/${policy##*/}"
+  host chmod 640 "$OSSEC/ruleset/sca/${policy##*/}"
+done
+
+# Rootcheck looks for strings like "bash" or "/dev/" in system tools. The Rust coreutils of
+# newer Ubuntu releases contain them, so ls, cat and others would be reported as trojaned on
+# every scan. Leave out the tools that link to them; a tool replaced by another file is
+# checked again.
+rust_coreutils=$(host find /usr/bin -type l -lname '*/cargo/bin/coreutils/*' -printf '%f\n')
+awk 'NR == FNR { skip[$1]; next } !($1 in skip)' \
+  <(echo "$rust_coreutils") "$OSSEC/etc/shared/rootkit_trojans.txt" \
+  | host_write "$OSSEC/etc/rootkit_trojans.txt"
+host chmod 640 "$OSSEC/etc/rootkit_trojans.txt"
 
 # Ownership as the packages set it: root:wazuh, with the queues, logs and shared files owned
 # by wazuh. The modes come from the image.

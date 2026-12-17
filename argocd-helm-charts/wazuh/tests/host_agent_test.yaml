@@ -7,8 +7,11 @@ templates:
 tests:
   - it: is on by default, with the subchart's agent off
     asserts:
-      - hasDocuments:
-          count: 3
+      - containsDocument:
+          kind: ConfigMap
+          apiVersion: v1
+          name: wazuh-host-agent
+        documentIndex: 0
       - containsDocument:
           kind: DaemonSet
           apiVersion: apps/v1
@@ -125,9 +128,7 @@ tests:
       - matchRegex:
           path: data["ossec.conf"]
           pattern: '<authorization_pass_path>etc/authd.pass</authorization_pass_path>'
-        documentSelector:
-          path: kind
-          value: ConfigMap
+        documentIndex: 0
 
   - it: enrols without a password when authd is off
     set:
@@ -147,9 +148,7 @@ tests:
       - notMatchRegex:
           path: data["ossec.conf"]
           pattern: 'authorization_pass_path'
-        documentSelector:
-          path: kind
-          value: ConfigMap
+        documentIndex: 0
 
   - it: ships the start script and an ossec.conf with the ports, group and placeholders
     set:
@@ -158,9 +157,7 @@ tests:
           joinManager:
             wazuh:
               group: nodes
-    documentSelector:
-      path: kind
-      value: ConfigMap
+    documentIndex: 0
     asserts:
       - matchRegex:
           path: data["host-agent.sh"]
@@ -182,9 +179,7 @@ tests:
     set:
       hostAgent:
         ossecConf: "<ossec_config><client><server><address>@MANAGER_ADDRESS@</address></server></client></ossec_config>"
-    documentSelector:
-      path: kind
-      value: ConfigMap
+    documentIndex: 0
     asserts:
       - equal:
           path: data["ossec.conf"]
@@ -218,5 +213,53 @@ tests:
             networkPolicy:
               enabled: false
     asserts:
-      - hasDocuments:
-          count: 2
+      - notEqual:
+          path: kind
+          value: NetworkPolicy
+
+  - it: ships the Ubuntu 26.04 SCA policy in parts that the start script puts together
+    asserts:
+      - matchRegex:
+          path: data["cis_ubuntu26-04.yml.part00"]
+          pattern: '"?f:/etc/os-release -> r:Ubuntu 26.04'
+        documentSelector:
+          path: metadata.name
+          value: wazuh-host-agent-sca-cis-ubuntu26-04-00
+      - lengthEqual:
+          path: spec.template.spec.volumes[1].projected.sources
+          count: 5
+        documentSelector:
+          path: kind
+          value: DaemonSet
+      - equal:
+          path: spec.template.spec.volumes[1].projected.sources[4].configMap.name
+          value: wazuh-host-agent-sca-cis-ubuntu26-04-04
+        documentSelector:
+          path: kind
+          value: DaemonSet
+      - matchRegex:
+          path: data["host-agent.sh"]
+          pattern: 'cat "\$policy"\.part\*'
+        documentIndex: 0
+
+  - it: keeps rootcheck from reporting normal node state as a rootkit
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: data["ossec.conf"]
+          pattern: '<check_ports>no</check_ports>'
+      - matchRegex:
+          path: data["ossec.conf"]
+          pattern: '<rootkit_trojans>etc/rootkit_trojans.txt</rootkit_trojans>'
+      - matchRegex:
+          path: data["ossec.conf"]
+          pattern: '<ignore>/var/lib/containerd</ignore>'
+
+  - it: gives the agent 1Gi
+    documentSelector:
+      path: kind
+      value: DaemonSet
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 1Gi
