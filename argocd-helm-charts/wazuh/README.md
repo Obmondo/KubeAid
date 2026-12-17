@@ -5,7 +5,7 @@ upstream [morgoved/wazuh-helm](https://github.com/morgoved/wazuh-helm/tree/main/
 chart 2.5.6 (Wazuh 4.14.11). Its values go under `wazuh:`.
 
 The defaults run three indexers, one master and two worker managers with 50Gi volumes each, a
-dashboard, and an agent on every node. The chart issues its certificates with cert-manager, so
+dashboard, and an agent on every worker node (see "Agents on the nodes"). The chart issues its certificates with cert-manager, so
 the cluster needs the KubeAid cert-manager Application. Upstream bundles cert-manager as an
 optional subchart; `.helm-prune` removes it from the vendored copy, so leave
 `wazuh.cert-manager.enabled` unset. Apart from that the chart is unchanged.
@@ -89,10 +89,57 @@ same definition, so a rule that already holds a listed definition under another 
 by hand before, say) is taken over and renamed. Emptying the list removes the Job but not the
 rules.
 
+## Agents on the nodes
+
+The subchart's agent DaemonSet (`wazuh.agent`) reports on its own container, not on the node.
+Wazuh reads the OS from `/etc/os-release` and the packages from `/var/lib/dpkg` and the rpm
+database, always under `/`, so every node shows up with the agent image's OS (Debian) and
+packages, and its vulnerability findings are those of the image. The host paths the subchart
+mounts under `/host` are not read by the inventory.
+
+`hostAgent` runs the agent on the node instead:
+
+```yaml
+wazuh:
+  agent:
+    enabled: false
+hostAgent:
+  enabled: true
+```
+
+The DaemonSet (`hostPID`, privileged) copies the agent from the image to `/var/ossec` on the
+node and starts it with `nsenter` in the node's mount, UTS, IPC, network and PID namespaces.
+It then sees what an agent installed from packages sees: the node's OS, packages, processes,
+listening ports and files. It runs on every node, control planes included. The agent's
+processes stay in the pod's cgroup, so `hostAgent.resources` limit them and deleting the pod
+stops them. What it changes on the node:
+
+- `/var/ossec`, with a `.kubeaid-host-agent` marker. The enrolment key, queues and logs stay
+  across restarts and upgrades. A `/var/ossec` without the marker (an agent installed from
+  packages) is left alone, and the pod fails.
+- A `wazuh` system user and group, which the agent drops privileges to.
+
+Removing the DaemonSet leaves both on the nodes: delete `/var/ossec` and the user by hand.
+
+The agent enrols as `<wazuh.agent.namePrefix><node name>`, in group
+`wazuh.agent.joinManager.wazuh.group`, with the authd password when
+`wazuh.wazuh.authd.enabled`. Agents the subchart's DaemonSet enrolled under the same names stay
+in the manager: remove them (`DELETE /agents`) so the new ones take the names. The agent talks
+to the manager from the node's network namespace, so the script resolves the manager Services
+to their addresses first, and a NetworkPolicy opens the master's enrolment port (1515) to node
+addresses. Active response is off by default: a firewall-drop response on a cluster node can
+cut it off.
+
+`files/host-agent-ossec.conf` is the default `ossec.conf`, close to the packages' default for
+Linux, with journald and `dpkg.log` collected. Replace it with `hostAgent.ossecConf`, or extend
+it from the manager with a group `agent.conf`. Nodes need a regular userland (`useradd`, `tar`,
+`find`); Ubuntu, Debian and RHEL-like nodes have it.
+
 ## Agents outside the cluster
 
 Agents enrol on port 1515 (the master) and send events on 1514 (the workers). The manager
 Services are ClusterIP, and each component has a deny-by-default NetworkPolicy. The master
-accepts 1515 only from the dashboard and the in-cluster agents, so external agents need the
+accepts 1515 only from the dashboard and the subchart's agents (and node addresses with
+`hostAgent`), so external agents need the
 Services exposed and an extra rule, for example
 `wazuh.wazuh.master.networkPolicy.extraIngresses`.

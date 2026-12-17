@@ -1,0 +1,141 @@
+{{- /*
+Wazuh agent on the nodes themselves (hostAgent, see README.md). The subchart's agent only
+sees its own container. This DaemonSet copies the agent from the image to /var/ossec on each
+node and runs it in the node's namespaces. Names, image, ports and Secrets follow the
+subchart's agent, read through .Subcharts.
+*/ -}}
+{{- if .Values.hostAgent.enabled }}
+{{- $sub := .Subcharts.wazuh }}
+{{- if $sub.Values.agent.enabled }}
+{{- fail "hostAgent.enabled needs wazuh.agent.enabled: false: both agents would enrol under the node's name" }}
+{{- end }}
+{{- $fullname := include "wazuh.fullname" $sub }}
+{{- $w := $sub.Values.wazuh }}
+{{- $agent := $sub.Values.agent }}
+{{- $ha := .Values.hostAgent }}
+{{- $image := mergeOverwrite (deepCopy $agent.images) ($ha.image | default dict) }}
+{{- $ossecConf := tpl ($ha.ossecConf | default (.Files.Get "files/host-agent-ossec.conf")) . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-host-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-host-agent
+data:
+  host-agent.sh: |
+    {{- .Files.Get "files/host-agent.sh" | nindent 4 }}
+  ossec.conf: |
+    {{- $ossecConf | nindent 4 }}
+  local_internal_options.conf: |
+    {{- $ha.localInternalOptions | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $fullname }}-host-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-host-agent
+spec:
+  selector:
+    matchLabels:
+      app: {{ $fullname }}-host-agent
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: {{ $fullname }}-host-agent
+      annotations:
+        checksum/config: {{ list (.Files.Get "files/host-agent.sh") $ossecConf $ha.localInternalOptions | toJson | sha256sum }}
+    spec:
+      # nsenter --target 1 must reach the node's init.
+      hostPID: true
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      {{- with $ha.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with $ha.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ha.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $w.images.imagePullSecrets.enabled }}
+      imagePullSecrets:
+      {{- range $w.images.imagePullSecrets.secret }}
+        - name: {{ . }}
+      {{- end }}
+      {{- end }}
+      containers:
+        - name: wazuh-agent
+          image: "{{ $image.repository }}:{{ $image.tag }}"
+          imagePullPolicy: {{ $image.pullPolicy | default "IfNotPresent" }}
+          command: ["/bin/bash", "/opt/host-agent/host-agent.sh"]
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: AGENT_NAME
+              value: "{{ $agent.namePrefix }}$(NODE_NAME)"
+            - name: MANAGER_HOST
+              value: {{ or $agent.joinManager.workerHost (printf "%s-manager-worker.%s.svc.cluster.local" $fullname .Release.Namespace) }}
+            - name: ENROLLMENT_HOST
+              value: {{ or $agent.joinManager.managerHost (printf "%s.%s.svc.cluster.local" $fullname .Release.Namespace) }}
+          securityContext:
+            # Entering the node's namespaces and running the agent as root there.
+            privileged: true
+          volumeMounts:
+            - name: config
+              mountPath: /opt/host-agent
+              readOnly: true
+            {{- if $w.authd.enabled }}
+            - name: authd-pass
+              mountPath: /opt/host-agent-authd
+              readOnly: true
+            {{- end }}
+          {{- with $ha.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-host-agent
+        {{- if $w.authd.enabled }}
+        - name: authd-pass
+          secret:
+            secretName: {{ $w.authd.existingSecret | default "wazuh-authd-pass" }}
+            items:
+              - key: authd.pass
+                path: authd.pass
+        {{- end }}
+{{- if $w.master.networkPolicy.enabled }}
+---
+# The host agents enrol from the nodes' network namespaces, so their traffic comes from node
+# addresses, which the master's policy (dashboard and agent pods only) does not admit.
+# NetworkPolicies add up: this opens the enrolment port next to it. Enrolment itself needs
+# the authd password while wazuh.wazuh.authd.enabled is true.
+kind: NetworkPolicy
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: {{ $fullname }}-host-agent-enrollment
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $fullname }}-manager
+      node-type: master
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: {{ $ha.enrollmentPort }}
+{{- end }}
+{{- end }}

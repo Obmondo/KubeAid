@@ -59,3 +59,41 @@ rbacRulesJob:
     limits:
       cpu: 500m
       memory: 256Mi
+
+# A Wazuh agent that reports on the node itself. The subchart's agent (wazuh.agent) reports
+# only on its own container: Wazuh reads /etc/os-release, /var/lib/dpkg and the rpm database
+# from /, so each node shows up with the agent image's OS and packages, and its vulnerability
+# findings are the image's. hostAgent copies the agent from the same image into /var/ossec on
+# the node and runs it in the node's namespaces (hostPID + nsenter), like an agent installed
+# from packages. Turn the subchart's agent off with it (wazuh.agent.enabled: false): both
+# would enrol under the node's name. See README.md, "Agents on the nodes".
+hostAgent:
+  enabled: false
+  # Defaults to the subchart's agent image (wazuh.agent.images), which carries the agent in
+  # /var/ossec. The pod's own image only supplies those files and nsenter.
+  image: {}
+  #  repository: kinseii/wazuh-agent
+  #  tag: "4.14.1"
+  #  pullPolicy: IfNotPresent
+  # Port of the master's enrolment service (wazuh.wazuh.master.service). Events go to the
+  # workers on wazuh.agent.joinManager.agentsEvents, like the subchart's agent.
+  enrollmentPort: 1515
+  # The whole ossec.conf, rendered with tpl. Empty uses files/host-agent-ossec.conf. The
+  # start script fills in @MANAGER_ADDRESS@, @ENROLLMENT_ADDRESS@ and @AGENT_NAME@.
+  ossecConf: ""
+  # Written to etc/local_internal_options.conf on the node when set.
+  localInternalOptions: ""
+  # Every node, control planes included.
+  tolerations:
+    - operator: Exists
+  nodeSelector:
+    kubernetes.io/os: linux
+  priorityClassName: ""
+  # The agent's daemons run in this container's cgroup, so these limits are the agent's.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi

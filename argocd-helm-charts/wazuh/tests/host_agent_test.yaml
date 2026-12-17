@@ -1,0 +1,244 @@
+suite: wazuh hostAgent
+release:
+  name: wazuh
+  namespace: wazuh
+templates:
+  - templates/host-agent.yaml
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: refuses to run next to the subchart's agent
+    set:
+      hostAgent:
+        enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "hostAgent.enabled needs wazuh.agent.enabled: false: both agents would enrol under the node's name"
+
+  - it: runs the subchart's agent image in the node's PID namespace, privileged, on every node
+    set:
+      hostAgent:
+        enabled: true
+      wazuh:
+        agent:
+          enabled: false
+    documentSelector:
+      path: kind
+      value: DaemonSet
+    asserts:
+      - equal:
+          path: metadata.name
+          value: wazuh-host-agent
+      - equal:
+          path: spec.template.spec.hostPID
+          value: true
+      - notExists:
+          path: spec.template.spec.hostNetwork
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: kinseii/wazuh-agent:4.14.1
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value: ["/bin/bash", "/opt/host-agent/host-agent.sh"]
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.privileged
+          value: true
+      - contains:
+          path: spec.template.spec.tolerations
+          content:
+            operator: Exists
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: names the agent after the node and points it at the manager Services
+    set:
+      hostAgent:
+        enabled: true
+      wazuh:
+        agent:
+          enabled: false
+          namePrefix: "k8s-"
+    documentSelector:
+      path: kind
+      value: DaemonSet
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENT_NAME
+            value: "k8s-$(NODE_NAME)"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MANAGER_HOST
+            value: wazuh-manager-worker.wazuh.svc.cluster.local
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ENROLLMENT_HOST
+            value: wazuh.wazuh.svc.cluster.local
+
+  - it: takes an image override
+    set:
+      hostAgent:
+        enabled: true
+        image:
+          repository: registry.example.com/wazuh-agent
+          tag: "4.14.1-1"
+      wazuh:
+        agent:
+          enabled: false
+    documentSelector:
+      path: kind
+      value: DaemonSet
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.com/wazuh-agent:4.14.1-1
+
+  - it: mounts the authd password and enrols with it
+    set:
+      hostAgent:
+        enabled: true
+      wazuh:
+        agent:
+          enabled: false
+        wazuh:
+          authd:
+            existingSecret: my-authd
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: authd-pass
+            secret:
+              secretName: my-authd
+              items:
+                - key: authd.pass
+                  path: authd.pass
+        documentSelector:
+          path: kind
+          value: DaemonSet
+      - matchRegex:
+          path: data["ossec.conf"]
+          pattern: '<authorization_pass_path>etc/authd.pass</authorization_pass_path>'
+        documentSelector:
+          path: kind
+          value: ConfigMap
+
+  - it: enrols without a password when authd is off
+    set:
+      hostAgent:
+        enabled: true
+      wazuh:
+        agent:
+          enabled: false
+        wazuh:
+          authd:
+            enabled: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: authd-pass
+          any: true
+        documentSelector:
+          path: kind
+          value: DaemonSet
+      - notMatchRegex:
+          path: data["ossec.conf"]
+          pattern: 'authorization_pass_path'
+        documentSelector:
+          path: kind
+          value: ConfigMap
+
+  - it: ships the start script and an ossec.conf with the ports, group and placeholders
+    set:
+      hostAgent:
+        enabled: true
+      wazuh:
+        agent:
+          enabled: false
+          joinManager:
+            wazuh:
+              group: nodes
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["host-agent.sh"]
+          pattern: 'nsenter --target 1 --mount --uts --ipc --net --pid'
+      - matchRegex:
+          path: data["ossec.conf"]
+          pattern: '<address>@MANAGER_ADDRESS@</address>\s*<port>1514</port>'
+      - matchRegex:
+          path: data["ossec.conf"]
+          pattern: '<manager_address>@ENROLLMENT_ADDRESS@</manager_address>\s*<port>1515</port>'
+      - matchRegex:
+          path: data["ossec.conf"]
+          pattern: '<groups>nodes</groups>'
+      - matchRegex:
+          path: data["ossec.conf"]
+          pattern: '<active-response>\s*<disabled>yes</disabled>'
+
+  - it: replaces the whole ossec.conf when set
+    set:
+      hostAgent:
+        enabled: true
+        ossecConf: "<ossec_config><client><server><address>@MANAGER_ADDRESS@</address></server></client></ossec_config>"
+      wazuh:
+        agent:
+          enabled: false
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["ossec.conf"]
+          value: "<ossec_config><client><server><address>@MANAGER_ADDRESS@</address></server></client></ossec_config>\n"
+
+  - it: opens the enrolment port on the master to node addresses
+    set:
+      hostAgent:
+        enabled: true
+      wazuh:
+        agent:
+          enabled: false
+    documentSelector:
+      path: kind
+      value: NetworkPolicy
+    asserts:
+      - equal:
+          path: metadata.name
+          value: wazuh-host-agent-enrollment
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app: wazuh-manager
+            node-type: master
+      - equal:
+          path: spec.ingress
+          value:
+            - ports:
+                - protocol: TCP
+                  port: 1515
+
+  - it: leaves the policy out when the master has none
+    set:
+      hostAgent:
+        enabled: true
+      wazuh:
+        agent:
+          enabled: false
+        wazuh:
+          master:
+            networkPolicy:
+              enabled: false
+    asserts:
+      - hasDocuments:
+          count: 2
