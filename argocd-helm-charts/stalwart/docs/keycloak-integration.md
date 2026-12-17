@@ -73,9 +73,9 @@ name has no `@`, Stalwart adds `@` and `oidc.usernameDomain`: `john` becomes `jo
 `oidc.usernameDomain` is empty, Stalwart uses the `email` claim. The domain of the account name must be in `domains`,
 as a name or as an alias. If it is not, the login fails.
 
-To give each account an address in more domains, give its domain `aliases`. With these values, `john` has one
-mailbox for `john@example.com`, `john@example.org` and `john@example.net`, and can send from each address. Every
-alias domain needs its own MX record that points at `hostname`.
+A domain can have aliases. With these values, `john` has one mailbox for `john@example.com`, `john@example.org`
+and `john@example.net`, and can send from each address. Every alias domain needs its own MX record that points at
+`hostname`.
 
 ```yaml
 domains:
