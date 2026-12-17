@@ -70,7 +70,20 @@ That client needs its own audience mapper. Do not give it the full-access scope.
 
 Stalwart takes the account name from the claim in `oidc.claimUsername`. The default is `preferred_username`. If the
 name has no `@`, Stalwart adds `@` and `oidc.usernameDomain`: `john` becomes `john@example.com`. If
-`oidc.usernameDomain` is empty, Stalwart uses the `email` claim.
+`oidc.usernameDomain` is empty, Stalwart uses the `email` claim. The domain of the account name must be in `domains`,
+as a name or as an alias. If it is not, the login fails.
+
+To give each account an address in more domains, give its domain `aliases`. With these values, `john` has one
+mailbox for `john@example.com`, `john@example.org` and `john@example.net`, and can send from each address. Every
+alias domain needs its own MX record that points at `hostname`.
+
+```yaml
+domains:
+  - name: example.com
+    aliases: [example.org, example.net]
+oidc:
+  usernameDomain: example.com
+```
 
 Accounts are created on the first Keycloak login. Mail for an address that has never logged in is rejected until the
 account exists. Pre-create mailboxes with `plan.extra`, using `Account` upserts.
