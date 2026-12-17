@@ -129,7 +129,15 @@ before the coordinator (the server refuses the reverse order).
 {{- with .Values.oidc.usernameDomain }}{{- $_ := set $dir "usernameDomain" . -}}{{- end }}
 {{- with .Values.oidc.claimGroups }}{{- $_ := set $dir "claimGroups" . -}}{{- end }}
 {{- if .Values.oidc.allowIdTokenClaims }}{{- $_ := set $dir "allowIdTokenClaims" true -}}{{- end }}
-{{- $redirects := dict (printf "https://%s/admin/oauth/callback" .Values.hostname) true (printf "https://%s/account/oauth/callback" .Values.hostname) true -}}
+{{- $webHosts := list .Values.hostname -}}
+{{- if .Values.stalwart.ingress.enabled }}
+{{- range .Values.stalwart.ingress.hosts }}{{- $webHosts = append $webHosts .host -}}{{- end }}
+{{- end }}
+{{- $redirects := dict -}}
+{{- range $webHosts }}
+{{- $_ := set $redirects (printf "https://%s/admin/oauth/callback" .) true -}}
+{{- $_ := set $redirects (printf "https://%s/account/oauth/callback" .) true -}}
+{{- end }}
 {{- $ops = append $ops (dict "@type" "upsert" "object" "OAuthClient" "matchOn" (list "clientId") "value" (dict "oc-webui" (dict "clientId" $cid "description" "Stalwart WebUI" "redirectUris" $redirects "scopes" (dict "full" true)))) -}}
 {{- $ops = append $ops (dict "@type" "upsert" "object" "Application" "matchOn" (list "description") "value" (dict "app-webui" (dict "description" "Stalwart Web Interface" "oauthClientId" $cid "oauthScopes" (dict "urn:stalwart:oauth:scope:full" true)))) -}}
 {{- $ops = append $ops (dict "@type" "upsert" "object" "Directory" "matchOn" (list "description") "value" (dict "dir-oidc" $dir)) -}}
@@ -148,8 +156,8 @@ before the coordinator (the server refuses the reverse order).
 {{- end -}}
 
 {{/*
-The HelmForge chart takes Secret names, hosts and mounts as fixed values. Fail
-the render when they no longer match the values this chart reads.
+The HelmForge chart takes Secret names and mounts as fixed values. Fail the
+render when they no longer match the values this chart reads.
 */}}
 {{- define "stalwart-wrapper.validate" -}}
 {{- $sub := .Values.stalwart -}}
@@ -184,13 +192,6 @@ the render when they no longer match the values this chart reads.
 {{- end -}}
 {{- if not $mounted -}}
 {{- fail (printf "stalwart.extraVolumes and stalwart.extraVolumeMounts must mount the Secret %s at /etc/stalwart/tls" .Values.tls.secretName) -}}
-{{- end -}}
-{{- end -}}
-{{- if $sub.ingress.enabled -}}
-{{- $hosts := list -}}
-{{- range $sub.ingress.hosts -}}{{- $hosts = append $hosts .host -}}{{- end -}}
-{{- if not (has .Values.hostname $hosts) -}}
-{{- fail (printf "stalwart.ingress.hosts must contain hostname %s" .Values.hostname) -}}
 {{- end -}}
 {{- end -}}
 {{- $names := list -}}

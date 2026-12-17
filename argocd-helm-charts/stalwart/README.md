@@ -133,7 +133,6 @@ fails when they no longer match:
 | `global.redis.existingSecret` | `extraEnvFrom` entry with prefix `STALWART_REDIS_` |
 | `s3.enabled` | `extraEnvFrom` entry with prefix `STALWART_S3_` |
 | `tls.secretName` | `extraVolumes` + `extraVolumeMounts` at `/etc/stalwart/tls` |
-| `hostname` | `ingress.hosts` |
 
 Helm replaces lists, so to change one `extraEnvFrom` or `extraVolumes` entry, copy the whole list from
 `values.yaml`. `extraEnv` is free for your own variables. Reloader restarts the pods when a mounted
