@@ -71,6 +71,33 @@ spec:
             {{- end }}
           {{- end }}
         {{- end }}
+    {{- else if eq (toString $v.cloudProvider) "scaleway" }}
+    - dns01:
+        webhook:
+          groupName: acme.scaleway.com
+          solverName: scaleway
+          config:
+            accessKeySecretRef:
+              name: {{ $v.cloudProviderSecretRef.name }}
+              key: SCW_ACCESS_KEY
+            secretKeySecretRef:
+              name: {{ $v.cloudProviderSecretRef.name }}
+              key: SCW_SECRET_KEY
+      {{- if or $v.dnsNames $v.dnsZones }}
+      selector:
+        {{- if $v.dnsNames }}
+        dnsNames:
+          {{- range $v.dnsNames }}
+          - {{ . | quote }}
+          {{- end }}
+        {{- end }}
+        {{- if $v.dnsZones }}
+        dnsZones:
+          {{- range $v.dnsZones }}
+          - {{ . | quote }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
     {{- end }}
     {{- else if eq (toString $v.type) "http"}}
     - http01:
