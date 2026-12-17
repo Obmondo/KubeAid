@@ -66,40 +66,10 @@ exposed. Mail clients use 465 (implicit TLS) and 993.
   - The S3 endpoint, if S3 is enabled.
   - Outbound SMTP on port 25.
 
-## Keycloak
+## Keycloak integration
 
-Create a **public** client for the WebUI. Keycloak has no Client ID Metadata Document support, so
-Stalwart uses a static client id.
-
-1. Create a client with Client ID `stalwart-webui` (`oidc.webuiClientId`):
-   - Set **Client authentication** to off.
-   - Under **Standard flow**, turn it on.
-2. Set **Valid redirect URIs** to:
-   - `https://<hostname>/admin/oauth/callback`
-   - `https://<hostname>/account/oauth/callback`
-3. Under Advanced, set **Proof Key for Code Exchange Code Challenge Method** to `S256`.
-4. Add an audience mapper. In client scopes, open `stalwart-webui-dedicated` → Add mapper → By
-   configuration → **Audience**:
-   - Set Included Client Audience to `stalwart-webui`.
-   - Turn **Add to access token** on.
-
-   Stalwart rejects tokens whose `aud` does not match `acceptedAudiences`.
-5. Create the client scope that the WebUI requests. Without it, Keycloak rejects the login with
-   `Invalid scopes: openid email urn:stalwart:oauth:scope:full`.
-   - In Client scopes → Create client scope, set Name to `urn:stalwart:oauth:scope:full` (exactly),
-     Type to None, Protocol to OpenID Connect, and turn **Include in token scope** on.
-   - On the `stalwart-webui` client, add it as an **Optional** client scope.
-
-   Keep this scope on `stalwart-webui` only. Never make it a realm default: a token carrying it gets
-   the account's full permissions, which for an administrator includes managing the server.
-6. Optional: add a **Group Membership** mapper with token claim `groups` and Full group path off.
-   Then set `oidc.claimGroups: groups`.
-
-Accounts are created on the first Keycloak login. Mail for an address that has never logged in is
-rejected until the account exists. Pre-create mailboxes with `plan.extra`, using `Account` upserts.
-
-Mail apps such as Thunderbird and phones cannot obtain Keycloak tokens themselves. Users sign in to
-`https://<hostname>/account` through Keycloak and create an **app password** for IMAP and SMTP.
+Users sign in through Keycloak. To set up the Keycloak client, the audience mapper and the scope, see
+[Keycloak integration](docs/keycloak-integration.md). The page also shows how Stalwart makes the account names.
 
 ## Rollout
 
@@ -260,6 +230,9 @@ jmapIngress:
 Set the webmail's JMAP URL to `https://webmail.example.com`. Without `jmapIngress.tls`, Traefik serves the
 certificate that another Ingress loaded for the host, such as the webmail's Ingress. Check that the JMAP session
 at `https://webmail.example.com/.well-known/jmap` lists URLs on that host.
+
+If the webmail signs in through its own Keycloak client, add its client ID to `oidc.acceptedAudiences`. See
+[Other clients](docs/keycloak-integration.md#other-clients).
 
 ## Verified
 
