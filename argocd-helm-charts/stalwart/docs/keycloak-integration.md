@@ -15,8 +15,8 @@ Stalwart signs users in through Keycloak with an OIDC directory. The WebUI (`/ad
    <img src="../static/keycloak-capability-config.png" alt="Capability config: client authentication off, standard flow only, PKCE required with S256" width="560" height="451">
 
 3. Under **Access settings**:
-   - Set **Valid redirect URIs** to `https://<hostname>/admin/oauth/callback` and
-     `https://<hostname>/account/oauth/callback`.
+   - Set **Valid redirect URIs** to `https://<host>/admin/oauth/callback` and
+     `https://<host>/account/oauth/callback` for each host in `stalwart.ingress.hosts`.
    - Set **Web origins** to `+`. Keycloak then allows the origins of the valid redirect URIs.
 
    <img src="../static/keycloak-access-settings.png" alt="Access settings: the two callback URIs on mail.example.com, and web origins +" width="640" height="357">
@@ -89,4 +89,5 @@ Accounts are created on the first Keycloak login. Mail for an address that has n
 account exists. Pre-create mailboxes with `plan.extra`, using `Account` upserts.
 
 Mail apps such as Thunderbird and phones cannot get Keycloak tokens themselves. Users sign in to
-`https://<hostname>/account` through Keycloak, and create an **app password** for IMAP and SMTP.
+`https://<host>/account` through Keycloak, and create an **app password** for IMAP and SMTP.
+`<host>` is a host in `stalwart.ingress.hosts`.

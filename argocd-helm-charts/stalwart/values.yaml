@@ -11,8 +11,8 @@
 # data store, and the plan: everything else is stored in the database and
 # applied by the `plan` Job (stalwart-cli apply) on every Argo CD sync.
 
-# -- Public hostname of the server: MX target, IMAP/SMTP host, WebUI host.
-# Set the same host in stalwart.ingress.hosts and stalwart.ingress.tls.
+# -- Public hostname of the server: MX target, IMAP/SMTP host. The chart adds
+# the WebUI OAuth callbacks for it and for each host in stalwart.ingress.hosts.
 hostname: mail.example.com
 
 # -- Mail domains served. The first one is the default domain.
@@ -176,8 +176,8 @@ plan:
   #  - {"@type": "upsert", "object": "Account", "matchOn": ["name"],
   #     "value": {"acc-postmaster": {"@type": "User", "name": "postmaster", "domainId": "#dom-0"}}}
 
-# HelmForge stalwart chart. The render fails when a Secret name, the TLS mount
-# or the Ingress host here no longer matches the values above.
+# HelmForge stalwart chart. The render fails when a Secret name or the TLS mount
+# here no longer matches the values above.
 stalwart:
   image:
     tag: v1.3.0
