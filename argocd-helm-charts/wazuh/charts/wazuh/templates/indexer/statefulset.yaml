@@ -28,8 +28,10 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       annotations:
-        {{- if .Values.autoreload.enabled }}
+        # The configuration is copied into the pod at start: a change must roll the indexer.
         checksum/configmap: {{ include (print $.Template.BasePath "/indexer/configmap.yaml") . | sha256sum }}
+        checksum/securityconfig: {{ include (print $.Template.BasePath "/indexer/secret-securityconfig.yaml") . | sha256sum }}
+        {{- if .Values.autoreload.enabled }}
         checksum/admin-certificate: {{ include (print $.Template.BasePath "/certs/admin/certificate.yaml") . | sha256sum }}
         checksum/node-certificate: {{ include (print $.Template.BasePath "/certs/node/certificate.yaml") . | sha256sum }}
         {{- end }}

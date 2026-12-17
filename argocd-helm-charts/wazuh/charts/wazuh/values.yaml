@@ -171,15 +171,20 @@ indexer:
   ## @param indexer.readinessProbe.failureThreshold Minimum failures for the probe to be considered failed after having succeeded.
   ## @param indexer.readinessProbe.successThreshold Minimum successes for the probe to be considered successful after having failed.
   ## @param indexer.readinessProbe.initialDelaySeconds Delay before liveness probe is initiated.
-  ## @skip indexer.readinessProbe.tcpSocket
+  ## @skip indexer.readinessProbe.exec
+  ## Ready only when the security plugin reports UP: a node that has not joined the cluster
+  ## (no cluster manager) or whose security index is not initialized gets no traffic.
   readinessProbe: # @schema additionalProperties: true; skipProperties: true
     periodSeconds: 20
     timeoutSeconds: 5
     failureThreshold: 10
     successThreshold: 1
     initialDelaySeconds: 10
-    tcpSocket:
-      port: 9200
+    exec:
+      command:
+        - /bin/sh
+        - -c
+        - curl -fsk --max-time 4 https://localhost:9200/_plugins/_security/health | grep -q '"status":"UP"'
   ## @param indexer.securityContext Pod security context. Wazuh 5.0 starts as root, resolves its
   ## credentials and drops to wazuh-indexer (uid 101): no runAsUser and no fsGroup.
   securityContext: {} # @schema additionalProperties: true; skipProperties: true
