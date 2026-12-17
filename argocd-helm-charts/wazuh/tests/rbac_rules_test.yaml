@@ -2,6 +2,8 @@ suite: wazuh rbacRules
 release:
   name: wazuh
   namespace: wazuh
+values:
+  - values-credentials.yaml
 templates:
   - templates/rbac-rules.yaml
 tests:
@@ -33,7 +35,7 @@ tests:
           path: data["rbac-rules.py"]
           pattern: 'def main\(\)'
 
-  - it: applies them with a PostSync Job on the subchart's manager image and API secret
+  - it: applies them with a PostSync Job on the subchart's manager image as the API user wazuh
     set:
       rbacRules:
         - name: wazuh_admins
@@ -51,7 +53,7 @@ tests:
           value: PostSync
       - equal:
           path: spec.template.spec.containers[0].image
-          value: wazuh/wazuh-manager:4.14.11
+          value: wazuh/wazuh-manager:5.0.0
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -60,20 +62,28 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
+            name: API_USERNAME
+            value: wazuh
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
             name: API_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: wazuh-api-cred
-                key: API_PASSWORD
+                name: wazuh-credentials
+                key: WAZUH_MANAGER_API_PASSWORD
+      - contains:
+          path: spec.template.spec.containers[0].command
+          content: /var/wazuh-manager/framework/python/bin/python3
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: RULE_PREFIX
             value: kubeaid_
 
-  - it: reads the API credentials from wazuh.wazuh.apiCred.existingSecret
+  - it: reads the API password from wazuh.credentials.existingSecret
     set:
-      wazuh.wazuh.apiCred.existingSecret: wazuh-api-credentials
+      wazuh.credentials.existingSecret: wazuh-credentials-external
       rbacRules:
         - name: wazuh_admins
           rule:
@@ -88,11 +98,11 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: API_USERNAME
+            name: API_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: wazuh-api-credentials
-                key: API_USERNAME
+                name: wazuh-credentials-external
+                key: WAZUH_MANAGER_API_PASSWORD
 
   - it: lets the Job reach the master's API next to the subchart's NetworkPolicy
     set:

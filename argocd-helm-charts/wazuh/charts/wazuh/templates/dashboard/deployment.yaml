@@ -28,9 +28,7 @@ spec:
         checksum/configmap: {{ include (print $.Template.BasePath "/dashboard/configmap.yaml") . | sha256sum }}
         checksum/dashboard-certificate: {{ include (print $.Template.BasePath "/certs/dashboard/certificate.yaml") . | sha256sum }}
         checksum/admin-certificate: {{ include (print $.Template.BasePath "/certs/admin/certificate.yaml") . | sha256sum }}
-        checksum/dashboard-secret: {{ include (print $.Template.BasePath "/dashboard/secret.yaml") . | sha256sum }}
-        checksum/indexer-secret: {{ include (print $.Template.BasePath "/indexer/secret.yaml") . | sha256sum }}
-        checksum/api-secret: {{ include (print $.Template.BasePath "/manager/secret-api-cred.yaml") . | sha256sum }}
+        checksum/credentials: {{ include (print $.Template.BasePath "/secret-credentials.yaml") . | sha256sum }}
         {{- end }}
         {{- with .Values.dashboard.annotations }}
             {{- toYaml . | nindent 8 }}
@@ -63,10 +61,64 @@ spec:
       volumes:
         - configMap:
             name: {{ include "wazuh.fullname" . }}-dashboard-config
-          name: config
+          name: chart-config
         - name: dashboard-certs
           secret:
             secretName: dashboard-tls
+            defaultMode: 0400
+        {{- if include "wazuh.api.certificate.enabled" . }}
+        - name: api-tls
+          secret:
+            secretName: api-tls
+            defaultMode: 0400
+        {{- end }}
+        - name: config
+          emptyDir: {}
+      # Wazuh 5.0: the entrypoint writes settings into opensearch_dashboards.yml and the
+      # credential resolver creates the keystore in the configuration directory, so it is a
+      # writable copy of the image's, with the chart's file and the TLS files
+      # (root:wazuh-dashboard 0640) on top, as in wazuh-kubernetes v5.0.0.
+      initContainers:
+        - name: init-dashboard
+          image: "{{ .Values.dashboard.images.repository }}:{{ .Values.dashboard.images.tag }}"
+          imagePullPolicy: {{ .Values.dashboard.images.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              conf=/conf-final
+              cp -a /usr/share/wazuh-dashboard/config/. "$conf/"
+              install -o 0 -g 101 -m 0640 /chart-config/opensearch_dashboards.yml "$conf/opensearch_dashboards.yml"
+              mkdir -p "$conf/certs"
+              install -o 0 -g 101 -m 0640 /certs-raw/tls.crt "$conf/certs/dashboard.pem"
+              install -o 0 -g 101 -m 0640 /certs-raw/tls.key "$conf/certs/dashboard-key.pem"
+              install -o 0 -g 101 -m 0640 /certs-raw/ca.crt "$conf/certs/indexer-ca.pem"
+              api_ca=/certs-raw/ca.crt
+              [ -f /certs-api/ca.crt ] && api_ca=/certs-api/ca.crt
+              install -o 0 -g 101 -m 0640 "$api_ca" "$conf/certs/manager-ca.pem"
+          securityContext:
+            runAsUser: 0
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /conf-final
+            - name: chart-config
+              mountPath: /chart-config
+              readOnly: true
+            - name: dashboard-certs
+              mountPath: /certs-raw
+              readOnly: true
+            {{- if include "wazuh.api.certificate.enabled" . }}
+            - name: api-tls
+              mountPath: /certs-api
+              readOnly: true
+            {{- end }}
       {{- if .Values.wazuh.images.imagePullSecrets.enabled }}
       imagePullSecrets:
       {{- range .Values.wazuh.images.imagePullSecrets.secret }}
@@ -84,64 +136,37 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.dashboard.livenessProbe }}
-          livenessProbe:
-            {{- toYaml . | nindent 12 }}
+          {{- include "wazuh.requireRoot" (list "dashboard.securityContext" .Values.dashboard.securityContext) }}
+          {{- range $name, $probe := dict "startupProbe" .Values.dashboard.startupProbe "livenessProbe" .Values.dashboard.livenessProbe "readinessProbe" .Values.dashboard.readinessProbe }}
+          {{- if $probe }}
+          {{- if and $.Values.dashboard.enable_ssl $probe.httpGet (not $probe.httpGet.scheme) }}
+          {{- $probe = merge (dict "httpGet" (merge (dict "scheme" "HTTPS") $probe.httpGet)) $probe }}
           {{- end }}
-          {{- with .Values.dashboard.readinessProbe }}
-          readinessProbe:
-            {{- toYaml . | nindent 12 }}
+          {{ $name }}:
+            {{- toYaml $probe | nindent 12 }}
+          {{- end }}
           {{- end }}
           {{- with .Values.dashboard.securityContext }}
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
-            # Config
-            - mountPath: /usr/share/wazuh-dashboard/config/opensearch_dashboards.yml
-              name: config
-              readOnly: false
-              subPath: opensearch_dashboards.yml
-            # Certs
-            - mountPath: /usr/share/wazuh-dashboard/certs/cert.pem
-              name: dashboard-certs
-              readOnly: true
-              subPath: tls.crt
-            - mountPath: /usr/share/wazuh-dashboard/certs/key.pem
-              name: dashboard-certs
-              readOnly: true
-              subPath: tls.key
-            - mountPath: /usr/share/wazuh-dashboard/certs/root-ca.pem
-              name: dashboard-certs
-              readOnly: true
-              subPath: ca.crt
+            - name: config
+              mountPath: /usr/share/wazuh-dashboard/config
           ports:
             - containerPort: {{ .Values.dashboard.service.httpPort }}
               name: dashboard
-          envFrom:
-            - secretRef:
-                name: {{ .Values.indexer.cred.existingSecret | default "indexer-cred" }}
-            - secretRef:
-                name: {{ .Values.wazuh.apiCred.existingSecret | default "wazuh-api-cred" }}
-            - secretRef:
-                name: {{ .Values.dashboard.cred.existingSecret | default "dashboard-cred" }}
           env:
-            - name: INDEXER_URL
-              value: {{- if .Values.indexer.enabled }}
-                       "https://{{ include "wazuh.indexer.fullname" . }}-indexer:{{ .Values.indexer.service.httpPort }}"
-                     {{- else }}
-                       "{{ .Values.externalIndexer.host }}:{{ .Values.externalIndexer.port }}"
-                     {{- end }}
-            - name: SERVER_SSL_ENABLED
-              value: {{ .Values.dashboard.enable_ssl | quote }}
-            - name: SERVER_SSL_CERTIFICATE
-              value: /usr/share/wazuh-dashboard/certs/cert.pem
-            - name: SERVER_SSL_KEY
-              value: /usr/share/wazuh-dashboard/certs/key.pem
-            - name: WAZUH_API_URL
-              value: "https://{{ include "wazuh.fullname" . }}"
-            - name: WAZUH_API_PORT
-              value: "55000"
+            # Wazuh 5.0 accounts: stored in the dashboard keystore on start, then unset.
+            {{- range list "WAZUH_INDEXER_KIBANASERVER_PASSWORD" "WAZUH_MANAGER_WUI_PASSWORD" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "wazuh.credentials.secretName" $ | quote }}
+                  key: {{ . }}
+            {{- end }}
+            - name: OPENSEARCH_SSL_VERIFICATION_MODE
+              value: {{ .Values.dashboard.indexerVerificationMode | quote }}
             {{- if .Values.dashboard.sso.oidc.enabled }}
             - name: OPENSEARCH_OIDC_CLIENT_ID
               valueFrom:

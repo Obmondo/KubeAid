@@ -2,10 +2,10 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "wazuh.indexer.fullname" . }}-agent-local-internal-options
+  name: {{ include "wazuh.fullname" . }}-agent
   namespace: {{ .Release.Namespace }}
   labels:
-    app: {{ include "wazuh.indexer.fullname" . }}-agent
+    app: {{ include "wazuh.fullname" . }}-agent
 data:
   local_internal_options.conf: |
     {{- if .Values.agent.debug.enabled }}
@@ -13,4 +13,94 @@ data:
     {{ . }}.debug={{ $.Values.agent.debug.level }}
     {{- end }}
     {{- end }}
+  # agent.sh fills in AGENT_NAME and MANAGER_ENDPOINT. The node's filesystem is
+  # mounted read-only under /host, so FIM and log paths carry that prefix.
+  ossec.conf: |
+    <ossec_config>
+      <agent>
+        <enrollment>
+          <enabled>yes</enabled>
+          <agent_name>AGENT_NAME</agent_name>
+          {{- with .Values.agent.groups }}
+          <groups>{{ . }}</groups>
+          {{- end }}
+        </enrollment>
+        <manager>
+          <endpoint>MANAGER_ENDPOINT</endpoint>
+        </manager>
+      </agent>
+
+      <!-- rootcheck and active response would act on the container, not the node. -->
+      <rootcheck>
+        <disabled>yes</disabled>
+      </rootcheck>
+      <active-response>
+        <disabled>yes</disabled>
+      </active-response>
+
+      <wodle name="syscollector">
+        <disabled>no</disabled>
+        <interval>{{ .Values.agent.syscollector.interval }}</interval>
+        <scan_on_start>yes</scan_on_start>
+        <hardware>yes</hardware>
+        <os>yes</os>
+        <network>yes</network>
+        <packages>yes</packages>
+        <ports all="yes">yes</ports>
+        <processes>yes</processes>
+        <users>yes</users>
+        <groups>yes</groups>
+        <services>no</services>
+        <browser_extensions>no</browser_extensions>
+        <synchronization>
+          <enabled>yes</enabled>
+          <interval>5m</interval>
+          <integrity_interval>24h</integrity_interval>
+        </synchronization>
+      </wodle>
+
+      <sca>
+        <enabled>{{ ternary "yes" "no" .Values.agent.sca.enabled }}</enabled>
+        <scan_on_start>yes</scan_on_start>
+        <interval>12h</interval>
+      </sca>
+
+      <syscheck>
+        <disabled>{{ ternary "no" "yes" .Values.agent.fim.enabled }}</disabled>
+        <frequency>{{ .Values.agent.fim.frequency }}</frequency>
+        <scan_on_start>yes</scan_on_start>
+        {{- range .Values.agent.fim.directories }}
+        <directories>{{ . }}</directories>
+        {{- end }}
+        {{- range .Values.agent.fim.ignore }}
+        <ignore>{{ . }}</ignore>
+        {{- end }}
+        <ignore type="sregex">.log$|.swp$</ignore>
+        <nodiff type="sregex">/ssl/private/|/shadow-?$|/gshadow-?$</nodiff>
+        <skip_nfs>yes</skip_nfs>
+        <skip_dev>yes</skip_dev>
+        <skip_proc>yes</skip_proc>
+        <skip_sys>yes</skip_sys>
+        <process_priority>10</process_priority>
+        <max_eps>50</max_eps>
+        <synchronization>
+          <enabled>yes</enabled>
+          <interval>5m</interval>
+          <integrity_interval>24h</integrity_interval>
+        </synchronization>
+      </syscheck>
+      {{- range .Values.agent.localfiles }}
+
+      <localfile>
+        <log_format>syslog</log_format>
+        <location>{{ . }}</location>
+      </localfile>
+      {{- end }}
+
+      <logging>
+        <log_format>plain</log_format>
+      </logging>
+    </ossec_config>
+  agent.sh: |
+{{ .Files.Get "files/agent/agent.sh" | indent 4 }}
 {{- end }}

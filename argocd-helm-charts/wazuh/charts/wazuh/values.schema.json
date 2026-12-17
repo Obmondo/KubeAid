@@ -81,6 +81,36 @@
           },
           "additionalProperties": false
         },
+        "fim": {
+          "type": "object",
+          "properties": {
+            "directories": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "frequency": {
+              "type": "integer"
+            },
+            "ignore": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "groups": {
+          "type": "string"
+        },
+        "hostNetwork": {
+          "type": "boolean"
+        },
         "images": {
           "type": "object",
           "properties": {
@@ -99,26 +129,11 @@
         "joinManager": {
           "type": "object",
           "properties": {
-            "agentsEvents": {
-              "type": "string"
-            },
             "apiPort": {
               "type": "string"
             },
             "managerHost": {
               "type": "string"
-            },
-            "scheme": {
-              "type": "string"
-            },
-            "wazuh": {
-              "type": "object",
-              "properties": {
-                "group": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": false
             },
             "workerHost": {
               "type": "string"
@@ -134,8 +149,26 @@
           "type": "object",
           "additionalProperties": true
         },
+        "localfiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "namePrefix": {
           "type": "string"
+        },
+        "networkPolicy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "extraEgresses": {
+              "type": "array"
+            }
+          },
+          "additionalProperties": false
         },
         "nodeSelector": {
           "type": "object",
@@ -149,35 +182,25 @@
           "type": "object",
           "additionalProperties": true
         },
+        "priorityClassName": {
+          "type": "string"
+        },
         "resources": {
           "type": "object",
           "additionalProperties": true
         },
-        "securityContext": {
-          "type": "object",
-          "additionalProperties": true
-        },
-        "service": {
+        "sca": {
           "type": "object",
           "properties": {
-            "annotations": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "nodePort": {
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "port": {
-              "type": "integer"
-            },
-            "type": {
-              "type": "string"
+            "enabled": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false
+        },
+        "securityContext": {
+          "type": "object",
+          "additionalProperties": true
         },
         "serviceAccount": {
           "type": "object",
@@ -198,22 +221,47 @@
           },
           "additionalProperties": false
         },
+        "stateHostPath": {
+          "type": "string"
+        },
+        "syscollector": {
+          "type": "object",
+          "properties": {
+            "interval": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
         "tolerations": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "effect": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "operator": {
+                "type": "string"
+              },
+              "tolerationSeconds": {
+                "type": "integer"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "volumeMounts": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
+          "type": "array"
         },
         "volumes": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
+          "type": "array"
         }
       },
       "additionalProperties": false
@@ -290,6 +338,36 @@
       },
       "additionalProperties": false
     },
+    "credentials": {
+      "type": "object",
+      "properties": {
+        "apiDashboardPassword": {
+          "type": "string"
+        },
+        "apiPassword": {
+          "type": "string"
+        },
+        "clusterKey": {
+          "type": "string"
+        },
+        "enrollmentPassword": {
+          "type": "string"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "indexerAdminPassword": {
+          "type": "string"
+        },
+        "indexerDashboardPassword": {
+          "type": "string"
+        },
+        "indexerManagerPassword": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "dashboard": {
       "type": "object",
       "properties": {
@@ -321,24 +399,6 @@
         },
         "config": {
           "type": "string"
-        },
-        "cred": {
-          "type": "object",
-          "properties": {
-            "existingSecret": {
-              "type": "string"
-            },
-            "password": {
-              "type": "string"
-            },
-            "passwordHash": {
-              "type": "string"
-            },
-            "username": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
         },
         "dnsConfig": {
           "type": "object",
@@ -486,6 +546,9 @@
             }
           },
           "additionalProperties": false
+        },
+        "indexerVerificationMode": {
+          "type": "string"
         },
         "ingress": {
           "type": "object",
@@ -826,6 +889,10 @@
           },
           "additionalProperties": false
         },
+        "startupProbe": {
+          "type": "object",
+          "additionalProperties": true
+        },
         "tolerations": {
           "type": "array"
         }
@@ -934,6 +1001,9 @@
         "config": {
           "type": "object",
           "properties": {
+            "allowlist": {
+              "type": "string"
+            },
             "internalUsers": {
               "type": "string"
             },
@@ -956,24 +1026,6 @@
               "type": "string"
             },
             "tenants": {
-              "type": "string"
-            },
-            "whitelist": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
-        },
-        "cred": {
-          "type": "object",
-          "properties": {
-            "existingSecret": {
-              "type": "string"
-            },
-            "password": {
-              "type": "string"
-            },
-            "passwordHash": {
               "type": "string"
             }
           },
@@ -1259,6 +1311,9 @@
         "networkPolicy": {
           "type": "object",
           "properties": {
+            "allowCtiEgress": {
+              "type": "boolean"
+            },
             "enabled": {
               "type": "boolean"
             },
@@ -1611,107 +1666,11 @@
           },
           "additionalProperties": false
         },
-        "apiCred": {
-          "type": "object",
-          "properties": {
-            "existingSecret": {
-              "type": "string"
-            },
-            "password": {
-              "type": "string"
-            },
-            "username": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
-        },
-        "archives": {
-          "type": "object",
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "additionalProperties": false
-        },
-        "authd": {
-          "type": "object",
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            },
-            "existingSecret": {
-              "type": "string"
-            },
-            "force": {
-              "type": "object",
-              "properties": {
-                "afterRegistrationTime": {
-                  "type": "string"
-                },
-                "disconnectedTime": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "enabled": {
-                  "type": "boolean"
-                },
-                "keyMismatch": {
-                  "type": "boolean"
-                }
-              },
-              "additionalProperties": false
-            },
-            "pass": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
-        },
-        "clusterKey": {
-          "type": "object",
-          "properties": {
-            "existingSecret": {
-              "type": "string"
-            },
-            "existingSecretKey": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
-        },
         "enabled": {
           "type": "boolean"
         },
-        "env": {
-          "type": "object",
-          "properties": {
-            "FILEBEAT_SSL_VERIFICATION_MODE": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
-        },
         "extraInitContainers": {
           "type": "array"
-        },
-        "filebeat": {
-          "type": "object",
-          "properties": {
-            "config": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
         },
         "images": {
           "type": "object",
@@ -1747,21 +1706,12 @@
         "initContainer": {
           "type": "object",
           "properties": {
-            "image": {
-              "type": "string"
-            },
             "resources": {
               "type": "object",
               "additionalProperties": true
             }
           },
           "additionalProperties": false
-        },
-        "internalOptions": {
-          "type": "string"
-        },
-        "key": {
-          "type": "string"
         },
         "loadBalancer": {
           "type": "object",
@@ -1797,11 +1747,56 @@
           },
           "additionalProperties": false
         },
-        "localDecoder": {
-          "type": "string"
-        },
-        "localRules": {
-          "type": "string"
+        "manager": {
+          "type": "object",
+          "properties": {
+            "agentsDisconnectionTime": {
+              "type": "string"
+            },
+            "clusterName": {
+              "type": "string"
+            },
+            "enrollmentPassword": {
+              "type": "boolean"
+            },
+            "extraDnsNames": {
+              "type": "array"
+            },
+            "legacyAgents": {
+              "type": "boolean"
+            },
+            "logFormat": {
+              "type": "string"
+            },
+            "ports": {
+              "type": "object",
+              "properties": {
+                "agentsEvents": {
+                  "type": "integer"
+                },
+                "agentsHttps": {
+                  "type": "integer"
+                },
+                "registration": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            },
+            "vulnerabilityDetection": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "feedUpdateInterval": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
         },
         "master": {
           "type": "object",
@@ -1825,18 +1820,6 @@
             },
             "conf": {
               "type": "string"
-            },
-            "configVolume": {
-              "type": "object",
-              "properties": {
-                "defaultMode": {
-                  "type": [
-                    "integer",
-                    "string"
-                  ]
-                }
-              },
-              "additionalProperties": false
             },
             "dnsConfig": {
               "type": "object",
@@ -1980,49 +1963,6 @@
           "type": "object",
           "additionalProperties": true
         },
-        "rulesetReload": {
-          "type": "object",
-          "properties": {
-            "affinity": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "enabled": {
-              "type": "boolean"
-            },
-            "nodeSelector": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "podSecurityContext": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "pollIntervalSeconds": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "resources": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "securityContext": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "timeoutSeconds": {
-              "type": "integer",
-              "minimum": 30
-            },
-            "tolerations": {
-              "type": "array"
-            }
-          },
-          "additionalProperties": false
-        },
-        "script": {
-          "type": "string"
-        },
         "service": {
           "type": "object",
           "properties": {
@@ -2125,18 +2065,6 @@
             },
             "conf": {
               "type": "string"
-            },
-            "configVolume": {
-              "type": "object",
-              "properties": {
-                "defaultMode": {
-                  "type": [
-                    "integer",
-                    "string"
-                  ]
-                }
-              },
-              "additionalProperties": false
             },
             "dnsConfig": {
               "type": "object",

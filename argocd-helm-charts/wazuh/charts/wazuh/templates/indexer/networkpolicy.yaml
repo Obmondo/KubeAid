@@ -47,6 +47,12 @@ spec:
         - podSelector:
             matchLabels:
               app: {{ include "wazuh.indexer.fullname" . }}-indexer
+    {{- if .Values.indexer.networkPolicy.allowCtiEgress }}
+    # Wazuh 5.0: the indexer downloads threat-intelligence content over HTTPS itself.
+    - ports:
+        - protocol: TCP
+          port: 443
+    {{- end }}
     # DNS
     {{- include "wazuh.networkPolicy.dnsEgress" . | nindent 4 }}
     {{- with .Values.indexer.networkPolicy.extraEgresses }}

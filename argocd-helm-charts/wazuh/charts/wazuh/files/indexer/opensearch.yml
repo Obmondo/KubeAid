@@ -1,0 +1,108 @@
+# Wazuh 5.0.0 opensearch.yml (wazuh/wazuh-indexer:5.0.0), templated by the chart.
+network.host: ${NETWORK_HOST}
+node.name: ${NODE_NAME}
+cluster.initial_cluster_manager_nodes:
+- "{{ include "wazuh.indexer.fullname" . }}-indexer-0"
+discovery.seed_hosts: {{ include "wazuh.indexer.fullname" . }}-indexer-nodes
+#- "node-2"
+#- "node-3"
+cluster.name: ${CLUSTER_NAME}
+#discovery.seed_hosts:
+#  - "node-1-ip"
+#  - "node-2-ip"
+#  - "node-3-ip"
+node.max_local_storage_nodes: "3"
+path.data: /var/lib/wazuh-indexer
+path.logs: /var/log/wazuh-indexer
+# Default location for filesystem snapshot repositories, so one can be registered with no further
+# configuration. This is only a default: change or extend the list to keep backups elsewhere, for
+# example on a mounted volume. It applies to fs and url repositories; s3, azure and hdfs do not
+# use it. The directory ships empty.
+
+plugins.security.ssl.http.pemcert_filepath: /usr/share/wazuh-indexer/config/certs/indexer.pem
+plugins.security.ssl.http.pemkey_filepath: /usr/share/wazuh-indexer/config/certs/indexer-key.pem
+plugins.security.ssl.http.pemtrustedcas_filepath: /usr/share/wazuh-indexer/config/certs/root-ca.pem
+plugins.security.ssl.transport.pemcert_filepath: /usr/share/wazuh-indexer/config/certs/indexer.pem
+plugins.security.ssl.transport.pemkey_filepath: /usr/share/wazuh-indexer/config/certs/indexer-key.pem
+plugins.security.ssl.transport.pemtrustedcas_filepath: /usr/share/wazuh-indexer/config/certs/root-ca.pem
+plugins.security.ssl.http.enabled: true
+# AEAD suites only
+plugins.security.ssl.http.enabled_ciphers:
+- "TLS_AES_128_GCM_SHA256"
+- "TLS_AES_256_GCM_SHA384"
+- "TLS_CHACHA20_POLY1305_SHA256"
+- "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+- "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+- "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+- "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+- "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+- "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
+- "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256"
+- "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384"
+- "TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+plugins.security.ssl.transport.enabled_ciphers:
+- "TLS_AES_128_GCM_SHA256"
+- "TLS_AES_256_GCM_SHA384"
+- "TLS_CHACHA20_POLY1305_SHA256"
+- "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+- "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+- "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+- "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+- "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+- "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
+- "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256"
+- "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384"
+- "TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+transport.ssl.enforce_hostname_verification: true
+transport.ssl.resolve_hostname: false
+
+# Filled in by resolve-credentials.sh with the DN of the admin certificate.
+plugins.security.authcz.admin_dn:
+plugins.security.check_snapshot_restore_write_privileges: true
+plugins.security.enable_snapshot_restore_privilege: true
+# Filled in by resolve-credentials.sh with the DN of this node's own certificate.
+plugins.security.nodes_dn:
+plugins.security.restapi.roles_enabled:
+- "all_access"
+- "security_rest_api_access"
+
+# Store audit events in the security-auditlogs data stream
+plugins.security.audit.type: internal_opensearch_data_stream
+plugins.security.audit.config.data_stream.name: security-auditlogs
+
+plugins.security.system_indices.enabled: true
+plugins.security.system_indices.indices: [".opendistro-alerting-config", ".opendistro-alerting-alert*", ".opendistro-reports-*", ".opensearch-notifications-*", ".replication-metadata-store", ".wazuh-internal-state"]
+cluster.default_number_of_replicas: {{ if gt (int .Values.indexer.replicas) 1 }}1{{ else }}0{{ end }}
+bootstrap.memory_lock: false
+
+# Resilience under heap pressure (small heaps, e.g. 2 GB): shed work — reject (429)
+# and cancel runaway searches instead of letting the JVM heap exhaust and crash.
+search_backpressure.mode: enforced                    # actually cancel heavy search tasks (default only logs)
+search_backpressure.search_shard_task.heap_percent_threshold: 0.04  # a shard task is a cancellation candidate from 4% of the heap (default 0.5%, ~10 MB on 2 GB), above the manager's inventory sync batches
+indices.breaker.total.use_real_memory: true           # account real heap used, not just reserved bytes
+indices.breaker.total.limit: 80%                      # trip early (default 95%); leaves headroom for Lucene flush/merge
+indexing_pressure.memory.limit: 10%                   # cap in-flight indexing bytes; reject excess bulk
+# Events a detector (Alerting doc-level monitor) reads per shard and rule-matches per percolate search
+# (defaults: 10000 and 50000). 5000 keeps the searches below what search backpressure (above) cancels on a
+# 2 GB heap: larger batches delay detection under pressure, smaller ones cost CPU. See the Alerting docs.
+plugins.alerting.monitor.doc_level_monitor_shard_fetch_size: 5000
+plugins.alerting.monitor.percolate_query_max_num_docs_in_memory: 5000
+
+# Use no replicas by default on ISM internal indices
+plugins.index_state_management.history.number_of_replicas: {{ if gt (int .Values.indexer.replicas) 1 }}1{{ else }}0{{ end }}
+
+# Default max scroll context keep alive
+search.max_keep_alive: "4h"
+
+# Log levels.
+logger.org.opensearch.index.MergeSchedulerConfig: WARN
+logger.org.opensearch.plugins.PluginsService: WARN
+logger.org.opensearch.alerting.alerts.AlertIndices: WARN
+logger.org.opensearch.alerting.transport.TransportDocLevelMonitorFanOutAction: WARN
+logger.org.opensearch.alerting.transport.TransportExecuteWorkflowAction: WARN
+logger.org.opensearch.alerting.util.destinationmigration.DestinationMigrationCoordinator: WARN
+# Chart: the security index is created from wazuh-indexer-security/ on the first start;
+# securityadmin (the chart's Job) applies later changes of the chart-managed files.
+plugins.security.allow_default_init_securityindex: true
+{{- if .Values.indexer.snapshot.enabled }}
+{{- end }}

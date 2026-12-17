@@ -1,0 +1,280 @@
+# Example values for a production-like install on AWS (EKS, NLB, nginx ingress, SAML).
+# Validated against values.schema.json: helm lint charts/wazuh -f charts/wazuh/example/values.yaml
+wazuh:
+  serviceAccount:
+    create: true
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::xxxxxxx:role/k8s-sa-monitoring-wazuh
+  master:
+    resources:
+      requests:
+        cpu: 700m
+        memory: 2000Mi
+      limits:
+        memory: 4Gi
+    service:
+      type: LoadBalancer
+      annotations:
+        service.beta.kubernetes.io/aws-load-balancer-type: 'nlb'
+        service.beta.kubernetes.io/aws-load-balancer-internal: 'true'
+        service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: 'true'
+  worker:
+    replicas: 3
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 3Gi
+      limits:
+        memory: 4Gi
+    service:
+      type: LoadBalancer
+      annotations:
+        service.beta.kubernetes.io/aws-load-balancer-type: 'nlb'
+        service.beta.kubernetes.io/aws-load-balancer-internal: 'true'
+        service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: 'true'
+dashboard:
+  server:
+    extraConf:
+      opensearch_security.auth.type: ["basicauth", "saml"]
+      opensearch_security.auth.multiple_auth_enabled: true
+      server.xsrf.allowlist: ["/_plugins/_security/saml/acs", "/_plugins/_security/saml/logout", "/_opendistro/_security/saml/logout", "/_opendistro/_security/api/authtoken", "/_opendistro/_security/saml/acs", "/_opendistro/_security/saml/acs/idpinitiated", "/_plugins/_security/api/authtoken"]
+      opensearch_security.session.keepalive: false
+  ingress:
+    enabled: true
+    className: nginx
+    annotations:
+      nginx.org/proxy-buffers: "8 32768k"
+      nginx.org/proxy-buffer-size: "16384k"
+    host: "wazuh.example.com"
+indexer:
+  resources:
+    requests:
+      cpu: 700m
+      memory: 4Gi
+    limits:
+      memory: 5Gi
+  storageSize: 100Gi
+  env:
+    OPENSEARCH_JAVA_OPTS: "-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true"
+  config:
+    rolesMapping: |
+      ---
+
+      _meta:
+        type: "rolesmapping"
+        config_version: 2
+
+      all_access:
+        reserved: false
+        backend_roles:
+        - "admin"
+        - "wazuh-admin"
+        description: "Maps admin to all_access"
+
+      own_index:
+        reserved: false
+        users:
+        - "*"
+        description: "Allow full access to an index named like the username"
+
+      logstash:
+        reserved: false
+        backend_roles:
+        - "logstash"
+
+      kibana_user:
+        reserved: false
+        backend_roles:
+        - "kibanauser"
+        users:
+        - "wazuh_user"
+        - "wazuh_admin"
+        description: "Maps kibanauser to kibana_user"
+
+      readall:
+        reserved: false
+        backend_roles:
+        - "readall"
+
+      manage_snapshots:
+        reserved: false
+        backend_roles:
+        - "snapshotrestore"
+
+      kibana_server:
+        reserved: true
+        users:
+        - "kibanaserver"
+
+      wazuh_ui_admin:
+        reserved: true
+        hidden: false
+        backend_roles: []
+        hosts: []
+        users:
+        - "wazuh_admin"
+        - "kibanaserver"
+        and_backend_roles: []
+
+      wazuh_ui_user:
+        reserved: true
+        hidden: false
+        backend_roles: []
+        hosts: []
+        users:
+        - "wazuh_user"
+        and_backend_roles: []
+    securityConfig: |
+      ---
+
+      _meta:
+        type: "config"
+        config_version: 2
+
+      config:
+        dynamic:
+          http:
+            anonymous_auth_enabled: false
+            xff:
+              enabled: false
+              internalProxies: '192\.168\.0\.10|192\.168\.0\.11' # regex pattern
+          authc:
+            kerberos_auth_domain:
+              http_enabled: false
+              transport_enabled: false
+              order: 6
+              http_authenticator:
+                type: kerberos
+                challenge: true
+                config:
+                  krb_debug: false
+                  strip_realm_from_principal: true
+              authentication_backend:
+                type: noop
+            basic_internal_auth_domain:
+              description: "Authenticate via HTTP Basic against internal users database"
+              http_enabled: true
+              transport_enabled: true
+              order: 0
+              http_authenticator:
+                type: basic
+                challenge: false
+              authentication_backend:
+                type: intern
+            saml_auth_domain:
+              http_enabled: true
+              transport_enabled: false
+              order: 1
+              http_authenticator:
+                type: saml
+                challenge: true
+                config:
+                  idp:
+                    enable_ssl: true
+                    verify_hostnames: false
+                    metadata_url: https://sts.example.com/FederationMetadata/2007-06/FederationMetadata.xml
+                    #metadata_file: /usr/share/wazuh-indexer/opensearch-security/FederationMetadata.xml
+                    entity_id: http://sts.example.com/adfs/services/trust
+                  sp:
+                    entity_id: wazuh-admin
+                  kibana_url: https://wazuh.example.org/
+                  roles_key: Roles
+                  exchange_key: XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+              authentication_backend:
+                type: noop
+            proxy_auth_domain:
+              description: "Authenticate via proxy"
+              http_enabled: false
+              transport_enabled: false
+              order: 3
+              http_authenticator:
+                type: proxy
+                challenge: false
+                config:
+                  user_header: "x-proxy-user"
+                  roles_header: "x-proxy-roles"
+              authentication_backend:
+                type: noop
+            jwt_auth_domain:
+              description: "Authenticate via Json Web Token"
+              http_enabled: false
+              transport_enabled: false
+              order: 0
+              http_authenticator:
+                type: jwt
+                challenge: false
+                config:
+                  signing_key: "base64 encoded HMAC key or public RSA/ECDSA pem key"
+                  jwt_header: "Authorization"
+                  jwt_url_parameter: null
+                  roles_key: null
+                  subject_key: null
+              authentication_backend:
+                type: noop
+            clientcert_auth_domain:
+              description: "Authenticate via SSL client certificates"
+              http_enabled: false
+              transport_enabled: false
+              order: 2
+              http_authenticator:
+                type: clientcert
+                config:
+                  username_attribute: cn #optional, if omitted DN becomes username
+                challenge: false
+              authentication_backend:
+                type: noop
+            ldap:
+              description: "Authenticate via LDAP or Active Directory"
+              http_enabled: false
+              transport_enabled: false
+              order: 5
+              http_authenticator:
+                type: basic
+                challenge: false
+              authentication_backend:
+                type: ldap
+                config:
+                  enable_ssl: false
+                  enable_start_tls: false
+                  enable_ssl_client_auth: false
+                  verify_hostnames: true
+                  hosts:
+                  - localhost:8389
+                  bind_dn: null
+                  password: null
+                  userbase: 'ou=people,dc=example,dc=com'
+                  usersearch: '(sAMAccountName={0})'
+                  username_attribute: null
+          authz:
+            roles_from_myldap:
+              description: "Authorize via LDAP or Active Directory"
+              http_enabled: false
+              transport_enabled: false
+              authorization_backend:
+                type: ldap
+                config:
+                  enable_ssl: false
+                  enable_start_tls: false
+                  enable_ssl_client_auth: false
+                  verify_hostnames: true
+                  hosts:
+                  - localhost:8389
+                  bind_dn: null
+                  password: null
+                  rolebase: 'ou=groups,dc=example,dc=com'
+                  rolesearch: '(member={0})'
+                  userroleattribute: null
+                  userrolename: disabled
+                  rolename: cn
+                  resolve_nested_roles: true
+                  userbase: 'ou=people,dc=example,dc=com'
+                  usersearch: '(uid={0})'
+            roles_from_another_ldap:
+              description: "Authorize via another Active Directory"
+              http_enabled: false
+              transport_enabled: false
+              authorization_backend:
+                type: ldap
+credentials:
+  # Wazuh 5.0: every credential comes from one Secret.
+  existingSecret: wazuh-credentials # see example/credentials-secret.yaml
