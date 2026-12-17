@@ -105,6 +105,12 @@ The manager Services are ClusterIP, and each component has a deny-by-default Net
 external agents need the Services exposed and extra rules, for example
 `wazuh.wazuh.master.networkPolicy.extraIngresses`.
 
+The agent DaemonSet monitors the node (processes, packages, files, logs), but its network
+interfaces and open ports are the pod's unless `wazuh.agent.hostNetwork: true`. Then the agents
+reach the master's API (token minting) from node addresses: on Cilium, set
+`agentHostNetworkCiliumPolicy.enabled: true` too, since an `ipBlock` does not match node
+addresses with Cilium's default `policy-cidr-match-mode`.
+
 Through a Traefik that already serves the cluster (and the mesh), set `agentsIngressRouteTCP`:
 an `IngressRouteTCP` passes the TLS of `HostSNI(host)` on the Traefik entrypoint
 `wazuh-agents` straight through to the workers' 1517, so agents see the manager certificate.
