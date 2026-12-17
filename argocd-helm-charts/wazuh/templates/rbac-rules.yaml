@@ -7,7 +7,7 @@ visible through .Subcharts, so image, names and the API credentials match it exa
 {{- $sub := .Subcharts.wazuh }}
 {{- $fullname := include "wazuh.fullname" $sub }}
 {{- $w := $sub.Values.wazuh }}
-{{- $apiSecret := $w.apiCred.existingSecret | default "wazuh-api-cred" }}
+{{- $credSecret := include "wazuh.credentials.secretName" $sub }}
 {{- $job := .Values.rbacRulesJob }}
 apiVersion: v1
 kind: ConfigMap
@@ -56,20 +56,20 @@ spec:
         - name: rbac-rules
           image: "{{ $w.images.repository }}:{{ $w.images.tag }}"
           imagePullPolicy: {{ $w.images.pullPolicy }}
-          command: ["/var/ossec/framework/python/bin/python3", "/opt/rbac-rules/rbac-rules.py"]
+          command:
+            - /var/wazuh-manager/framework/python/bin/python3
+            - /opt/rbac-rules/rbac-rules.py
           env:
             - name: WAZUH_API_URL
               value: "https://{{ $fullname }}:55000"
+            # Wazuh 5.0: the API superuser, from the chart's credentials Secret.
             - name: API_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $apiSecret }}
-                  key: API_USERNAME
+              value: wazuh
             - name: API_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ $apiSecret }}
-                  key: API_PASSWORD
+                  name: {{ $credSecret }}
+                  key: WAZUH_MANAGER_API_PASSWORD
             - name: RULES_FILE
               value: /opt/rbac-rules/rules.json
             - name: RULE_PREFIX

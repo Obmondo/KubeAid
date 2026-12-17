@@ -1,5 +1,5 @@
 {{- if .Values.indexer.enabled }}
-{{- $internalUsersSecret := include "wazuh.indexer.internalUsersExistingSecret" . }}
+{{- include "wazuh.requireRoot" (list "indexer.securityContext" .Values.indexer.securityContext) }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -64,8 +64,65 @@ spec:
       dnsConfig:
         {{- toYaml .Values.indexer.dnsConfig | nindent 8 }}
       {{- end }}
-      {{- if or .Values.indexer.sysctlImage.enabled (gt (len .Values.indexer.initContainers) 0) }}
       initContainers:
+        # Wazuh 5.0: the entrypoint writes the DN lists into opensearch.yml and the credential
+        # resolver writes the password digests into internal_users.yml, so the configuration
+        # directory is a writable copy of the image's, with the chart's files on top. TLS
+        # files are regular files root:wazuh-indexer 0640 (the admin pair root's 0600), and
+        # the data directory belongs to wazuh-indexer (uid 101), as in wazuh-kubernetes v5.0.0.
+        - name: init-indexer
+          image: "{{ .Values.indexer.images.repository }}:{{ .Values.indexer.images.tag }}"
+          imagePullPolicy: {{ .Values.indexer.images.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              conf=/conf-final
+              # A node certificate from another CA (e.g. a CA Secret left from an earlier
+              # install) makes the indexer refuse to start with "not issued by root-ca.pem".
+              openssl verify -CAfile /certs-node/ca.crt /certs-node/tls.crt >/dev/null || {
+                echo "node certificate not issued by its ca.crt: delete Secret node-tls so cert-manager reissues it" >&2; exit 1; }
+              cp -a /usr/share/wazuh-indexer/config/. "$conf/"
+              sec="$conf/wazuh-indexer-security"
+              install -o 0 -g 101 -m 0640 /chart-conf/opensearch.yml "$conf/opensearch.yml"
+              for f in tenants.yml nodes_dn.yml allowlist.yml; do
+                install -o 0 -g 101 -m 0640 "/chart-conf/$f" "$sec/$f"
+              done
+              for f in roles.yml roles_mapping.yml config.yml; do
+                install -o 0 -g 101 -m 0640 "/chart-security/$f" "$sec/$f"
+              done
+              install -o 0 -g 101 -m 0640 /certs-node/tls.crt "$conf/certs/indexer.pem"
+              install -o 0 -g 101 -m 0640 /certs-node/tls.key "$conf/certs/indexer-key.pem"
+              install -o 0 -g 101 -m 0640 /certs-node/ca.crt "$conf/certs/root-ca.pem"
+              install -o 0 -g 0 -m 0600 /certs-admin/tls.crt "$conf/certs/admin.pem"
+              install -o 0 -g 0 -m 0600 /certs-admin/tls.key "$conf/certs/admin-key.pem"
+              chown 101:101 /var/lib/wazuh-indexer
+          securityContext:
+            runAsUser: 0
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: indexer-config
+              mountPath: /conf-final
+            - name: indexer-conf
+              mountPath: /chart-conf
+              readOnly: true
+            - name: indexer-security
+              mountPath: /chart-security
+              readOnly: true
+            - name: node-certs
+              mountPath: /certs-node
+              readOnly: true
+            - name: admin-certs
+              mountPath: /certs-admin
+              readOnly: true
+            - name: wazuh-indexer
+              mountPath: /var/lib/wazuh-indexer
       {{- if .Values.indexer.sysctlImage.enabled }}
         ## Image that performs the sysctl operation to modify Kernel settings (needed sometimes to avoid boot errors)
         - name: sysctl
@@ -118,37 +175,24 @@ spec:
             {{- toYaml . | nindent 12 }}
         {{- end }}
       {{- end }}
-      {{- end }}
       volumes:
-      - name: indexer-certs
-        secret:
-          secretName: indexer-certs
-          defaultMode: 0600
       - name: admin-certs
         secret:
           secretName: admin-tls
-          defaultMode: 0600
+          defaultMode: 0400
       - name: node-certs
         secret:
           secretName: node-tls
-          defaultMode: 0600
+          defaultMode: 0400
       - name: indexer-conf
         configMap:
           name: {{ include "wazuh.indexer.fullname" . }}-indexer-config
-          defaultMode: 0600
       - name: indexer-security
         secret:
           secretName: {{ include "wazuh.indexer.fullname" . }}-securityconfig
-          defaultMode: 0600
-      {{- if $internalUsersSecret }}
-      - name: indexer-internal-users
-        secret:
-          secretName: {{ $internalUsersSecret | quote }}
-          defaultMode: 0600
-          items:
-            - key: internal_users.yml
-              path: internal_users.yml
-      {{- end }}
+          defaultMode: 0400
+      - name: indexer-config
+        emptyDir: {}
       {{- if .Values.indexer.snapshot.enabled }}
       - name: snapshot-repo
         persistentVolumeClaim:
@@ -170,10 +214,19 @@ spec:
           {{- end }}
           imagePullPolicy: {{ .Values.indexer.images.pullPolicy }}
           image: "{{ .Values.indexer.images.repository }}:{{ .Values.indexer.images.tag }}"
-          envFrom:
-            - secretRef:
-                name: {{ .Values.indexer.cred.existingSecret | default "indexer-cred" }}
           env:
+            # Wazuh 5.0 accounts: digested into internal_users.yml on start, then unset.
+            {{- range list "WAZUH_INDEXER_ADMIN_PASSWORD" "WAZUH_INDEXER_KIBANASERVER_PASSWORD" "WAZUH_INDEXER_MANAGER_PASSWORD" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "wazuh.credentials.secretName" $ | quote }}
+                  key: {{ . }}
+            {{- end }}
+            # Every node certificate has this DN; the entrypoint adds it to nodes_dn and
+            # reads this node's own and the admin DN from the mounted certificates.
+            - name: NODES_DN
+              value: {{ printf "CN=%s-indexer,O=%s,L=%s,C=%s" (include "wazuh.indexer.fullname" .) .Values.certificates.subject.organization .Values.certificates.subject.locality .Values.certificates.subject.country | quote }}
             - name: OPENSEARCH_JAVA_OPTS
               value: {{ .Values.indexer.env.OPENSEARCH_JAVA_OPTS | quote }}
             - name: CLUSTER_NAME
@@ -234,63 +287,10 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
-            # PVC
             - mountPath: /var/lib/wazuh-indexer
               name: wazuh-indexer
-            # Certs
-            - mountPath: /usr/share/wazuh-indexer/config/certs/node-key.pem
-              name: node-certs
-              readOnly: true
-              subPath: tls.key
-            - mountPath: /usr/share/wazuh-indexer/config/certs/node.pem
-              name: node-certs
-              readOnly: true
-              subPath: tls.crt
-            - mountPath: /usr/share/wazuh-indexer/config/certs/root-ca.pem
-              name: node-certs
-              readOnly: true
-              subPath: ca.crt
-            - mountPath: /usr/share/wazuh-indexer/config/certs/admin.pem
-              name: admin-certs
-              readOnly: true
-              subPath: tls.crt
-            - mountPath: /usr/share/wazuh-indexer/config/certs/admin-key.pem
-              name: admin-certs
-              readOnly: true
-              subPath: tls.key
-            # Config
-            - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch.yml
-              subPath: opensearch.yml
-              readOnly: true
-            - name: {{ if $internalUsersSecret }}indexer-internal-users{{ else }}indexer-security{{ end }}
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
-              subPath: internal_users.yml
-              readOnly: true
-            - name: indexer-security
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/roles.yml
-              subPath: roles.yml
-              readOnly: true
-            - name: indexer-security
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/roles_mapping.yml
-              subPath: roles_mapping.yml
-              readOnly: true
-            - name: indexer-security
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/config.yml
-              subPath: config.yml
-              readOnly: true
-            - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/tenants.yml
-              subPath: tenants.yml
-              readOnly: true
-            - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/nodes_dn.yml
-              subPath: nodes_dn.yml
-              readOnly: true
-            - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/whitelist.yml
-              subPath: whitelist.yml
-              readOnly: true
+            - mountPath: /usr/share/wazuh-indexer/config
+              name: indexer-config
             {{- with .Values.indexer.additionalVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

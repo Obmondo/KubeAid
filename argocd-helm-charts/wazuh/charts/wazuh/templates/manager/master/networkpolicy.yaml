@@ -35,16 +35,6 @@ spec:
             matchLabels:
               app: {{ include "wazuh.fullname" . }}-manager
               node-type: worker
-    {{- if include "wazuh.rulesetReload.enabled" . }}
-    # The ruleset reload Job calls the Wazuh API.
-    - ports:
-        - protocol: TCP
-          port: 55000
-      from:
-        - podSelector:
-            matchLabels:
-              app: {{ include "wazuh.fullname" . }}-ruleset-reload
-    {{- end }}
     {{- if include "wazuh.api.gateway.enabled" . }}
     # The Gateway data plane calls the API (pod port, not the Service port); wazuh.api.gateway.networkPolicyFrom narrows it to those pods.
     - ports:

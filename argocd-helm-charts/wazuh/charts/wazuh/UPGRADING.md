@@ -1,5 +1,56 @@
 # Upgrading
 
+## 2.x → 3.0.0 (Wazuh 5.0)
+
+Chart 3.0.0 deploys Wazuh 5.0.0. **A 2.x release (Wazuh 4.x) cannot be upgraded in place**,
+as Wazuh's own [migration guide](https://github.com/wazuh/wazuh-kubernetes/blob/v5.0.0/docs/ref/migration.md)
+states: the 5.0 manager uses other paths (`/var/wazuh-manager`, `/etc/wazuh-manager`), a new
+configuration format and a new agent protocol, and does not start on a 4.x volume. Do not run
+`helm upgrade` from 2.x: install 3.0.0 as a new release, in another namespace, and move the
+agents over.
+
+What changes in the values:
+
+- **Credentials**: `indexer.cred`, `dashboard.cred`, `wazuh.apiCred`, `wazuh.authd` and
+  `wazuh.key` / `wazuh.clusterKey` are replaced by `credentials` (one Secret, see the README).
+  There are no defaults any more, and no bcrypt hashes: the indexer digests its passwords itself.
+  The dashboard's API user is now `wazuh-internal-client`, the API superuser `wazuh`.
+- **Removed** with no Wazuh 5.0 equivalent in the manager configuration: `wazuh.archives`,
+  `wazuh.filebeat` (Filebeat is gone; the manager writes to the indexer itself),
+  `wazuh.rulesetReload`, `wazuh.localRules`, `wazuh.localDecoder`, `wazuh.internalOptions`,
+  `wazuh.script`, `wazuh.integrations` and the manager syslog listener (`wazuh.syslog_enable`
+  now defaults to false and fails if set), `wazuh.authd.force`, the indexer demo users and
+  `indexer.config.internalUsers` / `internalUsersExistingSecret`.
+- **Manager configuration**: `wazuh.master.extraConf` / `wazuh.worker.extraConf` must follow
+  the 5.0 schema (see the README); `wazuh.masterConf` / `wazuh.workerConf` take a complete
+  `<wazuh_config>`.
+- **Indexer**: `indexer.config.whitelist` is now `indexer.config.allowlist`; the default
+  `opensearch.yml` and `roles.yml` come from the 5.0 image. `indexer.securityContext` no longer
+  sets `fsGroup`: the 5.0 images start as root and drop to their own user.
+- **Agents**: 5.0 agents connect on 1517 (HTTPS) and verify the manager certificate
+  (`wazuh.manager.extraDnsNames`); 4.x agents keep using 1514.
+- **Agent DaemonSet**: now the official `wazuh/wazuh-agent:5.0.0` image with a chart
+  entrypoint that enrolls with a token minted on the master API and monitors the node (see the
+  README). Removed: `agent.service.*` (the agent listens on nothing), `agent.joinManager.scheme`,
+  `agent.joinManager.agentsEvents` and `agent.joinManager.wazuh.group` (now `agent.groups`).
+  `agent.volumes` / `agent.volumeMounts` default to empty (the node mounts are built in). With
+  `wazuh.enabled` false, `agent.apiCred` must name an API user allowed to create enrollment
+  tokens; it is no longer generated. 4.x agents from the old DaemonSet are not migrated: each
+  node enrolls as a new 5.0 agent.
+
+Migration, following Wazuh's guide:
+
+1. Create the credentials Secret and install 3.0.0 as a new release in a new namespace.
+2. Stop the 4.x managers (keep their volumes) and export the agents' identity from the 4.x
+   master volume with `wazuh-migrate-identity.py export --with-rbac`, run with the 4.x
+   manager image.
+3. Import it into the 5.0 master with `wazuh-migrate-identity.py import --with-rbac`, restart
+   the master, and reset the passwords of `wazuh` and `wazuh-internal-client` to the values of
+   the credentials Secret with `rbac_control change-password` (the import brings the 4.x ones).
+4. Point the agents at the new workers (DNS or `<address>`).
+5. Remove the 4.x release once the agents report to 5.0. Alerts already in the 4.x indexer are
+   not migrated; keep it read-only for as long as you need them.
+
 ## 2.5.5 → 2.5.6
 
 The default manager, indexer and dashboard images move from Wazuh 4.14.10 to

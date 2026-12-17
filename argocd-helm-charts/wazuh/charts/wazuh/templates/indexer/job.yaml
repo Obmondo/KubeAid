@@ -1,5 +1,4 @@
 {{- if .Values.indexer.enabled }}
-{{- $internalUsersSecret := include "wazuh.indexer.internalUsersExistingSecret" . }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -48,91 +47,64 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
-        - command:
-            - sh
-          args:
-            - /usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin.sh
-            - -cd
-            - /usr/share/wazuh-indexer/config/opensearch-security/
-            - -nhnv
-            - -cacert
-            - /usr/share/wazuh-indexer/config/certs/root-ca.pem
-            - -cert
-            - /usr/share/wazuh-indexer/config/certs/admin.pem
-            - -key
-            - /usr/share/wazuh-indexer/config/certs/admin-key.pem
-            - -p
-            - "9200"
-            - -icl
-            - -h
-            - {{ include "wazuh.indexer.fullname" . }}-indexer
+        # Wazuh 5.0: apply only the files the chart manages, one by one. The indexer owns
+        # internal_users.yml (digests of the credentials Secret, written on its first start),
+        # and a directory-wide securityadmin run would overwrite them with the image's
+        # unresolved placeholders.
+        - name: wazuh-indexer
           image: "{{ .Values.indexer.images.repository }}:{{ .Values.indexer.images.tag }}"
-          imagePullPolicy: IfNotPresent
-          name: wazuh-indexer
+          imagePullPolicy: {{ .Values.indexer.images.pullPolicy }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              tool=/usr/share/wazuh-indexer/plugins/wazuh-indexer-security/tools/securityadmin.sh
+              host={{ include "wazuh.indexer.fullname" . }}-indexer
+              certs=/tmp/certs
+              mkdir -p "$certs"
+              cp /certs-node/ca.crt "$certs/root-ca.pem"
+              cp /certs-admin/tls.crt "$certs/admin.pem"
+              cp /certs-admin/tls.key "$certs/admin-key.pem"
+              chmod 0600 "$certs"/*
+              up=""
+              for i in $(seq 1 60); do
+                curl -fsk --cert "$certs/admin.pem" --key "$certs/admin-key.pem" "https://$host:9200/_plugins/_security/health" | grep -q '"status":"UP"' && { up=1; break; }
+                echo "waiting for the indexer security plugin ($i/60)"; sleep 10
+              done
+              [ -n "$up" ] || { echo "the indexer security plugin did not come up in 10 minutes: check the wazuh-indexer pods" >&2; exit 1; }
+              for pair in config.yml:config roles.yml:roles roles_mapping.yml:rolesmapping tenants.yml:tenants nodes_dn.yml:nodesdn allowlist.yml:allowlist; do
+                file="/files/${pair%%:*}"; type="${pair##*:}"
+                echo "applying $file as $type"
+                "$tool" -f "$file" -t "$type" -icl -nhnv -h "$host" -p 9200 \
+                  -cacert "$certs/root-ca.pem" -cert "$certs/admin.pem" -key "$certs/admin-key.pem"
+              done
+          env:
+            - name: JAVA_HOME
+              value: /usr/share/wazuh-indexer/jdk/
           {{- with .Values.indexer.job.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          terminationMessagePath: /dev/termination-log
-          terminationMessagePolicy: File
-          env:
-            - name: JAVA_HOME
-              value: /usr/share/wazuh-indexer/jdk/
           volumeMounts:
-            # Certs
-            - mountPath: /usr/share/wazuh-indexer/config/certs/node-key.pem
-              name: node-certs
+            - name: admin-certs
+              mountPath: /certs-admin
               readOnly: true
-              subPath: tls.key
-            - mountPath: /usr/share/wazuh-indexer/config/certs/node.pem
-              name: node-certs
+            - name: node-certs
+              mountPath: /certs-node
               readOnly: true
-              subPath: tls.crt
-            - mountPath: /usr/share/wazuh-indexer/config/certs/root-ca.pem
-              name: node-certs
-              readOnly: true
-              subPath: ca.crt
-            - mountPath: /usr/share/wazuh-indexer/config/certs/admin.pem
-              name: admin-certs
-              readOnly: true
-              subPath: tls.crt
-            - mountPath: /usr/share/wazuh-indexer/config/certs/admin-key.pem
-              name: admin-certs
-              readOnly: true
-              subPath: tls.key
-            # Config
-            - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch.yml
-              subPath: opensearch.yml
-              readOnly: true
-            - name: {{ if $internalUsersSecret }}indexer-internal-users{{ else }}indexer-security{{ end }}
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
-              subPath: internal_users.yml
-              readOnly: true
+            {{- range list "config.yml" "roles.yml" "roles_mapping.yml" }}
             - name: indexer-security
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/roles.yml
-              subPath: roles.yml
+              mountPath: /files/{{ . }}
+              subPath: {{ . }}
               readOnly: true
-            - name: indexer-security
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/roles_mapping.yml
-              subPath: roles_mapping.yml
-              readOnly: true
-            - name: indexer-security
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/config.yml
-              subPath: config.yml
-              readOnly: true
+            {{- end }}
+            {{- range list "tenants.yml" "nodes_dn.yml" "allowlist.yml" }}
             - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/tenants.yml
-              subPath: tenants.yml
+              mountPath: /files/{{ . }}
+              subPath: {{ . }}
               readOnly: true
-            - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/nodes_dn.yml
-              subPath: nodes_dn.yml
-              readOnly: true
-            - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/whitelist.yml
-              subPath: whitelist.yml
-              readOnly: true
+            {{- end }}
       terminationGracePeriodSeconds: 30
       volumes:
         - name: admin-certs
@@ -147,14 +119,4 @@ spec:
         - name: indexer-security
           secret:
             secretName: {{ include "wazuh.indexer.fullname" . }}-securityconfig
-            defaultMode: 0600
-        {{- if $internalUsersSecret }}
-        - name: indexer-internal-users
-          secret:
-            secretName: {{ $internalUsersSecret | quote }}
-            defaultMode: 0600
-            items:
-              - key: internal_users.yml
-                path: internal_users.yml
-        {{- end }}
 {{- end }}
