@@ -150,6 +150,10 @@ before the coordinator (the server refuses the reverse order).
 {{- $ops = append $ops (dict "@type" "upsert" "object" "SpamDnsblServer" "matchOn" (list "name") "value" $dnsbl) -}}
 {{- end }}
 {{- range .Values.plan.extra }}{{- $ops = append $ops . -}}{{- end }}
+{{- /* apply only stores the plan. ReloadSettings loads it into the running
+       server, and UpdateApps rebuilds the WebUI pages with oauthClientId. */ -}}
+{{- $ops = append $ops (dict "@type" "create" "object" "Action" "value" (dict "act-reload" (dict "@type" "ReloadSettings"))) -}}
+{{- $ops = append $ops (dict "@type" "create" "object" "Action" "value" (dict "act-apps" (dict "@type" "UpdateApps"))) -}}
 {{- range $ops }}
 {{ toJson . }}
 {{- end }}

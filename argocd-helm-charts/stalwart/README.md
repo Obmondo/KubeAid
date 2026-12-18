@@ -24,8 +24,12 @@ database. The chart therefore renders an NDJSON
 [plan](https://stalw.art/docs/management/cli/plan-format) from the values. An Argo CD **PostSync
 Job** applies it with `stalwart-cli apply` on every sync.
 
-Every operation in the plan is an `upsert` or an `update`, so re-applying it converges to the same
-state.
+Every setting in the plan is an `upsert` or an `update`, so re-applying it converges to the same
+state. `stalwart-cli apply` only stores the settings, so the plan ends with two actions:
+`ReloadSettings` loads them into the running server, and `UpdateApps` downloads the WebUI bundle
+again and rebuilds its pages with the OAuth client ID. If the download fails, Stalwart keeps the
+old pages and logs `Failed to unpack application`. A new in-memory store, coordinator or blob store
+still needs a restart (step 3 below).
 
 Because all state is in PostgreSQL, Redis and (optionally) S3, the pods are stateless. Run 2+ replicas once the
 shared stores are set (step 4 below).
@@ -61,7 +65,8 @@ exposed. Mail clients use 465 (implicit TLS) and 993.
   needs `STALWART_RECOVERY_ADMIN`: the chart always ships a `config.json`, so Stalwart never enters
   bootstrap mode and prints no temporary password.
 - Egress from the pods to:
-  - `github.com`: the WebUI bundle is downloaded at startup.
+  - `github.com`: Stalwart downloads the WebUI bundle at startup when it has no copy, and after
+    each plan apply.
   - The Keycloak issuer.
   - The S3 endpoint, if S3 is enabled.
   - Outbound SMTP on port 25.
