@@ -48,6 +48,11 @@ external-dns:
 
 Put all the values for one name and one record type in the `targets` of one entry.
 
+## Providers
+
+- Cloudflare: see [Configuring external-dns with Cloudflare](#configuring-external-dns-with-cloudflare).
+- Scaleway: see [docs/scaleway.md](./docs/scaleway.md).
+
 ## Configuring external-dns with Cloudflare
 
 1. Login to cloudflare.
