@@ -55,13 +55,17 @@ Then set `oidc.claimGroups: groups`.
 ## Other clients
 
 A webmail such as Bulwark can sign in through its own Keycloak client, and send that token to Stalwart. In that case,
-add the client ID of that client to `oidc.acceptedAudiences`:
+add the client ID of that client to `oidc.acceptedAudiences`, and set `oidc.unscopedTokens`:
 
 ```yaml
 oidc:
   acceptedAudiences:
     - bulwark
+  unscopedTokens: interoperable
 ```
+
+Stalwart refuses a token that has none of its scopes, and Bulwark asks Keycloak for `openid email profile` by default.
+With `interoperable`, such a token gets mail, contacts, calendars and files only.
 
 That client needs its own audience mapper. Do not give it the full-access scope. For Bulwark, see
 [Keycloak integration](../../bulwark-mail/docs/keycloak-integration.md) in the bulwark-mail chart.

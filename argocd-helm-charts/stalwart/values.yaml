@@ -114,6 +114,10 @@ oidc:
   webuiClientId: stalwart-webui
   # -- Extra values accepted in the token's `aud` claim. webuiClientId is always added.
   acceptedAudiences: []
+  # -- Access for a token without a Stalwart scope: reject (Stalwart's default),
+  # interoperable (mail, contacts, calendars and files) or full. A webmail that
+  # signs in through its own Keycloak client, such as Bulwark, needs interoperable.
+  unscopedTokens: ""
   # -- Accept JWT access tokens carrying ID-token claims (nonce/at_hash). Enable
   # only if the server logs "Token carries ID token claims (nonce or at_hash)".
   allowIdTokenClaims: false
@@ -165,8 +169,8 @@ plan:
     repository: stalwartlabs/cli
     tag: 2.0.0
   # -- Secret with STALWART_USER + STALWART_PASSWORD (e.g. the recovery admin),
-  # or STALWART_TOKEN (an API key). Required when plan.enabled; the Job does not
-  # start until the Secret exists.
+  # or STALWART_TOKEN (an API key), not both. Required when plan.enabled; the Job
+  # does not start until the Secret exists.
   existingSecret: stalwart-admin
   # -- Log level of the stdout tracer (kubectl logs).
   logLevel: info
@@ -190,7 +194,7 @@ stalwart:
   statefulSetAnnotations:
     reloader.stakater.com/auto: "true"
   # Secret keys become variables named <prefix><key>, e.g. STALWART_DB_password.
-  # stalwart-admin holds STALWART_RECOVERY_ADMIN (README, Prerequisites).
+  # stalwart-recovery-admin holds STALWART_RECOVERY_ADMIN (README, Prerequisites).
   extraEnvFrom:
     - prefix: STALWART_DB_
       secretRef:
@@ -204,7 +208,7 @@ stalwart:
         name: stalwart-s3
         optional: true
     - secretRef:
-        name: stalwart-admin
+        name: stalwart-recovery-admin
         optional: true
   extraVolumes:
     - name: tls

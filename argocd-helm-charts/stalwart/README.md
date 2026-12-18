@@ -24,8 +24,12 @@ database. The chart therefore renders an NDJSON
 [plan](https://stalw.art/docs/management/cli/plan-format) from the values. An Argo CD **PostSync
 Job** applies it with `stalwart-cli apply` on every sync.
 
-Every operation in the plan is an `upsert` or an `update`, so re-applying it converges to the same
-state.
+Every setting in the plan is an `upsert` or an `update`, so re-applying it converges to the same
+state. `stalwart-cli apply` only stores the settings, so the plan ends with two actions:
+`ReloadSettings` loads them into the running server, and `UpdateApps` downloads the WebUI bundle
+again and rebuilds its pages with the OAuth client ID. If the download fails, Stalwart keeps the
+old pages and logs `Failed to unpack application`. A new in-memory store, coordinator or blob store
+still needs a restart (step 3 below).
 
 Because all state is in PostgreSQL, Redis and (optionally) S3, the pods are stateless. Run 2+ replicas once the
 shared stores are set (step 4 below).
@@ -53,15 +57,18 @@ exposed. Mail clients use 465 (implicit TLS) and 993.
 
   | Secret | Keys |
   | --- | --- |
-  | `stalwart-admin` | `STALWART_RECOVERY_ADMIN` = `admin:<password>`, for the Stalwart pods. `STALWART_USER` + `STALWART_PASSWORD`, or `STALWART_TOKEN` (API key), for the plan Job (`plan.existingSecret`) |
+  | `stalwart-recovery-admin` | `STALWART_RECOVERY_ADMIN` = `admin:<password>`, for the Stalwart pods |
+  | `stalwart-admin` | `STALWART_USER` + `STALWART_PASSWORD`, or `STALWART_TOKEN` (API key), for the plan Job (`plan.existingSecret`). Not both: `stalwart-cli` refuses both |
   | `stalwart-s3` (only with `s3.enabled`) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
   | `stalwart-redis` (only with `global.redis.enabled`, set `global.redis.existingSecret` to it) | `password`: Redis, the Sentinels and Stalwart use it |
 
-  The Stalwart pods get every key of `stalwart-admin` as an environment variable. The first install
-  needs `STALWART_RECOVERY_ADMIN`: the chart always ships a `config.json`, so Stalwart never enters
-  bootstrap mode and prints no temporary password.
+  The Stalwart pods get only `stalwart-recovery-admin`. The first install needs it: the chart always
+  ships a `config.json`, so Stalwart never enters bootstrap mode and prints no temporary password.
+  Put the same user and password into `stalwart-admin`, so that the plan Job signs in as the
+  recovery admin.
 - Egress from the pods to:
-  - `github.com`: the WebUI bundle is downloaded at startup.
+  - `github.com`: Stalwart downloads the WebUI bundle at startup when it has no copy, and after
+    each plan apply.
   - The Keycloak issuer.
   - The S3 endpoint, if S3 is enabled.
   - Outbound SMTP on port 25.
@@ -101,9 +108,10 @@ Users sign in through Keycloak. To set up the Keycloak client, the audience mapp
    that they coordinate: `redis-cli PUBSUB NUMSUB stwt.agora` should equal the replica count.
 5. Publish DNS: MX, SPF, DKIM (the WebUI shows the records per domain), DMARC, and the PTR of the
    LoadBalancer IP. With external-dns, see [DNS records](#dns-records).
-6. Create a permanent admin, or an API key for `plan.existingSecret`. Then drop
-   `STALWART_RECOVERY_ADMIN` from the secret, because Stalwart discourages keeping it on
-   production.
+6. Remove the recovery admin. While `STALWART_RECOVERY_ADMIN` is set outside recovery mode,
+   Stalwart logs a warning. Put an API key of an administrator into `stalwart-admin` as
+   `STALWART_TOKEN`, and remove `STALWART_USER` and `STALWART_PASSWORD`. Then delete
+   `stalwart-recovery-admin` and restart: `kubectl rollout restart sts/stalwart`.
 
 Do not raise `stalwart.replicaCount` above 1 before step 3. Pods that start before the shared stores exist
 would each run with local in-memory state.
@@ -230,8 +238,8 @@ Set the webmail's JMAP URL to `https://webmail.example.com`. Without `jmapIngres
 certificate that another Ingress loaded for the host, such as the webmail's Ingress. Check that the JMAP session
 at `https://webmail.example.com/.well-known/jmap` lists URLs on that host.
 
-If the webmail signs in through its own Keycloak client, add its client ID to `oidc.acceptedAudiences`. See
-[Other clients](docs/keycloak-integration.md#other-clients).
+If the webmail signs in through its own Keycloak client, add its client ID to `oidc.acceptedAudiences`, and set
+`oidc.unscopedTokens: interoperable`. See [Other clients](docs/keycloak-integration.md#other-clients).
 
 ## Verified
 

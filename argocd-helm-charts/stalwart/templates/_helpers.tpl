@@ -128,6 +128,7 @@ before the coordinator (the server refuses the reverse order).
 -}}
 {{- with .Values.oidc.usernameDomain }}{{- $_ := set $dir "usernameDomain" . -}}{{- end }}
 {{- with .Values.oidc.claimGroups }}{{- $_ := set $dir "claimGroups" . -}}{{- end }}
+{{- with .Values.oidc.unscopedTokens }}{{- $_ := set $dir "unscopedTokens" . -}}{{- end }}
 {{- if .Values.oidc.allowIdTokenClaims }}{{- $_ := set $dir "allowIdTokenClaims" true -}}{{- end }}
 {{- $webHosts := list .Values.hostname -}}
 {{- if .Values.stalwart.ingress.enabled }}
@@ -150,6 +151,10 @@ before the coordinator (the server refuses the reverse order).
 {{- $ops = append $ops (dict "@type" "upsert" "object" "SpamDnsblServer" "matchOn" (list "name") "value" $dnsbl) -}}
 {{- end }}
 {{- range .Values.plan.extra }}{{- $ops = append $ops . -}}{{- end }}
+{{- /* apply only stores the plan. ReloadSettings loads it into the running
+       server, and UpdateApps rebuilds the WebUI pages with oauthClientId. */ -}}
+{{- $ops = append $ops (dict "@type" "create" "object" "Action" "value" (dict "act-reload" (dict "@type" "ReloadSettings"))) -}}
+{{- $ops = append $ops (dict "@type" "create" "object" "Action" "value" (dict "act-apps" (dict "@type" "UpdateApps"))) -}}
 {{- range $ops }}
 {{ toJson . }}
 {{- end }}
