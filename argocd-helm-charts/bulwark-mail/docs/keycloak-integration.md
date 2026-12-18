@@ -29,13 +29,15 @@ In Client scopes, open `bulwark-dedicated` → Add mapper → By configuration �
 
 ## Stalwart
 
-Stalwart rejects tokens whose `aud` does not match its accepted audiences. In the values of the stalwart chart, add
-the client ID to `oidc.acceptedAudiences`:
+Stalwart rejects tokens whose `aud` does not match its accepted audiences. It also rejects tokens that have none of its
+scopes, and Bulwark asks Keycloak for `openid email profile` by default. In the values of the stalwart chart, add the
+client ID to `oidc.acceptedAudiences`, and set `oidc.unscopedTokens: interoperable`:
 
 ```yaml
 oidc:
   acceptedAudiences:
     - bulwark
+  unscopedTokens: interoperable
 ```
 
 Do not add the scope `urn:stalwart:oauth:scope:full` to this client. A token with this scope gets the account's full

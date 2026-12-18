@@ -235,8 +235,8 @@ Set the webmail's JMAP URL to `https://webmail.example.com`. Without `jmapIngres
 certificate that another Ingress loaded for the host, such as the webmail's Ingress. Check that the JMAP session
 at `https://webmail.example.com/.well-known/jmap` lists URLs on that host.
 
-If the webmail signs in through its own Keycloak client, add its client ID to `oidc.acceptedAudiences`. See
-[Other clients](docs/keycloak-integration.md#other-clients).
+If the webmail signs in through its own Keycloak client, add its client ID to `oidc.acceptedAudiences`, and set
+`oidc.unscopedTokens: interoperable`. See [Other clients](docs/keycloak-integration.md#other-clients).
 
 ## Verified
 
