@@ -2,6 +2,50 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 41.2.0
+
+### Features
+
+- c547c5306 feat(stalwart): add oidc.unscopedTokens
+- 768fcfb02 feat(wazuh): Cilium policy for agents on the host network
+- 7901520bf feat(stalwart): allow the WebUI on a host other than hostname
+- e9471ef26 feat(cert-manager): add the Scaleway DNS01 webhook as a subchart
+- c930564b0 feat(wazuh): Wazuh 5.0 with chart 3.0.0 of the Obmondo fork
+- ea559656e feat(stalwart): add domain aliases
+- 5ac916747 feat(external-dns): render DNS records into a DNSEndpoint
+- c52b5c0b2 feat(wazuh): keep the Wazuh API RBAC rules in git
+- 0cf157338 feat(stalwart): add a JMAP-only Ingress for a webmail on the same host
+- 7311f325d feat(stalwart): render DNS records into a DNSEndpoint
+
+### Bug Fixes
+
+- 25e2ea5d5 fix(stalwart): give the pods only the recovery admin
+- 278a0d2d5 fix(stalwart): load the plan into the running server after each apply
+- 23444ea7d fix(prometheus-linuxaid): alert on pending puppet changes after 1h
+- f8daa2d59 fix(prometheus-linuxaid): discover targets via EndpointSlice, alert on puppet failures after 2h
+- 03062f5d8 fix(wazuh): roll the indexer on config changes, readiness on security health
+- da2049c0b fix(wazuh): multi-node indexers join the cluster
+- fea78c351 fix(wazuh): keep password logins working with OIDC
+- a55c6240d fix(wazuh): take over an RBAC rule that already has the definition
+- 5b01711d8 fix(release): write the release tag to VERSION
+
+### Configuration Changes
+
+- 568346cdb chore(linuxaid-agents): bump linuxaid-cli images to v1.13.0
+
+### Other Changes
+
+- 2f0441a25 Upgrade keycloak to 26.8.3 due to CVE-2026-127227
+- d4642f4cd docs(external-dns): add a Scaleway provider doc
+- 988dc8fe2 docs(stalwart): explain domain aliases with an example
+- 3ae4d26d7 docs(bulwark-mail): add a Keycloak integration page, with screenshots
+- aad09ae1c docs(stalwart): move the Keycloak setup to its own page, with screenshots
+- 059764859 docs: fix markdown lint in the keycloak brokering guide
+- dc494f7ea docs: keycloak brokering guide as admin console steps
+- e82e70dd6 docs: keycloak brokering guide, take the Mattermost id from the provisioner
+- 139bbe4a7 docs: keycloak brokering guide, openid via a client scope not the connector
+- 9f42d41fb docs: guide for brokering one hub realm to per-tenant realms
+
 ## KubeAid Release Version 41.1.0
 
 ### New Charts Added
