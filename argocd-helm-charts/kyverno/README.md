@@ -95,23 +95,33 @@ correct.
 metadata:
   annotations:
     argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
+spec:
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
 ```
 
 Put this on the **Application that owns the mutated Deployments/StatefulSets/…**, in the
 customer `kubeaid-config` templates — not on the `kyverno` Application alone, and not in
 the workload chart `values.yaml`. Prefer annotating only apps that actually ship images
 the policy rewrites (for `pullThroughCache` with `upstreamRegistries: [docker.io]`, that
-means confirmed `docker.io` / short-name images). Optional: also use
-`ServerSideApply=true` in `syncOptions`.
+means confirmed `docker.io` / short-name images).
 
 With that annotation, Argo dry-runs the mutation webhook when computing the diff, so
 desired is already post-mutation. A real tag bump still shows as OutOfSync; the proxy
 prefix alone does not. Sync still sends the git image; Kyverno mutates the same
 admission request.
 
+`IncludeMutationWebhook` only works with server-side diff, and server-side diff should
+always be paired with `ServerSideApply=true`. Server-side diff relies on `managedFields`;
+with client-side apply, a field removed from git (a label, a ConfigMap key) can go
+undetected ([argo-cd#25205](https://github.com/argoproj/argo-cd/issues/25205)). Kyverno
+recommends the same combination for Argo CD.
+
 Background:
 
-- [Argo CD diff strategies](https://argo-cd.readthedocs.io/en/stable/user-guide/diff-strategies/)
+- [Argo CD diff strategies: mutation webhooks](https://argo-cd.readthedocs.io/en/stable/user-guide/diff-strategies/#mutation-webhooks)
+- [Kyverno: configuration best practices for Argo CD](https://kyverno.io/docs/installation/platform-notes/#configuration-best-practices)
 - [GitOps and mutating policies (CNCF)](https://www.cncf.io/blog/2024/01/18/gitops-and-mutating-policies-the-tale-of-two-loops/)
 
 ## sync-secrets
