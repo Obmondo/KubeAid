@@ -17,14 +17,14 @@ groups:
 
     - alert: monitor::system::puppet::run_failed
       expr: count(puppet_status{state="failed",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} == 1) > 0
-      for: 3h
+      for: 2h
       labels:
         alert_id: 'monitor::system::puppet::run_failed'
         severity: warning
       annotations:
         summary: 'Puppet runs are failing on servers'
         description: |-2
-          Puppet runs are failing on the following servers for more than 3 hours:
+          Puppet runs are failing on the following servers for more than 2 hours:
           {{ range query `puppet_status{state="failed",environment=~"v?[0-9]+_[0-9]+_[0-9]+"} == 1` | sortByLabel "host" }}
           - **{{ .Labels.host }}** ({{ .Labels.environment }})
           {{- end }}
