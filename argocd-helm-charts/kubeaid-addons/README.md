@@ -117,9 +117,12 @@ dependencies:
     repository: https://charts.example.com
 
   - name: kubeaid-addons
-    version: 0.1.0
+    version: ">=1.0.0"
     repository: file://../kubeaid-addons
 ```
+
+Keep the range. Helm takes `kubeaid-addons` from this repository, and with an exact version it refuses to
+update your chart as soon as the `kubeaid-addons` version changes.
 
 **Create a symlink** from the chart's `charts/` directory to the `kubeaid-addons` source:
 ```bash
@@ -128,6 +131,7 @@ git add argocd-helm-charts/my-app/charts/kubeaid-addons
 ```
 
 ArgoCD resolves the symlink directly, so any changes to `kubeaid-addons` templates are picked up without re-packaging.
+Without the symlink, ArgoCD builds the dependency from `Chart.lock`, which holds an exact version.
 
 **`values.yaml`** (chart-level defaults):
 ```yaml
