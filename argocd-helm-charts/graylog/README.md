@@ -28,12 +28,11 @@ Generate the `graylog` secret (holds the admin password and its sha256, referenc
 pwgen 20 1 | tr -d '\n' > graylog-password
 cat graylog-password | sha256sum | tr -d '\n' > graylog-sha2
 kubectl create secret generic graylog -n graylog --dry-run=client --from-file=graylog-password-secret=./graylog-password --from-file=graylog-password-sha2=./graylog-sha2 -o json >graylog.json
-kubeseal --controller-name sealed-secrets --controller-namespace system < graylog.json > graylog-final.json
+kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets < graylog.json > graylog-final.json
 ```
 
-> NOTE: `--controller-namespace system` is this chart's default sealed-secrets controller namespace — see the
-> [sealed-secrets README](../sealed-secrets/README.md#a-note-on-the-controller-namespace) if your cluster deploys
-> the controller elsewhere.
+> NOTE: this is where ClusterAid installs the controller. Older clusters may have it in `system`, see the
+> [sealed-secrets README](../sealed-secrets/README.md#a-note-on-the-controller-namespace).
 
 See [Opensearch](#opensearch-elasticsearch-fork-with-open-source-license) below for the separate `graylog-es-svc`
 secret.

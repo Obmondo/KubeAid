@@ -57,7 +57,7 @@ managing agent pools directly instead.
    --from-literal=NodeResourceGroup="MC_k8s-prod-az1_prod_az1_obmondo_eu_northeurope" \
    --from-literal=VMType="vmss" \
    --from-literal=ClusterName="obmondo" \
-   -o yaml | kubeseal --controller-namespace system --controller-name sealed-secrets > cluster-autoscaler.yaml
+   -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller > cluster-autoscaler.yaml
   ```
 
   The literal values above are per-cluster and cloud-specific — this template is only valid as-is for Azure.

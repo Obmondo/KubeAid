@@ -13,7 +13,7 @@ The upstream chart is vendored unmodified under `charts/actions`; all settings a
 * Create the runner token
 
 ```sh
-kubectl create secret generic gitea-runner-token --namespace gitea --dry-run=client --from-literal=act-runner-token='lolmyrunnertoken' -o yaml | kubeseal --controller-namespace system --controller-name sealed-secrets -o yaml
+kubectl create secret generic gitea-runner-token --namespace gitea --dry-run=client --from-literal=act-runner-token='lolmyrunnertoken' -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller -o yaml
 ```
 
 ## Labels and parallel jobs

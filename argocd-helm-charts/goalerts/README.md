@@ -41,7 +41,8 @@ to the [`oncall`](../oncall) chart for clusters that don't want on-call tied to 
   kubectl create secret generic goalert -n "$NS" \
     --from-literal=GOALERT_DATA_ENCRYPTION_KEY="$ENC_KEY" \
     --dry-run=client -o yaml \
-  | kubeseal --format yaml > goalert-sealed-secret.yaml
+  | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+      --format yaml > goalert-sealed-secret.yaml
   ```
 
 - GoAlert has no default login - after first sync, create the first admin from the CLI inside the pod:

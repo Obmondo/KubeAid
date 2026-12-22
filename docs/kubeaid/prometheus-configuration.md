@@ -207,8 +207,8 @@ kubectl create secret generic alertmanager-main \
   --namespace monitoring \
   --from-literal=slack-url='https://your-slack-webhook-url' \
   -o yaml | \
-  kubeseal --controller-namespace system \
-           --controller-name sealed-secrets \
+  kubeseal --controller-namespace sealed-secrets \
+           --controller-name sealed-secrets-controller \
            --namespace monitoring \
            -o yaml > alertmanager-main.yaml
 ```

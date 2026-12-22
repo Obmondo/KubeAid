@@ -21,7 +21,7 @@ CD syncs of approved apps are automated (`argo.cron_sync_interval: 2h` in the re
   kubectl get secret obmondo-clientcert -n monitoring --template='{{index .data "tls.crt" | base64decode}}' > tls.crt
   kubectl get secret obmondo-clientcert -n monitoring --template='{{index .data "tls.key" | base64decode}}' > tls.key
   kubectl create secret tls k8s-agent-tls -n obmondo --dry-run=client --key=tls.key --cert=tls.crt -o yaml | \
-    kubeseal --controller-namespace system --controller-name sealed-secrets > k8s-agent-tls.yaml
+    kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller > k8s-agent-tls.yaml
   ```
 
   The Deployment carries `secret.reloader.stakater.com/reload: k8s-agent-tls`, so a cert rotation restarts the pod.

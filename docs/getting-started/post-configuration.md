@@ -90,7 +90,7 @@ kubectl -n kube-system exec -it ds/cilium -- cilium status
 ### Check Sealed Secrets Controller
 
 ```bash
-kubectl get pods -n kube-system -l name=sealed-secrets-controller
+kubectl get pods -n sealed-secrets -l app.kubernetes.io/name=sealed-secrets
 ```
 
 ### Check Backup Health
@@ -126,16 +126,18 @@ KubeAid uses Sealed Secrets for secure secret management. Secrets are encrypted 
 
 ```bash
 # Create a regular secret
-kubectl create secret generic my-secret \
+kubectl create secret generic my-secret --namespace my-app \
   --from-literal=username=myuser \
   --from-literal=password=mypassword \
   --dry-run=client -o yaml > my-secret.yaml
 
-# Seal the secret
-kubeseal --format yaml < my-secret.yaml > my-sealed-secret.yaml
+# Seal it into your kubeaid-config repository
+mkdir -p k8s/<cluster-name>/sealed-secrets/my-app
+kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+  --format yaml < my-secret.yaml > k8s/<cluster-name>/sealed-secrets/my-app/my-secret.yaml
+rm my-secret.yaml
 
-# Apply the sealed secret
-kubectl apply -f my-sealed-secret.yaml
+# Commit and push; the secrets ArgoCD app applies it
 ```
 
 ### Where Secrets Are Stored
@@ -143,7 +145,7 @@ kubectl apply -f my-sealed-secret.yaml
 Sealed secrets should be committed to your `kubeaid-config` repository:
 
 ```text
-k8s/<cluster-name>/sealed-secrets/<namespace>/<secret-name>.json
+k8s/<cluster-name>/sealed-secrets/<namespace>/<secret-name>.yaml
 ```
 
 ## Step 6: Configure Updates

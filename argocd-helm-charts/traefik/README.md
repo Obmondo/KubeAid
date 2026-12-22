@@ -78,7 +78,7 @@ Docs: <https://doc.traefik.io/traefik/https/tls/#client-authentication-mtls>. Th
 named `ca.crt` or `tls.ca`:
 
 ```sh
-kubectl create secret generic internalca-cert --namespace traefik --dry-run=client --from-file=/path/to/ca.crt -o yaml | kubeseal --controller-namespace system --controller-name sealed-secrets -o yaml
+kubectl create secret generic internalca-cert --namespace traefik --dry-run=client --from-file=/path/to/ca.crt -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller -o yaml
 ```
 
 Then reference it from `tlsOptions` in values:
