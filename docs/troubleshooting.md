@@ -45,7 +45,7 @@ moved to a different namespace will never decrypt.)
 
 ```bash
 # On the old cluster (or from an existing backup): back up the active sealing keys
-kubectl get secrets -n system -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
+kubectl get secrets -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
 
 # On the new cluster: restore them
 kubectl apply -f backup_key.yml

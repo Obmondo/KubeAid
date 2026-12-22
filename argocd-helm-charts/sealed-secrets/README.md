@@ -21,16 +21,15 @@ credentials, TLS certs, DB passwords). Sealed Secrets is what makes it safe to c
 
 ### A note on the controller namespace
 
-This chart's own `values.yaml` defaults `sealed-secrets.namespace` to `system`, which is what all the `kubeseal`
-and `kubectl` commands in this README use. Current `kubeaid-cli`-provisioned clusters override this and install the
-controller into a namespace literally named `sealed-secrets` (see `values-sealed-secrets.yaml.tmpl` in kubeaid-cli).
-Neither is `kube-system` — before running any command below, confirm the real namespace with:
+ClusterAid installs the controller as `sealed-secrets-controller` in the `sealed-secrets` namespace, and the commands
+in this README use that. Older clusters that run on this chart's own `values.yaml` default have it in `system`. Check
+yours with:
 
 ```sh
 kubectl get pods -A -l app.kubernetes.io/name=sealed-secrets
 ```
 
-and substitute it for `system` in the commands below if your cluster uses the `sealed-secrets` namespace instead.
+and use `--controller-namespace system` if that's where it runs.
 
 ## How to add a sealed secret
 
@@ -65,7 +64,7 @@ Using kubeseal, the secret can then be converted to a sealed secret.
 kubeseal --cert secret-certificate.pem <mysecret.json >mysealedsecret.json
 
 #for pulling public cert from service in cluster
-kubeseal --controller-namespace system --controller-name sealed-secrets < mysecret.json > mysealedsecret.json
+kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller < mysecret.json > mysealedsecret.json
 ```
 
 **mysecret.json** is your target secret file, which will generated to sealedsecret one (can be yaml format too)
@@ -79,7 +78,7 @@ You can use this f.ex to create sealed secrets for adding repos to ArgoCD.
 (If you are using a token, the scope has to include full repo privilges, and the UN can be any **non-empty** string):
 
   ```sh
-  kubectl create secret generic sample-git --namespace argocd --dry-run=client --from-literal=type='git' --from-literal=name='sample-git' --from-literal=url=https://gitlab.com/Obmondo/myreponame.git --from-literal=username='gitlab+deploy-token-20' --from-literal=password='lolpassword' --output yaml | yq eval '.metadata.labels.["argocd.argoproj.io/secret-type"]="repository"' - | yq eval '.metadata.annotations.["sealedsecrets.bitnami.com/managed"]="true"' - | yq eval '.metadata.annotations.["managed-by"]="argocd.argoproj.io"' - | kubeseal --controller-namespace system --controller-name sealed-secrets --format yaml - > argocdrepo-myreponame.yaml
+  kubectl create secret generic sample-git --namespace argocd --dry-run=client --from-literal=type='git' --from-literal=name='sample-git' --from-literal=url=https://gitlab.com/Obmondo/myreponame.git --from-literal=username='gitlab+deploy-token-20' --from-literal=password='lolpassword' --output yaml | yq eval '.metadata.labels.["argocd.argoproj.io/secret-type"]="repository"' - | yq eval '.metadata.annotations.["sealedsecrets.bitnami.com/managed"]="true"' - | yq eval '.metadata.annotations.["managed-by"]="argocd.argoproj.io"' - | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml - > argocdrepo-myreponame.yaml
   ```
 
 ### Important - verify
@@ -150,8 +149,8 @@ kubectl create secret generic example\
  --from-literal=password="super_secret_pass" \
  --from-literal=access-token="0123abcDEF" -o yaml | \
  kubeseal \
- --controller-namespace system \
- --controller-name sealed-secrets \
+ --controller-namespace sealed-secrets \
+ --controller-name sealed-secrets-controller \
  --namespace test -o yaml \
  --merge-into sealedSecret.yaml
 ```
@@ -167,7 +166,7 @@ We are basically backing up all the tls.crt & tls.key files of the cluster local
 
 ```sh
 # This would get all the tls secrets in the cluster from all the name spaces.
-kubectl get secrets -n system -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
+kubectl get secrets -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
 ```
 
 This would backup the ``tls.crt`` & ``tls.key`` in a yaml file locally.
@@ -185,12 +184,12 @@ kubectl apply -f backup_key.yml
 
 Run the commands from the velero pod in the cluster .
 
-We are backing up the system namespace which contains the sealed secrets if there is no shedule backup already present.
+We are backing up the sealed-secrets namespace which contains the sealed secrets if there is no shedule backup already present.
 If there is sheduled backup already present skip this command.
 
 ```sh
-# This would create backup of the sealesecret pod in system namespace.
-velero backup create <backup-name> --include-namespaces system --include-resources pods --selector sealedsecrets.bitnami.com/sealed-secrets-key=active
+# This would back up the sealing keys in the sealed-secrets namespace.
+velero backup create <backup-name> --include-namespaces sealed-secrets --include-resources secrets --selector sealedsecrets.bitnami.com/sealed-secrets-key=active
 ```
 
 Assuming we already have scheduled backup .
@@ -203,7 +202,7 @@ velero get backups
 Restore the backup with the name that is created/exists.
 
 ```sh
-velero restore create <restore-name> --include-namespaces system --include-resources pods --selector sealedsecrets.bitnami.com/sealed-secrets-key=active --from-backup <backup-name>
+velero restore create <restore-name> --include-namespaces sealed-secrets --include-resources secrets --selector sealedsecrets.bitnami.com/sealed-secrets-key=active --from-backup <backup-name>
 ```
 
 #### CronJob

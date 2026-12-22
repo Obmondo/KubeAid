@@ -77,7 +77,7 @@ sealed-secret named `openbao-unseal`, with the key file named
 ```sh
 openssl rand -out unseal-1.key 32
 kubectl create secret generic openbao-unseal -n openbao --dry-run=client -o yaml \
-  --from-file=unseal-1.key=unseal-1.key | kubeseal -o yaml > openbao-unseal.yaml
+  --from-file=unseal-1.key=unseal-1.key | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller -o yaml > openbao-unseal.yaml
 ```
 
 Mount it and add the seal to the Raft config above:
