@@ -380,6 +380,42 @@ spec:
                       type: object
                     nullable: true
                     type: array
+                  join_tokens:
+                    description: JoinTokens is a list of entries granting permissions
+                      on join tokens. It is valid only in role version v9 and above,
+                      and only under allow. A request is allowed when every system
+                      role on the token, and for Bot the bot it names, is granted
+                      for the request's verb by some entry. Entries from all of a
+                      user's roles are combined.  A role with JoinTokens can't also
+                      have an allow rule whose resources include "token" or "*". Deny
+                      rules for "token" still apply to these permissions.
+                    items:
+                      properties:
+                        bot_names:
+                          description: BotNames are the bots whose tokens the entry
+                            grants.  BotNames is required when Roles is exactly ["Bot"],
+                            and is not accepted otherwise. ["*"] grants join tokens
+                            for any bot, and must be the only value.
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                        roles:
+                          description: Roles are the system roles the entry grants.
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                        verbs:
+                          description: Verbs are the actions the entry grants on matching
+                            tokens. The accepted values are "create", "delete", "list",
+                            "read", or "update".
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                      type: object
+                    type: array
                   kubernetes_groups:
                     description: KubeGroups is a list of kubernetes groups
                     items:
@@ -1162,6 +1198,42 @@ spec:
                           type: array
                       type: object
                     nullable: true
+                    type: array
+                  join_tokens:
+                    description: JoinTokens is a list of entries granting permissions
+                      on join tokens. It is valid only in role version v9 and above,
+                      and only under allow. A request is allowed when every system
+                      role on the token, and for Bot the bot it names, is granted
+                      for the request's verb by some entry. Entries from all of a
+                      user's roles are combined.  A role with JoinTokens can't also
+                      have an allow rule whose resources include "token" or "*". Deny
+                      rules for "token" still apply to these permissions.
+                    items:
+                      properties:
+                        bot_names:
+                          description: BotNames are the bots whose tokens the entry
+                            grants.  BotNames is required when Roles is exactly ["Bot"],
+                            and is not accepted otherwise. ["*"] grants join tokens
+                            for any bot, and must be the only value.
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                        roles:
+                          description: Roles are the system roles the entry grants.
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                        verbs:
+                          description: Verbs are the actions the entry grants on matching
+                            tokens. The accepted values are "create", "delete", "list",
+                            "read", or "update".
+                          items:
+                            type: string
+                          nullable: true
+                          type: array
+                      type: object
                     type: array
                   kubernetes_groups:
                     description: KubeGroups is a list of kubernetes groups

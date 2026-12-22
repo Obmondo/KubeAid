@@ -22,7 +22,18 @@ spec:
 {{ tpl (.Files.Get "assets/common-egress-rules.yaml") . | indent 4 }}
   {{- end }}
   ingress:
+    {{- /*
+      Prometheus scrape. The rule is unrestricted by default;
+      prometheusExporter.networkPolicy.prometheusIngressFrom, when set, narrows it to the listed peers.
+      A template comment, so the default render stays identical to the chart without this value.
+    */}}
+    {{- $scrapeFrom := .Values.prometheusExporter.networkPolicy.prometheusIngressFrom | default list }}
     - ports:
-        - port: {{ .Values.prometheusExporter.service.port }}
+        - port: {{ .Values.prometheusExporter.service.targetPort }}
           protocol: TCP
+      {{- with $scrapeFrom }}
+      {{- include "kubescape-operator.validateIngressPeers" (dict "peers" . "path" "prometheusExporter.networkPolicy.prometheusIngressFrom") }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
 {{- end }}

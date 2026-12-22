@@ -26,6 +26,16 @@ rules:
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["create", "patch", "delete"]
+  {{- if eq .Values.capabilities.sandboxGateway "enable" }}
+  # The gateway's root CA, which only the operator reads.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ include "sandboxGateway.rootSecret" . | quote }}]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  {{- end }}
   {{- if .Values.nodeAgent.autoscaler.enabled }}
   # Node agent autoscaler needs to manage DaemonSets in the kubescape namespace
   - apiGroups: ["apps"]

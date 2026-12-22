@@ -28,6 +28,12 @@ spec:
         - port: {{ .Values.synchronizer.service.targetPort }}
           protocol: TCP
     {{- end }}
+    {{- if include "sandboxGateway.enabled" . }}
+    # Health probes of the sandbox gateway on the node address; ports-only because the node addresses vary.
+    - ports:
+        - port: {{ .Values.sandboxGateway.healthPort }}
+          protocol: TCP
+    {{- end }}
     {{- if .Values.configurations.otelUrl }}
     # OTLP export to configurations.otelUrl (gRPC 4317 / HTTP 4318). Ports-only
     # because otelUrl is an arbitrary host (often cross-namespace or external),

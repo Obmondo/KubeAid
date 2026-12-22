@@ -1,0 +1,89 @@
+{{- /*
+The containerd NRI default validator drop-in for the NRI start gate (owner
+decision D2): rendered from nodeAgent.sandboxPolicy.startGate.exemptionAnnotation
+so the runtime's tolerate_missing_plugins_annotation and node-agent's
+sandboxPolicyStartGateExemptionAnnotation come from one value. The chart writes
+nothing to the nodes: node provisioning applies this file.
+Table path and option names: containerd v2.2.10 docs/NRI.md ("Default
+Validator") and vendor/github.com/containerd/nri/plugins/default-validator
+(DefaultValidatorConfig); plugins/nri/plugin.go registers type
+io.containerd.nri.v1, ID nri. The validator runs only with enable = true.
+*/}}
+{{- $components := fromYaml (include "components" .) }}
+{{- $sandboxPolicy := default dict .Values.nodeAgent.sandboxPolicy }}
+{{- $startGate := default dict $sandboxPolicy.startGate }}
+{{- $key := toString (default "" $startGate.exemptionAnnotation) }}
+{{- /*
+additionalRequiredPlugins: the drop-in's required_plugins replaces the root
+config's list (mergo replaces a slice nested in the plugins map), so every
+other required NRI plugin must be listed here. NRI looks a required plugin up
+as <name> or <idx>-<name> (idx two digits, nri pkg/api ParsePluginName) and
+places no rule on <name>; the chart allows only a strict character set so the
+TOML array cannot break.
+*/}}
+{{- $extra := $startGate.additionalRequiredPlugins }}
+{{- if kindIs "invalid" $extra }}{{- $extra = list }}{{- end }}
+{{- if not (kindIs "slice" $extra) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.additionalRequiredPlugins must be a list of NRI plugin names, got %v" $extra) }}
+{{- end }}
+{{- if and $extra (not (and $sandboxPolicy.enabled $startGate.enabled $key)) }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.additionalRequiredPlugins is set, but it is rendered only into the containerd drop-in: set nodeAgent.sandboxPolicy.enabled, startGate.enabled and startGate.exemptionAnnotation too, or leave it empty" }}
+{{- end }}
+{{- $seen := dict }}
+{{- range $extra }}
+{{- if not (and (kindIs "string" .) (regexMatch "^([0-9]{2}-)?[a-z0-9][a-z0-9._-]*$" .)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.additionalRequiredPlugins: %q is not an NRI plugin name (<idx>-<name> with a two-digit idx, or <name>; lowercase letters, digits, '.', '_' and '-', starting with a letter or digit)" (toString .)) }}
+{{- end }}
+{{- if and (regexMatch "^[0-9]+-" .) (not (regexMatch "^[0-9]{2}-" .)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.additionalRequiredPlugins: %q looks like <idx>-<name> with a mistyped index: NRI plugin indexes are exactly two digits (for example 05-name)" .) }}
+{{- end }}
+{{- if regexMatch "^([0-9]{2}-)?kubescape-start-gate$" . }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.additionalRequiredPlugins must not list %q: the drop-in always requires 10-kubescape-start-gate" .) }}
+{{- end }}
+{{- if hasKey $seen . }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.additionalRequiredPlugins lists %q twice" .) }}
+{{- end }}
+{{- $_ := set $seen . true }}
+{{- end }}
+{{- if and $components.nodeAgent.enabled $sandboxPolicy.enabled $startGate.enabled $key }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.nodeAgent.name }}-containerd-nri-validator
+  namespace: {{ .Values.ksNamespace }}
+  annotations:
+    {{- include "kubescape-operator.annotations" (dict "Values" .Values) | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.nodeAgent.name "tier" .Values.global.namespaceTier) | nindent 4 }}
+data:
+  kubescape-start-gate.toml: |
+    # containerd (2.2.0 or later) NRI default validator for the kubescape NRI
+    # start gate, rendered by the kubescape-operator chart from
+    # nodeAgent.sandboxPolicy.startGate.exemptionAnnotation. Install it on each
+    # node (for example as /etc/containerd/conf.d/kubescape-start-gate.toml,
+    # imported by the main config) and restart containerd. Merged into the
+    # root config, and all three settings override the root's: required_plugins
+    # REPLACES any required_plugins list in the root config or in a drop-in
+    # imported earlier (it is not merged), so list any other required NRI
+    # plugin here too (chart value
+    # nodeAgent.sandboxPolicy.startGate.additionalRequiredPlugins; each one
+    # locks out unannotated pods while it is down, like the gate, and the
+    # annotation tolerates every required plugin, not only the gate), and a drop-in imported later that sets it replaces
+    # this list. The root config must not disable NRI
+    # ([plugins.'io.containerd.nri.v1.nri'] disable = true); this file cannot
+    # undo that. Install it only after node-agent with this key runs on every
+    # node and the bootstrap pods (CNI, kube-proxy, CoreDNS, CSI node plugins,
+    # static pod manifests) carry the annotation too. Remove it (then restart
+    # containerd) before turning the gate or sandboxPolicy off, disabling
+    # node-agent, changing the key, downgrading or uninstalling node-agent:
+    # see the chart README, "NRI start gate: containerd drop-in". No version line:
+    # containerd migrates a versionless drop-in to the root config's version
+    # (2 or 3; the table is the same in both), while a drop-in that declares
+    # a higher version than the root fails (containerd 2.3) or skips the
+    # root's migration (2.2).
+
+    [plugins.'io.containerd.nri.v1.nri'.default_validator]
+      enable = true
+      required_plugins = {{ prepend $extra "10-kubescape-start-gate" | toJson }}
+      tolerate_missing_plugins_annotation = {{ $key | quote }}
+{{- end }}

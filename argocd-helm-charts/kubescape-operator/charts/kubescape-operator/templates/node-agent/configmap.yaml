@@ -10,6 +10,178 @@
 {{- fail "Runtime detection is enabled, but the Runtime rule alert binding CRD is not configured to be created neither in the cluster scope nor namespace scope (set alertCRD.scopeClustered or alertCRD.scopeNamepaced)" }}
 {{- end }}
 {{- end }}
+{{- $dnsRuleForwarding := default dict .Values.nodeAgent.config.dnsRuleForwarding }}
+{{- $dnsRuleForwardingEnabled := $dnsRuleForwarding.enabled }}
+{{- if kindIs "invalid" $dnsRuleForwardingEnabled }}
+{{- $dnsRuleForwardingEnabled = false }}
+{{- else if not (kindIs "bool" $dnsRuleForwardingEnabled) }}
+{{- fail "nodeAgent.config.dnsRuleForwarding.enabled must be a boolean" }}
+{{- end }}
+{{- $dnsExcludedSuffixes := $dnsRuleForwarding.excludedSuffixes }}
+{{- if kindIs "invalid" $dnsExcludedSuffixes }}
+{{- $dnsExcludedSuffixes = list }}
+{{- end }}
+{{- if $dnsRuleForwardingEnabled }}
+{{- /* forwarded DNS queries reach the rule manager only, so they need runtime detection and the DNS tracer */}}
+{{- if ne .Values.capabilities.runtimeDetection "enable" }}
+{{- fail "nodeAgent.config.dnsRuleForwarding.enabled requires capabilities.runtimeDetection=enable" }}
+{{- end }}
+{{- if eq .Values.nodeAgent.config.tracers.dns "disable" }}
+{{- fail "nodeAgent.config.dnsRuleForwarding.enabled requires the DNS tracer (nodeAgent.config.tracers.dns=enable)" }}
+{{- end }}
+{{- if not (kindIs "slice" $dnsExcludedSuffixes) }}
+{{- fail "nodeAgent.config.dnsRuleForwarding.excludedSuffixes must be a list" }}
+{{- end }}
+{{- range $suffix := $dnsExcludedSuffixes }}
+{{- if not (kindIs "string" $suffix) }}
+{{- fail "nodeAgent.config.dnsRuleForwarding.excludedSuffixes must contain only strings" }}
+{{- end }}
+{{- end }}
+{{- if hasKey (default dict .Values.nodeAgent.config.extra) "dnsRuleForwarding" }}
+{{- fail "configure dnsRuleForwarding through nodeAgent.config.dnsRuleForwarding, not nodeAgent.config.extra.dnsRuleForwarding" }}
+{{- end }}
+{{- /* extra is emitted after the chart-managed keys, so it would silently override them */}}
+{{- range $key := list "runtimeDetectionEnabled" "dDns" }}
+{{- if hasKey (default dict $.Values.nodeAgent.config.extra) $key }}
+{{- fail (printf "nodeAgent.config.extra.%s conflicts with nodeAgent.config.dnsRuleForwarding.enabled=true; set the chart value instead" $key) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $hostSensorExcludedSensors := .Values.nodeAgent.config.hostSensor.excludedSensors }}
+{{- if kindIs "invalid" $hostSensorExcludedSensors }}
+{{- $hostSensorExcludedSensors = list }}
+{{- else if not (kindIs "slice" $hostSensorExcludedSensors) }}
+{{- fail "nodeAgent.config.hostSensor.excludedSensors must be a list" }}
+{{- end }}
+{{- /* node-agent refuses to start with an unknown name, so reject it here; these are the kinds of the host-data CRDs in templates/node-agent-crds */}}
+{{- $hostSensorKinds := list "OsReleaseFile" "KernelVersion" "LinuxSecurityHardeningStatus" "OpenPortsList" "LinuxKernelVariables" "KubeletInfo" "KubeProxyInfo" "ControlPlaneInfo" "CloudProviderInfo" "CNIInfo" }}
+{{- range $hostSensorExcludedSensors }}
+{{- if not (has . $hostSensorKinds) }}
+{{- fail (printf "nodeAgent.config.hostSensor.excludedSensors: unknown host sensor %q; valid sensors: %s" (toString .) (join ", " $hostSensorKinds)) }}
+{{- end }}
+{{- end }}
+{{- if and $hostSensorExcludedSensors (hasKey (default dict .Values.nodeAgent.config.extra) "hostSensorExcludedSensors") }}
+{{- fail "configure hostSensorExcludedSensors through nodeAgent.config.hostSensor.excludedSensors, not nodeAgent.config.extra.hostSensorExcludedSensors" }}
+{{- end }}
+{{- $sandboxPolicy := default dict .Values.nodeAgent.sandboxPolicy }}
+{{- $fileWrites := default dict $sandboxPolicy.fileWriteActivity }}
+{{- $startGate := default dict $sandboxPolicy.startGate }}
+{{- if not (or (kindIs "invalid" $startGate.enabled) (kindIs "bool" $startGate.enabled)) }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.enabled must be true or false" }}
+{{- end }}
+{{- if and $startGate.enabled (not $sandboxPolicy.enabled) }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.enabled requires nodeAgent.sandboxPolicy.enabled" }}
+{{- end }}
+{{- $exemption := $startGate.exemptionAnnotation }}
+{{- if not (or (kindIs "invalid" $exemption) (kindIs "string" $exemption)) }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.exemptionAnnotation must be a string (empty: no pod is exempt)" }}
+{{- else if ne (trim (toString (default "" $exemption))) (toString (default "" $exemption)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.exemptionAnnotation must not have surrounding whitespace, got %q" $exemption) }}
+{{- else if and $exemption (or (gt (len $exemption) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $exemption))) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.exemptionAnnotation must be a lowercase DNS subdomain of at most 63 characters (node-agent needs <key> and <key>/pod to be qualified annotation names), got %q" $exemption) }}
+{{- else if and $exemption (not $startGate.enabled) }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.exemptionAnnotation requires nodeAgent.sandboxPolicy.startGate.enabled (node-agent reads it only with the gate on)" }}
+{{- end }}
+{{- /* Refused whether or not sandboxPolicy is enabled: the chart validates these keys and renders them only through startGate. */}}
+{{- /* Startup taint (owner decisions D3/D4): provisioning puts <key>:NoSchedule on new nodes; node-agent
+     v0.3.426 and later remove it from their own Node on the gate's first Connected. The chart renders only
+     the key (sandboxPolicyStartGateStartupTaint) and node-agent's toleration. */}}
+{{- $taint := default dict $startGate.startupTaint }}
+{{- if not (or (kindIs "invalid" $taint.enabled) (kindIs "bool" $taint.enabled)) }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.startupTaint.enabled must be true or false" }}
+{{- end }}
+{{- if $taint.enabled }}
+{{- /* Needs sandboxPolicy only, as node-agent does: with the gate off, node-agent removes a stale taint at start (D3). */}}
+{{- if not $sandboxPolicy.enabled }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.startupTaint.enabled requires nodeAgent.sandboxPolicy.enabled" }}
+{{- end }}
+{{- $taintKey := $taint.key }}
+{{- if not (kindIs "string" $taintKey) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.startupTaint.key must be a string, got %v" $taintKey) }}
+{{- end }}
+{{- /* A taint key is a Kubernetes qualified name: an optional DNS subdomain prefix (at most 253 characters) and "/",
+     then a name of at most 63 characters (node-agent checks validation.IsQualifiedName). */}}
+{{- $parts := splitList "/" $taintKey }}
+{{- $taintName := last $parts }}
+{{- $taintPrefix := "" }}
+{{- if eq (len $parts) 2 }}{{- $taintPrefix = first $parts }}{{- end }}
+{{- if or (gt (len $parts) 2) (and (eq (len $parts) 2) (or (gt (len $taintPrefix) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $taintPrefix)))) (gt (len $taintName) 63) (not (regexMatch "^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$" $taintName)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.startupTaint.key must be a valid taint key (an optional lowercase DNS subdomain prefix and \"/\", then a name of at most 63 characters of letters, digits, '-', '_' and '.', starting and ending with a letter or digit), got %q" $taintKey) }}
+{{- end }}
+{{- $effect := $taint.effect }}
+{{- if kindIs "invalid" $effect }}{{- $effect = "NoSchedule" }}{{- end }}
+{{- if ne (toString $effect) "NoSchedule" }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.startupTaint.effect must be NoSchedule (node-agent removes only a NoSchedule startup taint; NoExecute would evict running pods), got %v" $effect) }}
+{{- end }}
+{{- end }}
+{{- range $key := list "sandboxPolicyStartGateEnabled" "sandboxPolicyStartGateExemptionAnnotation" "sandboxPolicyStartGateStartupTaint" }}
+{{- if hasKey (default dict $.Values.nodeAgent.config.extra) $key }}
+{{- fail (printf "configure %s through nodeAgent.sandboxPolicy.startGate, not nodeAgent.config.extra.%s" $key $key) }}
+{{- end }}
+{{- end }}
+{{- if $sandboxPolicy.enabled }}
+{{- /* node-agent v0.3.389 and later run the compiled-in exec product image and read neither sandboxPolicyImage
+     nor sandboxPolicyControlRoot; earlier releases refuse to start without them. A non-version tag counts as
+     current. */}}
+{{- $agentTag := first (splitList "@" (toString .Values.nodeAgent.image.tag)) }}
+{{- $agentVersion := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $agentTag }}
+{{- $legacyAgent := and $agentVersion (semverCompare "<0.3.389" $agentVersion) }}
+{{- if and $taint.enabled $agentVersion (semverCompare "<0.3.426" $agentVersion) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.startupTaint needs node-agent v0.3.426 or later (an older node-agent never removes the taint, so the nodes would take no new pods), got %s" $agentTag) }}
+{{- end }}
+{{- $image := toString (default "" $sandboxPolicy.image) }}
+{{- if ne (trim $image) $image }}
+{{- fail "nodeAgent.sandboxPolicy.image must not have leading or trailing whitespace" }}
+{{- end }}
+{{- if and $legacyAgent (not $image) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.image is required with node-agent %s (releases before v0.3.389 refuse to start without sandboxPolicyImage)" $agentTag) }}
+{{- end }}
+{{- range $name := list "containerdSocket" "controlRoot" }}
+{{- $path := toString (default "" (get $sandboxPolicy $name)) }}
+{{- if or (eq $name "containerdSocket") $legacyAgent (ne $path "") }}
+{{- if or (not (hasPrefix "/" $path)) (eq $path "/") (ne (trim $path) $path) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.%s must be an absolute path other than \"/\", got %q" $name $path) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $name := list "privilegeImage" "networkImage" "fileImage" }}
+{{- $sectionImage := get $sandboxPolicy $name }}
+{{- if not (or (kindIs "invalid" $sectionImage) (kindIs "string" $sectionImage)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.%s must be a string (empty turns the section off)" $name) }}
+{{- else if ne (trim (toString (default "" $sectionImage))) (toString (default "" $sectionImage)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.%s must not have surrounding whitespace, got %q" $name $sectionImage) }}
+{{- end }}
+{{- end }}
+{{- if not (or (kindIs "invalid" $sandboxPolicy.runtimeHelperExemption) (kindIs "bool" $sandboxPolicy.runtimeHelperExemption)) }}
+{{- fail "nodeAgent.sandboxPolicy.runtimeHelperExemption must be true or false" }}
+{{- end }}
+{{- $maxOwners := default 0 $sandboxPolicy.maxOwners }}
+{{- if not (or (kindIs "int" $maxOwners) (kindIs "int64" $maxOwners) (kindIs "float64" $maxOwners)) }}
+{{- fail "nodeAgent.sandboxPolicy.maxOwners must be a non-negative integer (0 keeps node-agent's default)" }}
+{{- else if or (lt (float64 $maxOwners) 0.0) (ne (float64 $maxOwners) (float64 (int64 $maxOwners))) }}
+{{- fail "nodeAgent.sandboxPolicy.maxOwners must be a non-negative integer (0 keeps node-agent's default)" }}
+{{- end }}
+{{- range $name := list "maxPathsPerContainerHour" "maxFilesPerDirectory" "maxContainersPerHour" }}
+{{- $v := get $fileWrites $name }}
+{{- if not (or (kindIs "invalid" $v) (kindIs "int" $v) (kindIs "int64" $v) (kindIs "float64" $v)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.fileWriteActivity.%s must be a positive integer" $name) }}
+{{- else if and (not (kindIs "invalid" $v)) (or (lt (float64 $v) 1.0) (ne (float64 $v) (float64 (int64 $v)))) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.fileWriteActivity.%s must be a positive integer" $name) }}
+{{- end }}
+{{- end }}
+{{- range $key := list "sandboxPolicyEnabled" "sandboxPolicyImage" "sandboxPolicyPrivilegeImage" "sandboxPolicyNetworkImage" "sandboxPolicyFileImage" "sandboxPolicyRuntimeHelperExemption" "sandboxPolicyContainerdSocket" "sandboxPolicyControlRoot" "sandboxPolicyMaxOwners" "sandboxPolicyFileWriteActivity" }}
+{{- if hasKey (default dict $.Values.nodeAgent.config.extra) $key }}
+{{- fail (printf "configure %s through nodeAgent.sandboxPolicy, not nodeAgent.config.extra.%s" $key $key) }}
+{{- end }}
+{{- end }}
+{{- if include "sandboxGateway.enabled" . }}
+{{- range $key, $_ := (default dict .Values.nodeAgent.config.extra) }}
+{{- if hasPrefix "sandboxPolicyGateway" $key }}
+{{- fail (printf "configure %s through sandboxGateway, not nodeAgent.config.extra.%s (the chart sets it when capabilities.sandboxGateway is enabled)" $key $key) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -32,8 +204,63 @@ data:
           "enabled": true,
           "socketPath": {{ printf "%s/events.sock" .Values.nodeAgent.gVisorStart.socketDirectory | toJson }},
           "runtimeEndpoint": {{ .Values.nodeAgent.gVisorStart.runtimeEndpoint | toJson }},
+          {{- if .Values.nodeAgent.gVisorStart.stopObservations }}
+          "stopObservations": true,
+          {{- end }}
           "runtimeHandler": {{ .Values.nodeAgent.gVisorStart.runtimeHandler | toJson }}
         },
+        {{- end }}
+        {{- if $sandboxPolicy.enabled }}
+        "sandboxPolicyEnabled": true,
+        "sandboxPolicyImage": {{ $sandboxPolicy.image | toJson }},
+        "sandboxPolicyPrivilegeImage": {{ default "" $sandboxPolicy.privilegeImage | toJson }},
+        "sandboxPolicyNetworkImage": {{ default "" $sandboxPolicy.networkImage | toJson }},
+        "sandboxPolicyFileImage": {{ default "" $sandboxPolicy.fileImage | toJson }},
+        "sandboxPolicyRuntimeHelperExemption": {{ default false $sandboxPolicy.runtimeHelperExemption }},
+        {{- if $startGate.enabled }}
+        "sandboxPolicyStartGateEnabled": true,
+        "sandboxPolicyStartGateExemptionAnnotation": {{ default "" $startGate.exemptionAnnotation | toJson }},
+        {{- end }}
+        {{- if $taint.enabled }}
+        "sandboxPolicyStartGateStartupTaint": {{ $taint.key | toJson }},
+        {{- end }}
+        "sandboxPolicyContainerdSocket": {{ $sandboxPolicy.containerdSocket | toJson }},
+        "sandboxPolicyControlRoot": {{ $sandboxPolicy.controlRoot | toJson }},
+        {{- if $fileWrites }}
+        "sandboxPolicyFileWriteActivity": {
+          {{- $first := true }}
+          {{- range $name := list "maxPathsPerContainerHour" "maxFilesPerDirectory" "maxContainersPerHour" }}
+          {{- if hasKey $fileWrites $name }}
+          {{- if not $first }},{{ end }}
+          {{ $name | toJson }}: {{ get $fileWrites $name | int64 }}
+          {{- $first = false }}
+          {{- end }}
+          {{- end }}
+        },
+        {{- end }}
+        {{- if $sandboxPolicy.maxOwners }}
+        "sandboxPolicyMaxOwners": {{ $sandboxPolicy.maxOwners | int64 }},
+        {{- end }}
+        {{- if include "sandboxGateway.enabled" . }}
+        {{- $gw := .Values.sandboxGateway }}
+        "sandboxPolicyGatewayEnabled": true,
+        "sandboxPolicyGatewayListenPort": {{ $gw.listenerPort | int }},
+        "sandboxPolicyGatewayHealthPort": {{ $gw.healthPort | int }},
+        "sandboxPolicyGatewayProcessorGID": {{ include "sandboxGateway.processorGID" . }},
+        "sandboxPolicyGatewayTrustNamespace": {{ .Values.ksNamespace | toJson }},
+        "sandboxPolicyGatewayProbeInterval": {{ $gw.gate.probeInterval | toJson }},
+        "sandboxPolicyGatewayProbeTimeout": {{ $gw.gate.probeTimeout | toJson }},
+        "sandboxPolicyGatewayHealthyFor": {{ $gw.gate.healthyFor | toJson }},
+        "sandboxPolicyGatewayCertificateMargin": {{ $gw.gate.certificateMargin | toJson }},
+        "sandboxPolicyGatewayProxyDeniedCIDRs": {{ default list $gw.outboundLimit.deniedCIDRs | toJson }},
+        "sandboxPolicyGatewayProxyNamespace": {{ .Values.ksNamespace | toJson }},
+        "sandboxPolicyGatewayProxyPodSelector": {{ include "sandboxGateway.podSelector" . | toJson }},
+        "sandboxPolicyGatewayProxyAllowedDestinations": {{ default list $gw.outboundLimit.allowedDestinations | toJson }},
+        {{- if include "sandboxGateway.netnsUpstream" . }}
+        "sandboxPolicyGatewayNetnsUpstream": true,
+        "sandboxPolicyGatewayNetnsLinkDir": {{ include "sandboxGateway.netnsLinkDir" . | toJson }},
+        {{- end }}
+        {{- end }}
         {{- end }}
         "applicationProfileServiceEnabled": {{ or $configurations.runtimeObservability (eq .Values.capabilities.relevancy "enable") }},
         "prometheusExporterEnabled": {{ eq .Values.nodeAgent.config.prometheusExporter "enable" }},
@@ -43,6 +270,9 @@ data:
         "malwareDetectionEnabled": {{ $gates.malwareDetectionEnabled }},
         "hostSensorEnabled": {{ .Values.nodeAgent.config.hostSensor.enabled }},
         "hostSensorInterval": "{{ .Values.nodeAgent.config.hostSensor.interval }}",
+        {{- with $hostSensorExcludedSensors }}
+        "hostSensorExcludedSensors": {{ . | toJson }},
+        {{- end }}
         "nodeProfileServiceEnabled": {{ $gates.nodeProfileServiceEnabled }},
         "networkStreamingEnabled": {{ $gates.networkStreamingEnabled }},
         "maxImageSize": {{ .Values.kubevuln.config.maxImageSize }},
@@ -84,6 +314,12 @@ data:
         "alertDeduplication": {
             "bypass": {{ .Values.nodeAgent.config.alertDeduplication.bypass }}
         },
+        {{- if $dnsRuleForwardingEnabled }}
+        "dnsRuleForwarding": {
+            "enabled": true,
+            "excludedSuffixes": {{ $dnsExcludedSuffixes | toJson }}
+        },
+        {{- end }}
         "dCapSys": {{ eq .Values.nodeAgent.config.tracers.capSys "disable" }},
         "dDns": {{ eq .Values.nodeAgent.config.tracers.dns "disable" }},
         "dExec": {{ eq .Values.nodeAgent.config.tracers.exec "disable" }},
