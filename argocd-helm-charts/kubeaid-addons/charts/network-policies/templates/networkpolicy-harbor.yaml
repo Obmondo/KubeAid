@@ -119,6 +119,10 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+    # Additional egress per cluster, from values. Empty by default. Each cluster
+    # lists what its own Harbor setup needs on top of the rules above.
+    # global.harbor.egress.fqdns: hosts outside the cluster (OIDC provider,
+    # other registries, webhook targets, object storage).
     {{- range ((.Values.global.harbor).egress).fqdns }}
     - toFQDNs:
         {{- if .matchPattern }}
@@ -133,6 +137,8 @@ spec:
               protocol: TCP
             {{- end }}
     {{- end }}
+    # global.harbor.egress.endpoints: pods inside the cluster, for example the
+    # ingress controller when a hostname Harbor calls is served by this cluster.
     {{- range ((.Values.global.harbor).egress).endpoints }}
     - toEndpoints:
         - matchLabels:
