@@ -1,0 +1,45 @@
+{{- if .Values.backend.split.relay.enabled }}
+{{- if and .Values.backend.split.relay.config.stun.enabled .Values.backend.split.relay.stunService.enabled }}
+{{- $values := .Values.backend.split.relay -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "netbird.componentName" (dict "root" . "component" "relay-stun") }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "relay") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "relay") | nindent 4 }}
+  {{- with $values.stunService.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $values.stunService.type }}
+  {{- with $values.stunService.loadBalancerClass }}
+  loadBalancerClass: {{ . | quote }}
+  {{- end }}
+  {{- if and (eq $values.stunService.type "LoadBalancer") $values.stunService.loadBalancerIP }}
+  loadBalancerIP: {{ $values.stunService.loadBalancerIP }}
+  {{- end }}
+  {{- if or (eq $values.stunService.type "LoadBalancer") (eq $values.stunService.type "NodePort") }}
+  externalTrafficPolicy: {{ $values.stunService.externalTrafficPolicy }}
+  {{- end }}
+  ports:
+    {{- range $values.config.stun.ports }}
+    - name: stun-{{ . }}
+      port: {{ . }}
+      targetPort: stun-{{ . }}
+      protocol: UDP
+      {{- if has $values.stunService.type (list "LoadBalancer" "NodePort") }}
+      {{- with get $values.stunService.nodePorts (toString .) }}
+      nodePort: {{ . }}
+      {{- end }}
+      {{- end }}
+    {{- end }}
+  selector:
+    {{- include "netbird.selectorLabels" (dict "root" . "component" "relay") | nindent 4 }}
+  {{- with $values.stunService.externalIPs }}
+  externalIPs:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

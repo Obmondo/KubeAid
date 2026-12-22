@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "description": "Shallow schema: rejects unknown top-level keys, such as the v1 management, signal and relay trees.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": { "type": "object" },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "edition": { "enum": ["community", "enterprise"] },
+    "enterprise": { "type": "object" },
+    "dashboard": {
+      "type": "object",
+      "description": "1.x dashboard.imagePullSecrets moved to dashboard.image.pullSecrets.",
+      "properties": { "imagePullSecrets": false }
+    },
+    "backend": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "split": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "management": { "type": "object" },
+            "signal": {
+              "type": "object",
+              "properties": {
+                "ingress": {
+                  "type": "object",
+                  "description": "signal.ingress is now signal.ingress.grpc, with signal.ingress.http beside it for the WebSocket proxy.",
+                  "properties": { "enabled": false, "className": false, "annotations": false, "hosts": false, "tls": false }
+                }
+              }
+            },
+            "relay": { "type": "object" }
+          }
+        }
+      }
+    },
+    "extraManifests": { "type": "array" },
+    "metrics": { "type": "object" }
+  }
+}
