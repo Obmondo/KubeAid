@@ -43,26 +43,6 @@ global:
       labels:
         "k8s:app.kubernetes.io/name": prometheus
 
-  # fqdns
-  # External FQDNs used in egress rules. Set in your private values file.
-  telegram:
-    # -- FQDN for Telegram API egress
-    url: ""
-
-  keycloak:
-    # -- FQDN for Keycloak egress
-    url: ""
-
-  grafana:
-    # -- FQDN for grafana.com plugin download egress
-    url: ""
-    # -- Enable CiliumNetworkPolicy for Grafana
-    netpol: false
-
-  googleStorage:
-    # -- FQDN for Google Cloud Storage egress
-    url: ""
-
   # postgresql
   # Provisions a CloudNativePG Cluster resource.
   # Requires the cloudnative-pg operator to be installed in the cluster.
@@ -479,9 +459,6 @@ global:
     # -- Provision a RabbitmqCluster resource.
     enabled: false
 
-    # -- Enable the RabbitMQ CiliumNetworkPolicy (requires global.netpol.enabled)
-    netpol: false
-
     # -- Name of the RabbitmqCluster resource
     instanceName: ""
 
@@ -508,9 +485,8 @@ global:
     # -- Provision a RedisReplication and a RedisSentinel.
     enabled: false
 
-    # -- Enable the CiliumNetworkPolicies for the Redis of this release
-    # (requires global.netpol.enabled): with enabled, the Redis and the
-    # Sentinels provisioned here; without it, the oncall Redis.
+    # -- Enable the CiliumNetworkPolicies for the Redis and the Sentinels
+    # provisioned here (requires global.netpol.enabled and enabled).
     netpol: false
 
     # -- Prefix of the resource names: <instanceName>-redis
@@ -568,14 +544,6 @@ global:
 
   # component netpols
   # Per-component CiliumNetworkPolicy flags. All require global.netpol.enabled: true.
-  engine:
-    # -- Enable CiliumNetworkPolicy for the oncall-engine component
-    netpol: false
-
-  celery:
-    # -- Enable CiliumNetworkPolicy for the oncall-celery component
-    netpol: false
-
   whoami:
     # -- Enable CiliumNetworkPolicy for whoami (allows ingress from Traefik on port 80)
     netpol: false
@@ -733,8 +701,6 @@ global:
   harbor:
     # Enable Harbor network policies
     netpol: false
-    # -- FQDN for Harbor egress (e.g. grafana plugin pull); set in your private values file
-    url: ""
 
   # sonarqube
   sonarqube:

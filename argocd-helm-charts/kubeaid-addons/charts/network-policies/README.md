@@ -22,15 +22,8 @@ global:
 
 ```yaml
 global:
-  rabbitmq:
-    netpol: true
   redis:
-    netpol: true
-  grafana:
-    netpol: true
-  engine:
-    netpol: true
-  celery:
+    enabled: true
     netpol: true
   whoami:
     netpol: true
