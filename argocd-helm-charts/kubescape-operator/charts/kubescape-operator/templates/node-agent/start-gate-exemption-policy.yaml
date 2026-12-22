@@ -1,0 +1,159 @@
+{{- /*
+Admission restriction on the NRI start gate's exemption annotation
+(nodeAgent.sandboxPolicy.startGate.exemptionAnnotation): node-agent's condition
+(1) under "Exempt pods" in its docs/features/sandbox-policy.md. Rendered only
+when the key is set; configmap.yaml validates the key and the gate settings.
+*/}}
+{{- $components := fromYaml (include "components" .) }}
+{{- $sandboxPolicy := default dict .Values.nodeAgent.sandboxPolicy }}
+{{- $startGate := default dict $sandboxPolicy.startGate }}
+{{- $key := toString (default "" $startGate.exemptionAnnotation) }}
+{{- if and $components.nodeAgent.enabled $sandboxPolicy.enabled $startGate.enabled $key }}
+{{- if not (semverCompare ">=1.30.0-0" .Capabilities.KubeVersion.Version) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.exemptionAnnotation requires Kubernetes 1.30 or newer (admissionregistration.k8s.io/v1 ValidatingAdmissionPolicy restricts who may set it); the target is %s" .Capabilities.KubeVersion.Version) }}
+{{- end }}
+{{- $policy := default dict $startGate.exemptionPolicy }}
+{{- $namespaces := $policy.allowedNamespaces }}
+{{- if kindIs "invalid" $namespaces }}
+{{- $namespaces = list }}
+{{- else if not (kindIs "slice" $namespaces) }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.exemptionPolicy.allowedNamespaces must be a list" }}
+{{- end }}
+{{- range $namespaces }}
+{{- if not (and (kindIs "string" .) (le (len .) 63) (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.exemptionPolicy.allowedNamespaces: %q is not a namespace name" (toString .)) }}
+{{- end }}
+{{- end }}
+{{- $accounts := $policy.allowedServiceAccounts }}
+{{- if kindIs "invalid" $accounts }}
+{{- $accounts = list }}
+{{- else if not (kindIs "slice" $accounts) }}
+{{- fail "nodeAgent.sandboxPolicy.startGate.exemptionPolicy.allowedServiceAccounts must be a list" }}
+{{- end }}
+{{- range $accounts }}
+{{- if not (and (kindIs "string" .) (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" .)) }}
+{{- fail (printf "nodeAgent.sandboxPolicy.startGate.exemptionPolicy.allowedServiceAccounts: %q is not <namespace>/<serviceaccount>" (toString .)) }}
+{{- end }}
+{{- end }}
+{{- $accounts = append $accounts (printf "%s/%s" .Values.ksNamespace .Values.nodeAgent.name) }}
+{{- /* kubescape storage carries <key>/pod (storage/deployment.yaml): node-agent waits for it before it registers the gate. */}}
+{{- if $components.storage.enabled }}
+{{- $accounts = append $accounts (printf "%s/%s" .Values.ksNamespace .Values.storage.name) }}
+{{- end }}
+{{- /* In autoscaler mode the operator carries <key>/pod (operator/deployment.yaml). Allowed whenever it is enabled, so turning autoscaler mode on later takes one upgrade; its service account is in ksNamespace, like node-agent's. */}}
+{{- if $components.operator.enabled }}
+{{- $accounts = append $accounts (printf "%s/%s" .Values.ksNamespace .Values.operator.name) }}
+{{- end }}
+{{- $accounts = $accounts | uniq }}
+{{- $name := printf "%s-start-gate-exemption" .Values.nodeAgent.name }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.nodeAgent.name "tier" .Values.global.namespaceTier) | nindent 4 }}
+spec:
+  # Fail: a request this policy cannot evaluate is denied. Every access to a
+  # field that a matched kind may lack is optional, so that a Binding (no
+  # spec) or a pod status write never errors.
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+    # The API server copies a Binding's annotations onto the pod at bind time
+    # (pods/binding and the legacy namespaced bindings resource share that
+    # write path), and the status strategy keeps metadata changes.
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["bindings", "pods/binding"]
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["UPDATE"]
+      resources: ["pods/status"]
+    - apiGroups: ["apps"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["deployments", "daemonsets", "statefulsets", "replicasets"]
+    - apiGroups: ["batch"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["jobs", "cronjobs"]
+  variables:
+  # The exemption key; the runtime and node-agent read <key>, <key>/pod and
+  # <key>/container.<name>.
+  - name: key
+    expression: {{ $key | toJson | quote }}
+  # The annotations of the pod (also for pods/status) or Binding, or of the
+  # pod template.
+  - name: annotations
+    expression: >-
+      object.kind in ['Pod', 'Binding'] ? object.metadata.?annotations.orValue({}) :
+      object.kind == 'CronJob' ? object.?spec.?jobTemplate.?spec.?template.?metadata.?annotations.orValue({}) :
+      object.?spec.?template.?metadata.?annotations.orValue({})
+  - name: oldAnnotations
+    expression: >-
+      oldObject == null ? {} :
+      oldObject.kind == 'Pod' ? oldObject.metadata.?annotations.orValue({}) :
+      oldObject.kind == 'CronJob' ? oldObject.?spec.?jobTemplate.?spec.?template.?metadata.?annotations.orValue({}) :
+      oldObject.?spec.?template.?metadata.?annotations.orValue({})
+  - name: exemptions
+    expression: >-
+      variables.annotations.filter(k, k == variables.key || k == variables.key + '/pod' ||
+      k.startsWith(variables.key + '/container.'))
+  # The service account the pod runs as, or the template's. A Binding has
+  # none: it is allowed only by namespace.
+  - name: serviceAccount
+    expression: >-
+      object.kind == 'Binding' ? '' :
+      object.kind == 'Pod' ? object.?spec.?serviceAccountName.orValue('default') :
+      object.kind == 'CronJob' ? object.?spec.?jobTemplate.?spec.?template.?spec.?serviceAccountName.orValue('default') :
+      object.?spec.?template.?spec.?serviceAccountName.orValue('default')
+  - name: oldServiceAccount
+    expression: >-
+      oldObject == null ? '' :
+      oldObject.kind == 'Pod' ? oldObject.?spec.?serviceAccountName.orValue('default') :
+      oldObject.kind == 'CronJob' ? oldObject.?spec.?jobTemplate.?spec.?template.?spec.?serviceAccountName.orValue('default') :
+      oldObject.?spec.?template.?spec.?serviceAccountName.orValue('default')
+  # The request sets an exemption: it adds or changes an exemption form, or
+  # moves an object that carries one to another service account. Removing an
+  # exemption, and updates that leave both unchanged, are not checked.
+  - name: setsExemption
+    expression: >-
+      variables.exemptions.size() > 0 && (oldObject == null ||
+      variables.serviceAccount != variables.oldServiceAccount ||
+      variables.exemptions.exists(k, !(k in variables.oldAnnotations) ||
+      variables.oldAnnotations[k] != variables.annotations[k]))
+  # A mirror pod, created by the kubelet for a static pod. The static pod runs
+  # from the node's manifest, not from this object, so denying it would only
+  # hide the pod from the API.
+  - name: mirrorPod
+    expression: >-
+      object.kind == 'Pod' && 'kubernetes.io/config.mirror' in variables.annotations &&
+      request.userInfo.username.startsWith('system:node:') &&
+      'system:nodes' in request.userInfo.?groups.orValue([])
+  - name: allowed
+    expression: >-
+      request.namespace in {{ $namespaces | toJson }} ||
+      (object.kind != 'Binding' && (request.namespace + '/' + variables.serviceAccount) in {{ $accounts | toJson }}) ||
+      variables.mirrorPod
+  validations:
+  - expression: "!variables.setsExemption || variables.allowed"
+    messageExpression: >-
+      'the NRI start gate exemption annotation ' + variables.key + ' (and its /pod and /container. forms) may be set only in the allowed namespaces or by the allowed service accounts; ' +
+      (object.kind == 'Binding' ? 'a pod binding in ' + request.namespace : request.namespace + '/' + variables.serviceAccount) + ' is not allowed'
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.nodeAgent.name "tier" .Values.global.namespaceTier) | nindent 4 }}
+spec:
+  policyName: {{ $name }}
+  validationActions: ["Deny"]
+{{- end }}

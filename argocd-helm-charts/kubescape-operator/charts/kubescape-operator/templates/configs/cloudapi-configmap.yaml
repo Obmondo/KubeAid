@@ -10,6 +10,8 @@
 {{- end }}
 {{- if not $cveMatchingMode }}{{- $cveMatchingMode = ternary "off" "adaptive" .Values.kubevuln.config.useDefaultMatchers }}{{- end }}
 {{- if not (has $cveMatchingMode (list "off" "on" "adaptive")) }}{{- fail (printf "kubevuln.config.cveMatchingMode must be one of off|on|adaptive, got %q" $cveMatchingMode) }}{{- end }}
+{{- $matchUpstreamKernelHeaders := .Values.kubevuln.config.matchUpstreamKernelHeaders }}
+{{- if not (or (kindIs "invalid" $matchUpstreamKernelHeaders) (kindIs "bool" $matchUpstreamKernelHeaders)) }}{{- fail (printf "kubevuln.config.matchUpstreamKernelHeaders must be true or false, got %v (%s)" $matchUpstreamKernelHeaders (kindOf $matchUpstreamKernelHeaders)) }}{{- end }}
 kind: ConfigMap
 apiVersion: v1
 metadata:
@@ -45,6 +47,9 @@ data:
       "useDefaultMatchers": {{ eq $cveMatchingMode "off" }},
 {{- if .Values.kubevuln.config.trustedVendors }}
       "trustedVendors": {{ .Values.kubevuln.config.trustedVendors | toJson }},
+{{- end }}
+{{- if $matchUpstreamKernelHeaders }}
+      "matchUpstreamKernelHeaders": true,
 {{- end }}
       "storeFilteredSbom": {{ or .Values.kubevuln.config.storeFilteredSboms (eq .Values.capabilities.syncSBOM "enable") }},
       "continuousPostureScan": {{ $configurations.continuousScan }},

@@ -216,6 +216,16 @@ spec:
       hostAliases:
 {{ toYaml .Values.hostAliases | indent 8 }}
     {{- end }}
+    {{- if and (eq .Values.dnsPolicy "None") (not (and .Values.dnsConfig .Values.dnsConfig.nameservers)) }}
+    {{- fail "dnsConfig.nameservers is required when dnsPolicy is None" }}
+    {{- end }}
+    {{- if .Values.dnsPolicy }}
+      dnsPolicy: {{ .Values.dnsPolicy | quote }}
+    {{- end }}
+    {{- if .Values.dnsConfig }}
+      dnsConfig:
+{{ toYaml .Values.dnsConfig | indent 8 }}
+    {{- end }}
     {{- if .Values.hostname }}
       hostname: {{ toYaml .Values.hostname }}
     {{- end }}

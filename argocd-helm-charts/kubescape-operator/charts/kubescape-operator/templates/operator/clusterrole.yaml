@@ -48,6 +48,24 @@ rules:
     resources: ["securityexceptions", "clustersecurityexceptions"]
     verbs: ["get", "list", "watch"]
   {{- end }}
+  {{- if eq .Values.capabilities.sandboxGateway "enable" }}
+  # Trust webhook: pods are prepared when a policy object with an http section selects them.
+  - apiGroups: ["kubescape.io"]
+    resources: ["sandboxpolicies", "clustersandboxpolicies"]
+    verbs: ["get", "list", "watch"]
+  # Bundle sync: the trust bundle ConfigMap in each covered namespace, created when missing.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ .Values.sandboxGateway.trustWebhook.bundleConfigMap | quote }}]
+    verbs: ["get", "list", "watch", "update"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  # Intermediate signing: the node controller's projected token.
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  {{- end }}
   {{- if eq .Values.capabilities.remediation "enable" }}
   # Post-scan remediation (opt-in). These mutating verbs are granted only when
   # capabilities.remediation is enabled; the default install stays read-only.

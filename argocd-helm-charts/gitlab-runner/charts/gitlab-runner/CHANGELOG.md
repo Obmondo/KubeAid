@@ -1,3 +1,11 @@
+## v0.96.0 (2026-12-16)
+
+### New features
+
+- Update GitLab Runner version to v19.7.0
+- Enable Software Factory [!568](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/568)
+- Add dnsPolicy and dnsConfig for the runner manager pod [!567](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/567) (Shubh Mehta @shubhmehta942)
+
 ## v0.95.2 (2026-12-03)
 
 ### New features
@@ -25,6 +33,18 @@
 ### Other changes
 
 - Add support for Kubernetes user namespaces (closes #440) [!565](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/565) (Manish Kumar @manishpatel00)
+
+## v0.94.5 (2026-12-03)
+
+### New features
+
+- Update GitLab Runner version to v19.5.5
+
+## v0.94.4 (2026-11-25)
+
+### New features
+
+- Update GitLab Runner version to v19.5.4
 
 ## v0.94.3 (2026-11-06)
 
@@ -60,6 +80,18 @@
 
 - feat: add livenessProbe.enabled to turn off the check-live probe [!558](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/558)
 
+## v0.93.5 (2026-12-03)
+
+### New features
+
+- Update GitLab Runner version to v19.4.6
+
+## v0.93.4 (2026-11-25)
+
+### New features
+
+- Update GitLab Runner version to v19.4.5
+
 ## v0.93.3 (2026-11-06)
 
 ### New features
@@ -77,6 +109,12 @@
 ### New features
 
 - Update GitLab Runner version to v19.4.0
+
+## v0.92.7 (2026-12-03)
+
+### New features
+
+- Update GitLab Runner version to v19.3.7
 
 ## v0.92.6 (2026-11-06)
 
@@ -108,6 +146,12 @@
 
 - Update GitLab Runner version to v19.3.0
 - feat: add support for initContainers in deployment. [!537](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/merge_requests/537) (David Steinkopff @zeitiger)
+
+## v0.91.7 (2026-12-03)
+
+### New features
+
+- Update GitLab Runner version to v19.2.7
 
 ## v0.91.4 (2026-09-15)
 

@@ -46,14 +46,7 @@ spec:
         kubescape.io/tier: "core"
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       securityContext:
         seccompProfile:
@@ -122,7 +115,7 @@ spec:
         {{- end }}
         {{- range .Values.kubescape.env }}
         - name: {{ .name }}
-          value: "{{ .value }}"
+          value: {{ include "kubescape-operator.envValue" .value }}
         {{- end }}
 
         {{- /* Check configuration to use a Secret if provided */}}

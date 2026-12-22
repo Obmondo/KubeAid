@@ -25,7 +25,33 @@ data:
       "defaultMaxObjectSize": {{ .Values.storage.defaultMaxObjectSize }},
       "maxContainerProfileSize": {{ .Values.storage.maxContainerProfileSize }},
       {{- if (.Values.storage.mcp).enabled }}
-      "mcp": {"enabled": true},
+      {{- $mcp := dict "enabled" true }}
+      {{- with include "storage.mcpDuration" (list "callTimeout" (.Values.storage.mcp).callTimeout) }}
+      {{- $_ := set $mcp "callTimeout" . }}
+      {{- end }}
+      {{- with (.Values.storage.mcp).maxResponseBytes }}
+      {{- if lt (int64 .) 1 }}
+      {{- fail (printf "storage.mcp.maxResponseBytes must be a positive number of bytes, got %v" .) }}
+      {{- end }}
+      {{- $_ := set $mcp "maxResponseBytes" (int64 .) }}
+      {{- end }}
+      {{- with (.Values.storage.mcp).maxRunning }}
+      {{- if not (regexMatch "^[1-9][0-9]*$" (toString .)) }}
+      {{- fail (printf "storage.mcp.maxRunning must be a whole number of at least 1, got %v" .) }}
+      {{- end }}
+      {{- $_ := set $mcp "maxRunning" (int64 .) }}
+      {{- end }}
+      {{- $maxWaiting := (.Values.storage.mcp).maxWaiting }}
+      {{- if not (or (kindIs "invalid" $maxWaiting) (eq (toString $maxWaiting) "")) }}
+      {{- if not (regexMatch "^[0-9]+$" (toString $maxWaiting)) }}
+      {{- fail (printf "storage.mcp.maxWaiting must be a whole number of 0 or more, got %v" $maxWaiting) }}
+      {{- end }}
+      {{- $_ := set $mcp "maxWaiting" (int64 $maxWaiting) }}
+      {{- end }}
+      {{- with include "storage.mcpDuration" (list "maxWait" (.Values.storage.mcp).maxWait) }}
+      {{- $_ := set $mcp "maxWait" . }}
+      {{- end }}
+      "mcp": {{ $mcp | toJson }},
       {{- end }}
       "queueManagerEnabled": {{ .Values.storage.queueManagerEnabled }},
       "kindQueues": {{ .Values.storage.kindQueues | toJson }},

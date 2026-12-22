@@ -16,22 +16,23 @@ apiVersion: batch/v1
         spec:
           template:
             metadata:
+              {{- with .Values.registryScanScheduler.podAnnotations }}
+              annotations:
+                {{- range $key, $value := . }}
+                {{ $key | toYaml }}: {{ $value | toString | quote }}
+                {{- end }}
+              {{- end }}
+              {{- /* armo.tier selects the template the operator re-renders this schedule from, so the fixed labels win over podLabels with the same key. */}}
               labels:
-                armo.tier: "registry-scan"
-                kubescape.io/tier: "core"
+                {{- range $key, $value := merge (dict "armo.tier" "registry-scan" "kubescape.io/tier" "core") (.Values.registryScanScheduler.podLabels | default dict) }}
+                {{ $key | toYaml }}: {{ $value | toString | quote }}
+                {{- end }}
             spec:
               securityContext:
                 seccompProfile:
                   type: RuntimeDefault
               {{- if .Values.imagePullSecrets }}
-              imagePullSecrets:
-              {{- if kindIs "string" .Values.imagePullSecrets }}
-              - name: {{ .Values.imagePullSecrets }}
-              {{- else }}
-              {{- range .Values.imagePullSecrets }}
-              - name: {{ . }}
-              {{- end }}
-              {{- end }}
+              {{- include "kubescape-operator.imagePullSecrets" . | nindent 14 }}
               {{- end }}
               containers:
               - name: {{ .Values.registryScanScheduler.name }}
@@ -92,6 +93,9 @@ apiVersion: batch/v1
               {{- toYaml .Values.registryScanScheduler.tolerations | nindent 16 }}
               {{- else if .Values.customScheduling.tolerations }}
               {{- toYaml .Values.customScheduling.tolerations | nindent 16 }}
+              {{- end }}
+              {{- with include "kubescape-operator.priorityClassName" (dict "component" .Values.registryScanScheduler "global" .Values.customScheduling) | trim }}
+              {{- . | nindent 14 }}
               {{- end }}
               volumes:
                 - name: "request-body-volume" # placeholder

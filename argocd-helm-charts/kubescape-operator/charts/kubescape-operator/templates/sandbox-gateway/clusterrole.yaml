@@ -1,0 +1,34 @@
+{{- if eq .Values.capabilities.sandboxGateway "enable" }}
+# The gateway pods' role, and the only role that may write SandboxGatewayNodeStatus.
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: {{ .Values.sandboxGateway.name }}
+  annotations:
+    {{- include "kubescape-operator.annotations" (dict "Values" .Values) | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.sandboxGateway.name "tier" .Values.global.namespaceTier) | nindent 4 }}
+rules:
+- apiGroups: ["kubescape.io"]
+  resources: ["sandboxgatewaynodestatuses"]
+  verbs: ["get", "create"]
+- apiGroups: ["kubescape.io"]
+  resources: ["sandboxgatewaynodestatuses/status"]
+  verbs: ["update"]
+# Policy informers of the processor and of the node controller's node view.
+- apiGroups: ["kubescape.io"]
+  resources: ["sandboxpolicies", "clustersandboxpolicies"]
+  verbs: ["get", "list", "watch"]
+# Node view: the pods on this node (field selector) and their namespaces' labels.
+- apiGroups: [""]
+  resources: ["pods", "namespaces"]
+  verbs: ["list", "watch"]
+# The ARMO processor reads each uploading pod's UID and labels.
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get"]
+# Owner reference of the node's status object.
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get"]
+{{- end }}

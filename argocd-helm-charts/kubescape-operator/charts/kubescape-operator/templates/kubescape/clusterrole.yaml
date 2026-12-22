@@ -75,7 +75,8 @@ rules:
   resources: ["Ingress"]
   verbs: ["get", "watch", "list"]
 - apiGroups: ["gateway.networking.k8s.io"]
-  resources: ["httproutes","gateways","gatewayclasses","tcproutes","tlsroutes","udproutes"]
+  # C-0266 reads referencegrants to resolve a route's backends in other namespaces.
+  resources: ["httproutes","gateways","gatewayclasses","tcproutes","tlsroutes","udproutes","referencegrants"]
   verbs: ["get", "watch", "list"]
 - apiGroups: ["spdx.softwarecomposition.kubescape.io"]
   resources: ["workloadconfigurationscans", "workloadconfigurationscansummaries"]
@@ -86,7 +87,8 @@ rules:
   resources: ["servicesscanresults"]
   verbs: ["get", "watch", "list"]
 {{- if eq .Values.capabilities.agentRuntimePosture "enable" }}
-# Sandbox, SandboxTemplate, and WorkerPool are scanned for Agent Runtime posture controls.
+# Sandbox, SandboxTemplate, WorkerPool, and the Kagent RemoteMCPServer, Harness, and
+# SandboxTemplate kinds are scanned for Agent Runtime posture controls.
 # Keep these permissions opt-in for clusters that use Agent Runtime resources.
 - apiGroups: ["agents.x-k8s.io"]
   resources: ["sandboxes"]
@@ -96,6 +98,9 @@ rules:
   verbs: ["get", "list", "watch"]
 - apiGroups: ["ate.dev"]
   resources: ["workerpools"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["api.kagent.dev"]
+  resources: ["remotemcpservers", "harnesses", "sandboxtemplates"]
   verbs: ["get", "list", "watch"]
 {{- end }}
 {{- if eq .Values.capabilities.riskAcceptance "enable" }}

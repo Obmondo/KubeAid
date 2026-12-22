@@ -1,0 +1,16 @@
+{{- if include "sandboxGateway.enabled" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.sandboxGateway.name }}-envoy
+  namespace: {{ .Values.ksNamespace }}
+  annotations:
+    {{- include "kubescape-operator.annotations" (dict "Values" .Values) | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.sandboxGateway.name "tier" .Values.global.namespaceTier) | nindent 4 }}
+data:
+  envoy.yaml: |
+    {{- .Files.Get "assets/sandbox-gateway-envoy.yaml" | nindent 4 }}
+  run-envoy.sh: |
+    {{- .Files.Get "assets/sandbox-gateway-run-envoy.sh" | nindent 4 }}
+{{- end }}
