@@ -29,217 +29,205 @@ externalDatabases:
 
 netbird:
   fullnameOverride: netbird
-  management:
-    # Keep at 1: management generates its WireGuard key in-process on startup
-    # (NewTimeBasedAuthSecretsManager -> wgtypes.GeneratePrivateKey) and never persists it.
-    # A second replica has a different key, so a peer that fetched the key from one pod
-    # fails against the other: "error while decrypting peer's message with Wireguard
-    # public key". Upstream HA for management is an enterprise-licensed feature.
-    replicaCount: 1
-    configmap: |-
-      {
-        "Stuns": [
+  backend:
+    split:
+      management:
+        overrideConfig: |-
           {
-            "Proto": "udp",
-            "URI": "{{ .STUN_SERVER }}",
-            "Username": "",
-            "Password": ""
-          }
-        ],
-        "TURNConfig": {
-          "TimeBasedCredentials": false,
-          "CredentialsTTL": "12h0m0s",
-          "Secret": "secret",
-          "Turns": [
-            {
-              "Proto": "udp",
-              "URI": "{{ .TURN_SERVER }}",
-              "Username": "{{ .TURN_SERVER_USER }}",
-              "Password": "{{ .TURN_SERVER_PASSWORD }}"
+            "Stuns": [
+              {
+                "Proto": "udp",
+                "URI": "{{ .STUN_SERVER }}",
+                "Username": "",
+                "Password": ""
+              }
+            ],
+            "TURNConfig": {
+              "TimeBasedCredentials": false,
+              "CredentialsTTL": "12h0m0s",
+              "Secret": "secret",
+              "Turns": [
+                {
+                  "Proto": "udp",
+                  "URI": "{{ .TURN_SERVER }}",
+                  "Username": "{{ .TURN_SERVER_USER }}",
+                  "Password": "{{ .TURN_SERVER_PASSWORD }}"
+                }
+              ]
+            },
+            "Relay": {
+              "Addresses": ["rels://vpn.example.com:443/relay"],
+              "CredentialsTTL": "24h",
+              "Secret": "{{ .RELAY_PASSWORD }}"
+            },
+            "Signal": {
+              "Proto": "https",
+              "URI": "vpn.example.com:443",
+              "Username": "",
+              "Password": ""
+            },
+            "Datadir": "/var/lib/netbird/",
+            "DataStoreEncryptionKey": "{{ .DATASTORE_ENCRYPTION_KEY }}",
+            "HttpConfig": {
+              "LetsEncryptDomain": "",
+              "CertFile": "",
+              "CertKey": "",
+              "AuthAudience": "{{ .IDP_CLIENT_ID }}",
+              "AuthIssuer": "https://keycloak.example.com/auth/realms/netbird",
+              "AuthUserIDClaim": "",
+              "AuthKeysLocation": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/certs",
+              "OIDCConfigEndpoint": "https://keycloak.example.com/auth/realms/netbird/.well-known/openid-configuration",
+              "IdpSignKeyRefreshEnabled": false
+            },
+            "IdpManagerConfig": {
+              "ManagerType": "keycloak",
+              "ClientConfig": {
+                "Issuer": "https://keycloak.example.com/auth/realms/netbird/.well-known/openid-configuration",
+                "TokenEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/token",
+                "ClientID": "{{ .IDP_CLIENT_MGMT_ID }}",
+                "ClientSecret": "{{ .IDP_CLIENT_MGMT_SECRET }}",
+                "GrantType": "client_credentials"
+              },
+              "ExtraConfig": {
+                "Password": "{{ .IDP_SERVICE_ACCOUNT_PASSWORD }}",
+                "Username": "{{ .IDP_SERVICE_ACCOUNT_USER }}",
+                "AdminEndpoint": "https://keycloak.example.com/auth/admin/realms/netbird"
+              },
+              "KeycloakClientCredentials": null
+            },
+            "DeviceAuthorizationFlow": {
+              "Provider": "hosted",
+              "ProviderConfig": {
+                "ClientID": "{{ .IDP_CLIENT_ID }}",
+                "ClientSecret": "",
+                "Domain": "keycloak.example.com",
+                "Audience": "{{ .IDP_CLIENT_ID }}",
+                "TokenEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/token",
+                "DeviceAuthEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/auth/device",
+                "AuthorizationEndpoint": "",
+                "Scope": "openid",
+                "UseIDToken": false,
+                "RedirectURLs": null
+              }
+            },
+            "PKCEAuthorizationFlow": {
+              "ProviderConfig": {
+                "ClientID": "{{ .IDP_CLIENT_ID }}",
+                "ClientSecret": "",
+                "Domain": "keycloak.example.com",
+                "Audience": "{{ .IDP_CLIENT_ID }}",
+                "TokenEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/token",
+                "DeviceAuthEndpoint": "",
+                "AuthorizationEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/auth",
+                "Scope": "openid profile email offline_access api",
+                "UseIDToken": false,
+                "RedirectURLs": ["http://localhost:53000"]
+              }
+            },
+            "StoreConfig": {
+              "Engine": "postgres"
+            },
+            "ReverseProxy": {
+              "TrustedHTTPProxies": null,
+              "TrustedHTTPProxiesCount": 0,
+              "TrustedPeers": null
             }
-          ]
-        },
-        "Relay": {
-          "Addresses": ["rels://vpn.example.com:443/relay"],
-          "CredentialsTTL": "24h",
-          "Secret": "{{ .RELAY_PASSWORD }}"
-        },
-        "Signal": {
-          "Proto": "https",
-          "URI": "vpn.example.com:443",
-          "Username": "",
-          "Password": ""
-        },
-        "Datadir": "/var/lib/netbird/",
-        "DataStoreEncryptionKey": "{{ .DATASTORE_ENCRYPTION_KEY }}",
-        "HttpConfig": {
-          "LetsEncryptDomain": "",
-          "CertFile": "",
-          "CertKey": "",
-          "AuthAudience": "{{ .IDP_CLIENT_ID }}",
-          "AuthIssuer": "https://keycloak.example.com/auth/realms/netbird",
-          "AuthUserIDClaim": "",
-          "AuthKeysLocation": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/certs",
-          "OIDCConfigEndpoint": "https://keycloak.example.com/auth/realms/netbird/.well-known/openid-configuration",
-          "IdpSignKeyRefreshEnabled": false
-        },
-        "IdpManagerConfig": {
-          "ManagerType": "keycloak",
-          "ClientConfig": {
-            "Issuer": "https://keycloak.example.com/auth/realms/netbird/.well-known/openid-configuration",
-            "TokenEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/token",
-            "ClientID": "{{ .IDP_CLIENT_MGMT_ID }}",
-            "ClientSecret": "{{ .IDP_CLIENT_MGMT_SECRET }}",
-            "GrantType": "client_credentials"
-          },
-          "ExtraConfig": {
-            "Password": "{{ .IDP_SERVICE_ACCOUNT_PASSWORD }}",
-            "Username": "{{ .IDP_SERVICE_ACCOUNT_USER }}",
-            "AdminEndpoint": "https://keycloak.example.com/auth/admin/realms/netbird"
-          },
-          "KeycloakClientCredentials": null
-        },
-        "DeviceAuthorizationFlow": {
-          "Provider": "hosted",
-          "ProviderConfig": {
-            "ClientID": "{{ .IDP_CLIENT_ID }}",
-            "ClientSecret": "",
-            "Domain": "keycloak.example.com",
-            "Audience": "{{ .IDP_CLIENT_ID }}",
-            "TokenEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/token",
-            "DeviceAuthEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/auth/device",
-            "AuthorizationEndpoint": "",
-            "Scope": "openid",
-            "UseIDToken": false,
-            "RedirectURLs": null
           }
-        },
-        "PKCEAuthorizationFlow": {
-          "ProviderConfig": {
-            "ClientID": "{{ .IDP_CLIENT_ID }}",
-            "ClientSecret": "",
-            "Domain": "keycloak.example.com",
-            "Audience": "{{ .IDP_CLIENT_ID }}",
-            "TokenEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/token",
-            "DeviceAuthEndpoint": "",
-            "AuthorizationEndpoint": "https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/auth",
-            "Scope": "openid profile email offline_access api",
-            "UseIDToken": false,
-            "RedirectURLs": ["http://localhost:53000"]
-          }
-        },
-        "StoreConfig": {
-          "Engine": "postgres"
-        },
-        "ReverseProxy": {
-          "TrustedHTTPProxies": null,
-          "TrustedHTTPProxiesCount": 0,
-          "TrustedPeers": null
-        }
-      }
+        config:
+          # overrideConfig replaces the rest of this tree, but the dashboard still
+          # reads this flag to choose its login redirect URLs.
+          embeddedIdp:
+            enabled: false
+        server:
+          singleAccountModeDomain: vpn.example.com
+        log:
+          level: debug
+        image:
+          tag: 0.76.1
+        persistence:
+          enabled: false
+        envFromSecret:
+          NETBIRD_STORE_ENGINE_POSTGRES_DSN: netbird/postgresDSN
+          STUN_SERVER: netbird/stunServer
+          TURN_SERVER: netbird/turnServer
+          TURN_SERVER_USER: netbird/turnServerUser
+          TURN_SERVER_PASSWORD: netbird/turnServerPassword
+          RELAY_PASSWORD: netbird/relayPassword
+          IDP_CLIENT_ID: netbird/idpClientID
+          IDP_CLIENT_MGMT_ID: netbird/idpClientMgmtID
+          IDP_CLIENT_MGMT_SECRET: netbird/idpClientMgmtSecret
+          IDP_SERVICE_ACCOUNT_USER: netbird/idpServiceAccountUser
+          IDP_SERVICE_ACCOUNT_PASSWORD: netbird/idpServiceAccountPassword
+          DATASTORE_ENCRYPTION_KEY: netbird/datastoreEncryptionKey
+        service:
+          grpcAnnotations:
+            traefik.ingress.kubernetes.io/service.serversscheme: h2c
+        ingress:
+          grpc:
+            enabled: true
+            className: traefik-cert-manager
+            tls:
+              - hosts:
+                  - vpn.example.com
+                secretName: vpn.example.com
+            hosts:
+              - host: vpn.example.com
+                paths:
+                  - path: /management
+                    pathType: ImplementationSpecific
+          http:
+            enabled: true
+            className: traefik-cert-manager
+            tls:
+              - hosts:
+                  - vpn.example.com
+                secretName: vpn.example.com
+            hosts:
+              - host: vpn.example.com
+                paths:
+                  - path: /api
+                    pathType: ImplementationSpecific
 
-    podCommand:
-      args:
-        - --port=80
-        - --log-file=console
-        - --log-level=debug
-        - --disable-anonymous-metrics=false
-        - --single-account-mode-domain=vpn.example.com
-        - --dns-domain=netbird.selfhosted
-    image:
-      tag: 0.76.1
-    persistentVolume:
-      enabled: false
-    envFromSecret:
-      NETBIRD_STORE_ENGINE_POSTGRES_DSN: netbird/postgresDSN
-      STUN_SERVER: netbird/stunServer
-      TURN_SERVER: netbird/turnServer
-      TURN_SERVER_USER: netbird/turnServerUser
-      TURN_SERVER_PASSWORD: netbird/turnServerPassword
-      RELAY_PASSWORD: netbird/relayPassword
-      IDP_CLIENT_ID: netbird/idpClientID
-      IDP_CLIENT_MGMT_ID: netbird/idpClientMgmtID
-      IDP_CLIENT_MGMT_SECRET: netbird/idpClientMgmtSecret
-      IDP_SERVICE_ACCOUNT_USER: netbird/idpServiceAccountUser
-      IDP_SERVICE_ACCOUNT_PASSWORD: netbird/idpServiceAccountPassword
-      DATASTORE_ENCRYPTION_KEY: netbird/datastoreEncryptionKey
-    useBackwardsGrpcService: true
-    serviceGrpc:
-      annotations:
-        traefik.ingress.kubernetes.io/service.serversscheme: h2c
-    ingressGrpc:
-      enabled: true
-      className: traefik-cert-manager
-      tls:
-        - hosts:
-            - vpn.example.com
-          secretName: vpn.example.com
-      hosts:
-        - host: vpn.example.com
-          paths:
-            - path: /management
-              pathType: ImplementationSpecific
-    ingress:
-      enabled: true
-      className: traefik-cert-manager
-      tls:
-        - hosts:
-            - vpn.example.com
-          secretName: vpn.example.com
-      hosts:
-        - host: vpn.example.com
-          paths:
-            - path: /api
-              pathType: ImplementationSpecific
+      signal:
+        image:
+          tag: 0.76.1
+        service:
+          grpcAnnotations:
+            traefik.ingress.kubernetes.io/service.serversscheme: h2c
+        ingress:
+          grpc:
+            enabled: true
+            className: traefik-cert-manager
+            tls:
+              - hosts:
+                  - vpn.example.com
+                secretName: vpn.example.com
+            hosts:
+              - host: vpn.example.com
+                paths:
+                  - path: /signalexchange
+                    pathType: ImplementationSpecific
 
-  signal:
-    # Keep at 1: signal keeps its connected-peer registry in an in-memory sync.Map with
-    # no shared state, and only looks the destination peer up locally, so peers registered
-    # on different replicas can never exchange offers.
-    replicaCount: 1
-    image:
-      tag: 0.76.1
-    service:
-      annotations:
-        traefik.ingress.kubernetes.io/service.serversscheme: h2c
-    ingress:
-      enabled: true
-      className: traefik-cert-manager
-      tls:
-        - hosts:
-            - vpn.example.com
-          secretName: vpn.example.com
-      hosts:
-        - host: vpn.example.com
-          paths:
-            - path: /signalexchange
-              pathType: ImplementationSpecific
-
-  relay:
-    # Keep at 1: each relay keeps its connected peers in an in-memory map and every replica
-    # advertises the same NB_EXPOSED_ADDRESS, so two peers can land on different pods and
-    # never reach each other. A multi-relay setup needs one distinct address per instance.
-    replicaCount: 1
-    image:
-      tag: 0.76.1
-    env:
-      NB_LOG_LEVEL: info
-      NB_LISTEN_ADDRESS: ":33080"
-      NB_EXPOSED_ADDRESS: rels://vpn.example.com:443/relay
-    envFromSecret:
-      NB_AUTH_SECRET: netbird/relayPassword
-    ingress:
-      enabled: true
-      className: traefik-cert-manager
-      tls:
-        - hosts:
-            - vpn.example.com
-          secretName: vpn.example.com
-      hosts:
-        - host: vpn.example.com
-          paths:
-            - path: /relay
-              pathType: ImplementationSpecific
+      relay:
+        image:
+          tag: 0.76.1
+        config:
+          exposedAddress: rels://vpn.example.com:443/relay
+          authSecretRef:
+            name: netbird
+            key: relayPassword
+        ingress:
+          enabled: true
+          className: traefik-cert-manager
+          tls:
+            - hosts:
+                - vpn.example.com
+              secretName: vpn.example.com
+          hosts:
+            - host: vpn.example.com
+              paths:
+                - path: /relay
+                  pathType: ImplementationSpecific
 
   dashboard:
     enabled: true

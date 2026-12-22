@@ -1,0 +1,29 @@
+# Passthrough Routes: TLS reaches management and signal untouched, so clients
+# negotiate HTTP/2 with them directly. Each needs its own hostname.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: netbird-management
+spec:
+  host: netbird.apps.example.com
+  to:
+    kind: Service
+    name: netbird-management
+  port:
+    targetPort: http
+  tls:
+    termination: passthrough
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: netbird-signal
+spec:
+  host: netbird-signal.apps.example.com
+  to:
+    kind: Service
+    name: netbird-signal
+  port:
+    targetPort: grpc
+  tls:
+    termination: passthrough

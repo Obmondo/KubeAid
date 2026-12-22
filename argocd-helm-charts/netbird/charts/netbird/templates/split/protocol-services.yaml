@@ -1,0 +1,47 @@
+{{- /*
+Management and signal serve gRPC and HTTP/1.1 on one port. Each has two
+ClusterIP Services beside its main one, which name the protocol for
+controllers that read appProtocol, such as Gateway API implementations:
+  <component>-grpc  appProtocol kubernetes.io/h2c, for gRPC;
+  <component>-http  no appProtocol, for HTTP/1.1: the API, the embedded IdP
+                    and the WebSocket proxies, whose upgrade cannot cross h2c.
+They add no port to the main Service, so its type and addresses stay the
+user's own. service.grpcAnnotations and service.httpAnnotations annotate them.
+*/ -}}
+{{- $management := .Values.backend.split.management -}}
+{{- $signal := .Values.backend.split.signal -}}
+{{- $components := dict
+  "management" (dict "enabled" $management.enabled "service" $management.service "targetPort" "http")
+  "signal" (dict "enabled" $signal.enabled "service" $signal.service "targetPort" "grpc")
+-}}
+{{- range $component := keys $components | sortAlpha }}
+{{- $c := get $components $component }}
+{{- if $c.enabled }}
+{{- range $protocol := list "grpc" "http" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "netbird.componentName" (dict "root" $ "component" (printf "%s-%s" $component $protocol)) }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" $ "component" $component) }}
+  labels:
+    {{- include "netbird.labels" (dict "root" $ "component" $component) | nindent 4 }}
+  {{- with get $c.service (printf "%sAnnotations" $protocol) }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: {{ $protocol }}
+      port: {{ $c.service.port }}
+      targetPort: {{ $c.targetPort }}
+      protocol: TCP
+      {{- if eq $protocol "grpc" }}
+      appProtocol: kubernetes.io/h2c
+      {{- end }}
+  selector:
+    {{- include "netbird.selectorLabels" (dict "root" $ "component" $component) | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}
