@@ -17,6 +17,8 @@ Stalwart signs users in through Keycloak with an OIDC directory. The WebUI (`/ad
 3. Under **Access settings**:
    - Set **Valid redirect URIs** to `https://<host>/admin/oauth/callback` and
      `https://<host>/account/oauth/callback` for each host in `stalwart.ingress.hosts`.
+   - Set **Valid post logout redirect URIs** to `https://<host>/admin/login` and `https://<host>/account/login`
+     for the same hosts. Without them, Keycloak answers "Invalid redirect uri" when a user signs out.
    - Set **Web origins** to `+`. Keycloak then allows the origins of the valid redirect URIs.
 
    <img src="../static/keycloak-access-settings.png" alt="Access settings: the two callback URIs on mail.example.com, and web origins +" width="640" height="357">
