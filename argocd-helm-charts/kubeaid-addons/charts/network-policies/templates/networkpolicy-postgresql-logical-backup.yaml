@@ -66,4 +66,17 @@ spec:
               protocol: TCP
     {{- end }}
     {{- end }}
+    {{- range ((.Values.global.postgresql.logicalbackup).egress).endpoints }}
+    - toEndpoints:
+        - matchLabels:
+            {{- range $key, $value := .labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            {{- range .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
 {{- end }}
