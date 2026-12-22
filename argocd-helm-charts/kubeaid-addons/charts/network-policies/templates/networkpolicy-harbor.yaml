@@ -102,12 +102,48 @@ spec:
     # FQDNs
     - toFQDNs:
         - matchName: "github.com"
+        # GHCR: proxy cache, replication and Trivy's fallback database source.
+        # Blobs are served from pkg-containers.githubusercontent.com.
         - matchName: "ghcr.io"
+        - matchName: "pkg-containers.githubusercontent.com"
+        # Docker Hub: registry, token service, the API the replication adapter
+        # lists repositories with, and the two CDNs blobs are served from.
         - matchName: "registry-1.docker.io"
         - matchName: "auth.docker.io"
+        - matchName: "hub.docker.com"
         - matchName: "production.cloudflare.docker.com"
+        - matchName: "production.cloudfront.docker.com"
+        # Trivy downloads its vulnerability and Java databases from here first.
+        - matchName: "mirror.gcr.io"
       toPorts:
         - ports:
             - port: "443"
               protocol: TCP
+    {{- range ((.Values.global.harbor).egress).fqdns }}
+    - toFQDNs:
+        {{- if .matchPattern }}
+        - matchPattern: {{ .matchPattern | quote }}
+        {{- else }}
+        - matchName: {{ .matchName | quote }}
+        {{- end }}
+      toPorts:
+        - ports:
+            {{- range (.ports | default (list "443")) }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
+    {{- range ((.Values.global.harbor).egress).endpoints }}
+    - toEndpoints:
+        - matchLabels:
+            {{- range $key, $value := .labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            {{- range .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
 {{- end }}

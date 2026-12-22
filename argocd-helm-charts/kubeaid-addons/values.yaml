@@ -701,6 +701,26 @@ global:
   harbor:
     # Enable Harbor network policies
     netpol: false
+    # -- Egress on top of what the policy always allows (GitHub, GHCR, Docker
+    # Hub and Trivy's database mirror).
+    egress:
+      # -- External hosts: the OIDC provider, other registries for proxy cache
+      # and replication, webhook targets, object storage. One of matchName or
+      # matchPattern per entry; ports default to 443.
+      fqdns: []
+      # - matchName: keycloak.example.com
+      # - matchPattern: "*.s3.eu-central-1.amazonaws.com"
+      # - matchName: smtp.example.com
+      #   ports: ["587"]
+      # -- Pods in this cluster, by Cilium identity labels. A hostname that the
+      # cluster's own ingress controller serves reaches the controller's pods,
+      # not an external address, so it needs an entry here with the pod ports
+      # and no fqdns entry.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": traefik
+      #     "k8s:app.kubernetes.io/name": traefik
+      #   ports: ["8443"]
 
   # sonarqube
   sonarqube:
