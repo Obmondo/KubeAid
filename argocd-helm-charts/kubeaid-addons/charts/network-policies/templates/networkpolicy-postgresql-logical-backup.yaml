@@ -12,6 +12,19 @@ spec:
       app: {{ .Values.global.postgresql.instanceName }}-logical-backup 
 
   egress:
+    # DNS, with the DNS proxy so the toFQDNs rules below can match
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+
     # PostgreSQL (pg_dump)
     - toServices:
       - k8sService:
