@@ -2,6 +2,75 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 42.0.0
+
+### Major Version Upgrades
+
+- 28cc3e621 Updated netbird from version 1.9.0 to 2.0.1
+
+### Minor Version Upgrades
+
+- 28cc3e621 Updated alloy from version 1.16.0 to 1.17.0
+- 28cc3e621 Updated cert-manager from version v1.21.3 to v1.22.0
+- 28cc3e621 Updated gitlab-runner from version 0.95.2 to 0.96.0
+- 28cc3e621 Updated kubescape-operator from version 1.42.0 to 1.43.0
+- 28cc3e621 Updated loki from version 22.0.1 to 22.6.0
+- 28cc3e621 Updated netbird-operator from version 0.9.0 to 0.10.0
+- 28cc3e621 Updated opentelemetry-operator from version 0.131.0 to 0.132.0
+- 28cc3e621 Updated opentelemetry-collector from version 0.184.3 to 0.185.0
+- 28cc3e621 Updated prometheus-adapter from version 5.4.3 to 5.5.0
+- 28cc3e621 Updated qdrant from version 1.20.3 to 1.21.0
+- 28cc3e621 Updated rustfs from version 1.0.7 to 1.1.0
+- 28cc3e621 Updated seaweedfs from version 4.57.0 to 4.59.0
+- 28cc3e621 Updated step-issuer from version 1.11.0 to 1.12.1
+- 28cc3e621 Updated step-certificates from version 1.30.1 to 1.31.0
+- 28cc3e621 Updated strimzi-kafka-operator from version 1.3.1 to 1.4.0
+- 28cc3e621 Updated teleport-cluster from version 19.0.3 to 19.1.0
+- 28cc3e621 Updated teleport-kube-agent from version 19.0.3 to 19.1.0
+- 28cc3e621 Updated traefik from version 43.2.0 to 43.3.1
+
+### Patch Version Upgrades
+
+- 28cc3e621 Updated argocd-image-updater from version 1.5.2 to 1.5.4
+- 28cc3e621 Updated aws-efs-csi-driver from version 5.0.0 to 5.0.1
+- 28cc3e621 Updated cloud-provider-azure from version 1.37.5 to 1.37.6
+- 28cc3e621 Updated cilium from version 1.20.5 to 1.20.6
+- 28cc3e621 Updated collabora-online from version 1.3.9 to 1.3.10
+- 28cc3e621 Updated erpnext from version 8.0.96 to 8.0.97
+- 28cc3e621 Updated fluent-bit from version 0.59.0 to 0.59.1
+- 28cc3e621 Updated haproxy from version 1.32.0 to 1.32.1
+- 28cc3e621 Updated keda from version 2.21.1 to 2.21.2
+- 28cc3e621 Updated kubearmor-operator from version v1.7.7 to v1.7.8
+- 28cc3e621 Updated openbao from version 0.30.8 to 0.30.9
+- 28cc3e621 Updated opencost from version 2.5.36 to 2.5.37
+- 28cc3e621 Updated redis-operator from version 0.28.0 to 0.28.1
+- 28cc3e621 Updated rook-ceph from version v1.21.4 to v1.21.5
+- 28cc3e621 Updated rook-ceph-cluster from version v1.21.4 to v1.21.5
+- 28cc3e621 Updated ceph-csi-drivers from version 1.1.0 to 1.1.2
+- 28cc3e621 Updated velero from version 12.2.5 to 12.2.6
+
+### Features
+
+- a64907b41 feat(netbird): set the management config through chart values
+
+### Bug Fixes
+
+- cf65e84d5 fix(netbird): ask Keycloak for the api scope by default
+- c4cb53c85 fix(sbom): let generate-sbom.sh run without -v
+
+### Configuration Changes
+
+- 7778485ce chore(sbom): regenerate sbom.md from current charts
+- e73a14ffb chore(netbird)!: bump the netbird chart to 2.0.1
+- a8789668b chore(kubeaid-addons): remove the Grafana OnCall network policies
+- a37b263f1 chore(netbird-operator): version upgrade
+
+### Other Changes
+
+- 9a9ecbfad test(kubeaid-addons): drop the removed OnCall Redis policy from the redis test
+- 00f876db7 docs: show how to switch a CloudNativePG primary before draining a node
+- 9fb0be37c docs: add a node kernel upgrade section and link it from the bare-metal upgrade
+
 ## KubeAid Release Version 41.2.0
 
 ### Features
