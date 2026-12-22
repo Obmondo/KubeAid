@@ -3,7 +3,7 @@
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: {{ .Values.global.netpol.releaseName | default .Release.Name }}-keycloak-networkpolicy
+  name: {{ .Values.global.netpol.releaseName }}-keycloak-networkpolicy
   namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/component: cilium-networkpolicy
@@ -11,7 +11,7 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: keycloakx
-      app.kubernetes.io/instance: {{ .Values.global.netpol.releaseName | default .Release.Name }}
+      app.kubernetes.io/instance: {{ .Values.global.netpol.releaseName }}
 
   egress:
     - toEndpoints:
@@ -21,68 +21,6 @@ spec:
         - ports:
             - port: "5432"
               protocol: TCP
-
-    # DNS: Keycloak resolves its database and its peers by name. The dns rule
-    # also feeds Cilium's DNS proxy, which the toFQDNs rules below depend on.
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: kube-system
-            k8s-app: kube-dns
-      toPorts:
-        - ports:
-            - port: "53"
-              protocol: ANY
-          rules:
-            dns:
-              - matchPattern: "*"
-
-    # Keycloak <-> Keycloak: JGroups data (7800) and failure detection (57800)
-    # between the replicas of one cluster.
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: keycloakx
-            app.kubernetes.io/instance: {{ .Values.global.netpol.releaseName | default .Release.Name }}
-      toPorts:
-        - ports:
-            - port: "7800"
-              protocol: TCP
-            - port: "57800"
-              protocol: TCP
-    # Additional egress per cluster, from values. Empty by default. Each cluster
-    # lists what its own Keycloak setup needs on top of the rules above.
-    # global.keycloakx.egress.fqdns: hosts outside the cluster (SMTP, identity
-    # providers, LDAP).
-    {{- range ((.Values.global.keycloakx).egress).fqdns }}
-
-    - toFQDNs:
-        {{- if .matchPattern }}
-        - matchPattern: {{ .matchPattern | quote }}
-        {{- else }}
-        - matchName: {{ .matchName | quote }}
-        {{- end }}
-      toPorts:
-        - ports:
-            {{- range (.ports | default (list "443")) }}
-            - port: {{ . | quote }}
-              protocol: TCP
-            {{- end }}
-    {{- end }}
-    # global.keycloakx.egress.endpoints: pods inside the cluster, for example a
-    # mail relay or the ingress controller.
-    {{- range ((.Values.global.keycloakx).egress).endpoints }}
-
-    - toEndpoints:
-        - matchLabels:
-            {{- range $key, $value := .labels }}
-            {{ $key }}: {{ $value | quote }}
-            {{- end }}
-      toPorts:
-        - ports:
-            {{- range .ports }}
-            - port: {{ . | quote }}
-              protocol: TCP
-            {{- end }}
-    {{- end }}
 
   ingress:
     - fromEndpoints:
@@ -114,46 +52,11 @@ spec:
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: keycloakx
-            app.kubernetes.io/instance: {{ .Values.global.netpol.releaseName | default .Release.Name }}
+            app.kubernetes.io/instance: {{ .Values.global.netpol.releaseName }}
       toPorts:
         - ports:
             - port: "8080"
               protocol: TCP
             - port: "9000"
               protocol: TCP
-            - port: "7800"
-              protocol: TCP
-            - port: "57800"
-              protocol: TCP
-    # Additional ingress per cluster, from values. Empty by default.
-    # global.keycloakx.clients: pods that call Keycloak on its Service directly
-    # and not through the ingress controller.
-    {{- range (.Values.global.keycloakx).clients }}
-
-    # In-cluster clients that call the Keycloak Service directly instead of
-    # going through the Ingress.
-    - fromEndpoints:
-        - matchLabels:
-            {{- range $key, $value := .labels }}
-            {{ $key }}: {{ $value | quote }}
-            {{- end }}
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
-    {{- end }}
-    {{- if ((.Values.global.keycloakx).prometheus).enabled }}
-
-    # Prometheus -> Keycloak management port (/metrics)
-    - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: {{ .Values.global.netpol.prometheus.namespace | quote }}
-            {{- range $key, $value := .Values.global.netpol.prometheus.labels }}
-            {{ $key }}: {{ $value | quote }}
-            {{- end }}
-      toPorts:
-        - ports:
-            - port: "9000"
-              protocol: TCP
-    {{- end }}
 {{- end }}
