@@ -1,4 +1,5 @@
 local addMixin = import 'lib/addmixin.libsonnet';
+local mimirAlerts = import 'lib/mimir-alerts.libsonnet';
 local utils = import 'lib/utils.libsonnet';
 local validate = import 'lib/validate.libsonnet';
 
@@ -192,7 +193,9 @@ local mixins = remove_nulls([
   ),
   addMixin(
     'mimir',
-    (import 'github.com/grafana/mimir/operations/mimir-mixin/mixin.libsonnet'),
+    (import 'github.com/grafana/mimir/operations/mimir-mixin/mixin.libsonnet') {
+      prometheusAlerts+: { groups: mimirAlerts.onlyMimirPods(super.groups) },
+    },
     vars,
   ),
   addMixin(
