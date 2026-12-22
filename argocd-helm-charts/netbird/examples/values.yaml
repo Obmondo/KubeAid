@@ -3,107 +3,22 @@ netbird:
   backend:
     split:
       management:
-        overrideConfig: |-
-          {
-            "Stuns": [
-              {
-                "Proto": "udp",
-                "URI": "{{ .STUN_SERVER }}",
-                "Username": "",
-                "Password": ""
-              }
-            ],
-            "TURNConfig": {
-              "TimeBasedCredentials": false,
-              "CredentialsTTL": "12h0m0s",
-              "Secret": "secret",
-              "Turns": [
-                {
-                  "Proto": "udp",
-                  "URI": "{{ .TURN_SERVER }}",
-                  "Username": "{{ .TURN_SERVER_USER }}",
-                  "Password": "{{ .TURN_SERVER_PASSWORD }}"
-                }
-              ]
-            },
-            "Relay": {
-              "Addresses": ["rels://vpn.example.com:443/relay"],
-              "CredentialsTTL": "24h",
-              "Secret": "{{ .RELAY_PASSWORD }}"
-            },
-            "Signal": {
-              "Proto": "https",
-              "URI": "vpn.example.com:443",
-              "Username": "",
-              "Password": ""
-            },
-            "Datadir": "/var/lib/netbird/",
-            "DataStoreEncryptionKey": "{{ .DATASTORE_ENCRYPTION_KEY }}",
-            "HttpConfig": {
-              "LetsEncryptDomain": "",
-              "CertFile": "",
-              "CertKey": "",
-              "AuthAudience": "{{ .IDP_CLIENT_ID }}",
-              "AuthIssuer": "https://keycloak.example.com/auth/realms/Obmondo",
-              "AuthUserIDClaim": "",
-              "AuthKeysLocation": "https://keycloak.example.com/auth/realms/Obmondo/protocol/openid-connect/certs",
-              "OIDCConfigEndpoint": "https://keycloak.example.com/auth/realms/Obmondo/.well-known/openid-configuration",
-              "IdpSignKeyRefreshEnabled": false
-            },
-            "IdpManagerConfig": {
-              "ManagerType": "keycloak",
-              "ClientConfig": {
-                "Issuer": "https://keycloak.example.com/auth/realms/Obmondo/.well-known/openid-configuration",
-                "TokenEndpoint": "https://keycloak.example.com/auth/realms/Obmondo/protocol/openid-connect/token",
-                "ClientID": "{{ .IDP_CLIENT_MGMT_ID }}",
-                "ClientSecret": "{{ .IDP_CLIENT_MGMT_SECRET }}",
-                "GrantType": "client_credentials"
-              },
-              "ExtraConfig": {
-                "Password": "{{ .IDP_SERVICE_ACCOUNT_PASSWORD }}",
-                "Username": "{{ .IDP_SERVICE_ACCOUNT_USER }}",
-                "AdminEndpoint": "https://keycloak.example.com/auth/admin/realms/Obmondo"
-              },
-              "KeycloakClientCredentials": null
-            },
-            "DeviceAuthorizationFlow": {
-              "Provider": "hosted",
-              "ProviderConfig": {
-                "ClientID": "{{ .IDP_CLIENT_ID }}",
-                "ClientSecret": "",
-                "Domain": "keycloak.example.com",
-                "Audience": "{{ .IDP_CLIENT_ID }}",
-                "TokenEndpoint": "https://keycloak.example.com/auth/realms/Obmondo/protocol/openid-connect/token",
-                "DeviceAuthEndpoint": "https://keycloak.example.com/auth/realms/Obmondo/protocol/openid-connect/auth/device",
-                "AuthorizationEndpoint": "",
-                "Scope": "openid",
-                "UseIDToken": false,
-                "RedirectURLs": null
-              }
-            },
-            "PKCEAuthorizationFlow": {
-              "ProviderConfig": {
-                "ClientID": "{{ .IDP_CLIENT_ID }}",
-                "ClientSecret": "",
-                "Domain": "keycloak.example.com",
-                "Audience": "{{ .IDP_CLIENT_ID }}",
-                "TokenEndpoint": "https://keycloak.example.com/auth/realms/Obmondo/protocol/openid-connect/token",
-                "DeviceAuthEndpoint": "",
-                "AuthorizationEndpoint": "https://keycloak.example.com/auth/realms/Obmondo/protocol/openid-connect/auth",
-                "Scope": "openid profile email offline_access netbird-vpn-api",
-                "UseIDToken": false,
-                "RedirectURLs": ["http://localhost:53000"]
-              }
-            },
-            "StoreConfig": {
-              "Engine": "postgres"
-            },
-            "ReverseProxy": {
-              "TrustedHTTPProxies": null,
-              "TrustedHTTPProxiesCount": 0,
-              "TrustedPeers": null
-            }
-          }
+        config:
+          relay:
+            addresses:
+              - rels://vpn.example.com:443/relay
+          signal:
+            uri: vpn.example.com:443
+          httpConfig:
+            oidcConfigEndpoint: https://keycloak.example.com/auth/realms/Obmondo/.well-known/openid-configuration
+          idpManagerConfig:
+            clientConfig:
+              tokenEndpoint: https://keycloak.example.com/auth/realms/Obmondo/protocol/openid-connect/token
+            extraConfig:
+              AdminEndpoint: https://keycloak.example.com/auth/admin/realms/Obmondo
+          pkceAuthorizationFlow:
+            providerConfig:
+              scope: openid profile email offline_access netbird-vpn-api
 
         server:
           singleAccountModeDomain: vpn.example.com

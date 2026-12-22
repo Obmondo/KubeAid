@@ -38,7 +38,7 @@ For `netbird-client`:
 
 - **Valid Redirect URIs**: `https://<netbird-mgmt-host>/*` (e.g. `https://vpn.example.com/*`)
   and `http://localhost:53000` (the PKCE callback the NetBird mobile and desktop
-  apps listen on; it must match `PKCEAuthorizationFlow.ProviderConfig.RedirectURLs`)
+  apps listen on; it must match `pkceAuthorizationFlow.providerConfig.redirectURLs`)
 - **Web Origins**: `https://<netbird-mgmt-host>`
 
 For `netbird-backend`:
@@ -92,6 +92,38 @@ can resolve user identities through Keycloak's admin API:
 Without this grant NetBird Mgmt logs `unable to get keycloak token,
 statusCode 401` (see Troubleshooting below).
 
+### Set up the management config
+
+The chart builds `management.json` from `netbird.backend.split.management.config`.
+KubeAid sets what is the same on all clusters. A cluster sets only its own host
+and Keycloak realm:
+
+```yaml
+netbird:
+  backend:
+    split:
+      management:
+        config:
+          relay:
+            addresses:
+              - rels://vpn.example.com:443/relay
+          signal:
+            uri: vpn.example.com:443
+          httpConfig:
+            oidcConfigEndpoint: https://keycloak.example.com/auth/realms/netbird/.well-known/openid-configuration
+          idpManagerConfig:
+            clientConfig:
+              tokenEndpoint: https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/token
+            extraConfig:
+              AdminEndpoint: https://keycloak.example.com/auth/admin/realms/netbird
+```
+
+NetBird reads the other Keycloak URLs from `oidcConfigEndpoint` when it starts.
+
+A missing or mistyped key gives no error, and keeps the `example.com` value.
+Render the chart with your values and search the output for `example.com`. It
+must not be there.
+
 ### Set Up Ingress for Netbird Services
 
 Management and signal use gRPC, so Traefik needs the `h2c` annotation on their
@@ -134,7 +166,7 @@ What has to be true for it to work:
 - The `stun.`/`turn.` DNS records resolve to the public IPs of nodes that run a
   coturn pod. The URIs themselves come from the `stunServer`/`turnServer` keys
   of the `netbird` secret (`netbird.backend.split.management.envFromSecret`) and
-  are substituted into `netbird.backend.split.management.overrideConfig`.
+  are substituted into `netbird.backend.split.management.config`.
 - UDP `3478`, `5349` and `61000-63000` are open to those IPs in the provider
   firewall, and in the cluster host firewall policy if one is enforced.
 - If those nodes are tainted — control planes usually are — set
@@ -146,7 +178,7 @@ What has to be true for it to work:
   address it is bound to.
 
 The chart ships a `denied-peer-ip` deny list and `no-tcp-relay`, because
-`TURNConfig.TimeBasedCredentials` is `false` and every enrolled peer therefore
+`turnConfig.timeBasedCredentials` is `false` and every enrolled peer therefore
 holds the same static TURN credentials. Add the cluster's own node public IPs
 to that list per cluster — the chart cannot know them.
 
@@ -156,7 +188,7 @@ Chart 2.x moved the server values. Move the values of a cluster as follows:
 
 | Chart 1.x, under `netbird` | Chart 2.x, under `netbird.backend.split` |
 |---|---|
-| `management.configmap` | `management.overrideConfig` |
+| `management.configmap` (JSON) | `management.config`, see [Set up the management config](#set-up-the-management-config) |
 | `management.podCommand.args`, `--single-account-mode-domain` | `management.server.singleAccountModeDomain` |
 | `management.podCommand.args`, `--dns-domain` | `management.server.dnsDomain` |
 | `management.podCommand.args`, `--log-level` | `management.log.level` |
@@ -168,6 +200,10 @@ Chart 2.x moved the server values. Move the values of a cluster as follows:
 
 `netbird.dashboard` and `coturn` do not change. For keys that are not in the
 table, see the [upstream upgrade guide](https://github.com/netbirdio/helms/blob/netbird-v2.0.1/charts/netbird/README.md#upgrade-from-1x).
+
+Do not copy the JSON block. If a cluster changed other fields in it, set the same
+fields under `management.config`. The `netbird` Secret does not need the keys
+`idpServiceAccountUser` and `idpServiceAccountPassword` any more.
 
 **Change the values and the KubeAid version of the `netbird` Application in the
 same commit. Sync the root Application first, then `netbird`.** Chart 2.x does
@@ -265,7 +301,7 @@ unable to get keycloak token, statusCode 401
 - Set the log level of the netbird-management pod to debug with `netbird.backend.split.management.log.level: debug`
 - Check the pod logs about token not found
 - Check if the service account `netbird-backend` has the permission to `view-users` in Keycloak
-- Check if the `AdminEndpoint` in the IdPManagerConfig is correct `https://keycloak.example.com/auth/admin/realms/netbird`
+- Check if `idpManagerConfig.extraConfig.AdminEndpoint` is correct `https://keycloak.example.com/auth/admin/realms/netbird`
 
 Once this is correct, Netbird pod should be able to warm up the cache and fetch user IDs.
 
