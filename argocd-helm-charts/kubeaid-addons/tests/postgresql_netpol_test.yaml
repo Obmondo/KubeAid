@@ -1,0 +1,58 @@
+suite: postgresql network policy
+release:
+  name: test
+  namespace: app
+values:
+  - values/postgresql.yaml
+set:
+  global.netpol.enabled: true
+  global.postgresql.netpol: true
+templates:
+  - charts/network-policies/templates/networkpolicy-cnpg-pgsql.yaml
+tests:
+  - it: lets the shared Prometheus scrape when the pod monitor is on
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: monitoring
+                  k8s:app.kubernetes.io/name: prometheus
+            toPorts:
+              - ports:
+                  - port: "9187"
+                    protocol: TCP
+
+  - it: uses the postgresql Prometheus selector when one is set
+    set:
+      global.postgresql.monitoring.prometheus:
+        enabled: true
+        namespace: observability
+        labels:
+          k8s:app: prometheus
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  k8s:io.kubernetes.pod.namespace: observability
+                  k8s:app: prometheus
+            toPorts:
+              - ports:
+                  - port: "9187"
+                    protocol: TCP
+
+  - it: does not open the metrics port when nothing scrapes it
+    set:
+      global.postgresql.monitoring.enablePodMonitor: false
+    asserts:
+      - notContains:
+          path: spec.ingress
+          any: true
+          content:
+            toPorts:
+              - ports:
+                  - port: "9187"
+                    protocol: TCP
