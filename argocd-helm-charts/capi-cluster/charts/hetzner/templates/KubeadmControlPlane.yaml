@@ -72,6 +72,20 @@ spec:
       etcd:
         local:
           dataDir: /var/lib/etcd
+        {{- /* Operator-supplied etcd flags, e.g.
+             listen-metrics-urls: http://0.0.0.0:2381 so Prometheus can
+             scrape etcd from outside the node (kubeadm binds the metrics
+             listener to 127.0.0.1 only). Given as a map; CAPI v1beta2
+             wants a {name,value} list, so convert here. Empty / absent →
+             nothing emitted, so clusters that don't set it render as
+             before. Changing it rolls the control-plane machines. */}}
+          {{- with ((.Values.controlPlane).etcd).extraArgs }}
+          extraArgs:
+          {{- range $name, $value := . }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+          {{- end }}
+          {{- end }}
     files:
     {{/* Full kubelet config — security overlay PLUS the kubeadm-required
          fields that kubelet otherwise gets from kubeadm's auto-generated
