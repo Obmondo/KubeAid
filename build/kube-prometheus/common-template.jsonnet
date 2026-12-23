@@ -217,6 +217,12 @@ local scrape_namespaces = std.uniq(std.sort(std.flattenArrays(
       ]
     else []
   ) + (
+    if std.get(vars.addMixins, 'keycloak', false) then
+      [
+        ['keycloakx'],
+      ]
+    else []
+  ) + (
     if std.objectHas(vars, 'connect_obmondo') && vars.connect_obmondo then
       [
         ['obmondo'],
