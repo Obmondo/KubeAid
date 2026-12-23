@@ -174,3 +174,82 @@ tests:
       - alertname: monitor::system::slurm::version_mismatch
         eval_time: 15m
         exp_alerts: []
+
+  #
+  # 8. slurmctld expected but inactive (not started after reboot) -> alert
+  #
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="ctld.abc", alert_id="monitor::system::slurm::slurmctld_down"}
+        values: 1x30
+      - series: node_systemd_unit_state{certname="ctld.abc", name="slurmctld.service", state="active", type="notify"}
+        values: 0x30
+      - series: node_systemd_unit_state{certname="ctld.abc", name="slurmctld.service", state="inactive", type="notify"}
+        values: 1x30
+
+    alert_rule_test:
+      - alertname: monitor::system::slurm::slurmctld_down
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              alert_id: monitor::system::slurm::slurmctld_down
+              certname: ctld.abc
+            exp_annotations:
+              summary: "Slurm daemon **slurmctld** is not running on **ctld.abc**"
+              description: "**slurmctld.service** has not been active on **ctld.abc** for more than 10 minutes. Start it and make sure it is enabled: `systemctl enable --now slurmctld`."
+
+  #
+  # 9. slurmdbd expected but unit not loaded at all -> alert
+  #
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="ctld.abc", alert_id="monitor::system::slurm::slurmdbd_down"}
+        values: 1x30
+
+    alert_rule_test:
+      - alertname: monitor::system::slurm::slurmdbd_down
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              alert_id: monitor::system::slurm::slurmdbd_down
+              certname: ctld.abc
+            exp_annotations:
+              summary: "Slurm daemon **slurmdbd** is not running on **ctld.abc**"
+              description: "**slurmdbd.service** has not been active on **ctld.abc** for more than 10 minutes. Start it and make sure it is enabled: `systemctl enable --now slurmdbd`."
+
+  #
+  # 10. slurmd expected and active -> no alert; munge active -> no alert
+  #
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="worker1.abc", alert_id="monitor::system::slurm::slurmd_down"}
+        values: 1x30
+      - series: obmondo_monitoring{certname="worker1.abc", alert_id="monitor::system::slurm::munge_down"}
+        values: 1x30
+      - series: node_systemd_unit_state{certname="worker1.abc", name="slurmd.service", state="active", type="notify"}
+        values: 1x30
+      - series: node_systemd_unit_state{certname="worker1.abc", name="munge.service", state="active", type="forking"}
+        values: 1x30
+
+    alert_rule_test:
+      - alertname: monitor::system::slurm::slurmd_down
+        eval_time: 15m
+        exp_alerts: []
+      - alertname: monitor::system::slurm::munge_down
+        eval_time: 15m
+        exp_alerts: []
+
+  #
+  # 11. alert toggled off -> no alert
+  #
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="worker2.abc", alert_id="monitor::system::slurm::slurmd_down"}
+        values: 0x30
+
+    alert_rule_test:
+      - alertname: monitor::system::slurm::slurmd_down
+        eval_time: 15m
+        exp_alerts: []

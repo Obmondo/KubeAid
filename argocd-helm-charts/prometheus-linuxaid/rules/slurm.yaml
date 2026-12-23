@@ -77,3 +77,63 @@ groups:
       annotations:
         summary: "Slurm node **{{ .Labels.certname }}** version mismatch in cluster **{{ .Labels.cluster }}**"
         description: "Slurm node **{{ .Labels.certname }}** is running version **{{ .Labels.version }}**, which differs from the controller in cluster **{{ .Labels.cluster }}**."
+
+    - alert: monitor::system::slurm::munge_down
+      # The node is expected to run munge (toggle exported by Puppet), but the
+      # unit is not active: stopped, failed, or not started after a reboot
+      # because it was never enabled. Also fires if the unit is not loaded.
+      expr: |
+        obmondo_monitoring{alert_id="monitor::system::slurm::munge_down"} > 0
+        unless on(certname) node_systemd_unit_state{name="munge.service", state="active"} == 1
+      for: 10m
+      labels:
+        severity: critical
+        alert_id: monitor::system::slurm::munge_down
+      annotations:
+        summary: "Slurm daemon **munge** is not running on **{{ .Labels.certname }}**"
+        description: "**munge.service** has not been active on **{{ .Labels.certname }}** for more than 10 minutes. Start it and make sure it is enabled: `systemctl enable --now munge`."
+
+    - alert: monitor::system::slurm::slurmctld_down
+      # The node is expected to run slurmctld (toggle exported by Puppet), but the
+      # unit is not active: stopped, failed, or not started after a reboot
+      # because it was never enabled. Also fires if the unit is not loaded.
+      expr: |
+        obmondo_monitoring{alert_id="monitor::system::slurm::slurmctld_down"} > 0
+        unless on(certname) node_systemd_unit_state{name="slurmctld.service", state="active"} == 1
+      for: 10m
+      labels:
+        severity: critical
+        alert_id: monitor::system::slurm::slurmctld_down
+      annotations:
+        summary: "Slurm daemon **slurmctld** is not running on **{{ .Labels.certname }}**"
+        description: "**slurmctld.service** has not been active on **{{ .Labels.certname }}** for more than 10 minutes. Start it and make sure it is enabled: `systemctl enable --now slurmctld`."
+
+    - alert: monitor::system::slurm::slurmdbd_down
+      # The node is expected to run slurmdbd (toggle exported by Puppet), but the
+      # unit is not active: stopped, failed, or not started after a reboot
+      # because it was never enabled. Also fires if the unit is not loaded.
+      expr: |
+        obmondo_monitoring{alert_id="monitor::system::slurm::slurmdbd_down"} > 0
+        unless on(certname) node_systemd_unit_state{name="slurmdbd.service", state="active"} == 1
+      for: 10m
+      labels:
+        severity: critical
+        alert_id: monitor::system::slurm::slurmdbd_down
+      annotations:
+        summary: "Slurm daemon **slurmdbd** is not running on **{{ .Labels.certname }}**"
+        description: "**slurmdbd.service** has not been active on **{{ .Labels.certname }}** for more than 10 minutes. Start it and make sure it is enabled: `systemctl enable --now slurmdbd`."
+
+    - alert: monitor::system::slurm::slurmd_down
+      # The node is expected to run slurmd (toggle exported by Puppet), but the
+      # unit is not active: stopped, failed, or not started after a reboot
+      # because it was never enabled. Also fires if the unit is not loaded.
+      expr: |
+        obmondo_monitoring{alert_id="monitor::system::slurm::slurmd_down"} > 0
+        unless on(certname) node_systemd_unit_state{name="slurmd.service", state="active"} == 1
+      for: 10m
+      labels:
+        severity: critical
+        alert_id: monitor::system::slurm::slurmd_down
+      annotations:
+        summary: "Slurm daemon **slurmd** is not running on **{{ .Labels.certname }}**"
+        description: "**slurmd.service** has not been active on **{{ .Labels.certname }}** for more than 10 minutes. Start it and make sure it is enabled: `systemctl enable --now slurmd`."
