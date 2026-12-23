@@ -1,4 +1,4 @@
-{{- if .Values.metricsNetworkPolicy.enabled }}
+{{- if or .Values.metricsNetworkPolicy.enabled (and .Values.metrics.enabled .Values.metrics.networkPolicy.enabled) }}
 # Restricts ingress to the operator's /metrics endpoint to Pods running in
 # namespaces labeled "metrics: enabled". Only Ingress is restricted here —
 # Egress is intentionally left unrestricted (see values.yaml comment).
@@ -22,10 +22,13 @@ spec:
             matchLabels:
               metrics: enabled
       ports:
-        - port: 8443
+        - port: {{ .Values.metrics.port }}
           protocol: TCP
 {{- end }}
-{{- if and .Values.metricsNetworkPolicy.enabled .Values.webhook.enabled }}
+{{- if and .Values.webhook.enabled (or .Values.metricsNetworkPolicy.enabled (and .Values.metrics.enabled .Values.metrics.networkPolicy.enabled)) }}
+# A rendered metrics policy selects the operator pod and therefore denies every
+# other ingress port; keep the webhook rule alongside it whenever the same pod is
+# selected, even if the legacy metricsNetworkPolicy switch is off.
 ---
 # Restricts ingress to the operator's validating admission webhook to Pods
 # running in namespaces labeled "webhook: enabled". Only Ingress is

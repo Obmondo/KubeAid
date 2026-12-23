@@ -19,6 +19,22 @@
       "type": "array",
       "items": { "type": "object" }
     },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "serviceAccount": { "type": "string", "minLength": 1 },
+            "archiveSize": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
     "replicaCount": { "type": "integer", "minimum": 0 },
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
@@ -81,6 +97,62 @@
         },
         "port": { "type": "integer" },
         "failurePolicy": { "type": "string", "enum": ["Fail", "Ignore"] }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "bindAddress": { "type": "string", "minLength": 1 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "secure": { "type": "boolean" },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": { "type": "string" },
+            "certPath": { "type": "string", "minLength": 1 }
+          }
+        },
+        "certManager": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+            "annotations": { "type": "object" }
+          }
+        },
+        "serviceMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "labels": { "type": "object" },
+            "interval": { "type": "string" },
+            "scrapeTimeout": { "type": "string" },
+            "bearerTokenFile": { "type": "string", "minLength": 1 },
+            "caSecretName": { "type": "string" },
+            "caKey": { "type": "string", "minLength": 1 },
+            "insecureSkipVerify": { "type": "boolean" }
+          }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        }
       }
     }
   }

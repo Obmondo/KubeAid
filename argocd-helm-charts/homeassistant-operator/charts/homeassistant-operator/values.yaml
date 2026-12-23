@@ -2,12 +2,25 @@ image:
   # -- Operator container image repository.
   repository: ghcr.io/przemekhys/homeassistant-operator
   # -- Image tag. Defaults to the chart's appVersion when empty.
-  tag: "1.7.2"
+  tag: "1.8.0"
   # -- Image pull policy for the operator container.
   pullPolicy: IfNotPresent
 
-# -- Image pull secrets for a private registry mirror.
+# -- Image pull secrets for a private registry mirror. The same references are
+# propagated to migration worker Jobs and target-side onboarding proxies; create
+# each Secret in every namespace where a migration can run.
 imagePullSecrets: []
+
+# -- Optional migration execution is disabled by default. The trusted homelab
+# profile does not require the admission webhook; enable it separately when
+# additional admission protection is desired.
+migration:
+  execution:
+    enabled: false
+    # Existing worker ServiceAccount in each migration namespace.
+    serviceAccount: migration-worker-backup
+    # Capacity of operator-created restore archive PVCs.
+    archiveSize: 1Gi
 
 # -- Number of operator replicas. The operator has no leader election across
 # replicas, so values above 1 are not supported.
@@ -136,3 +149,70 @@ webhook:
   # webhook is unavailable — during an operator rollout, for instance. Use `Fail`
   # to reject invalid resources strictly.
   failurePolicy: Ignore
+
+metrics:
+  # -- Serve the operator's own metrics endpoint (including the stable
+  # `homeassistant_operator_resource_condition` gauge derived from CR conditions).
+  # Disabled by default, preserving existing installs. When enabled the endpoint is
+  # HTTPS and authenticated/authorized by default; do not disable TLS or auth on a
+  # network where untrusted clients can reach it.
+  enabled: false
+  # -- Address the metrics server binds to inside the operator container.
+  bindAddress: ":8443"
+  # -- Container port that must match bindAddress.
+  port: 8443
+  # -- Serve HTTPS (true) and require Kubernetes authn/authz for every scrape.
+  # Setting this to false exposes plaintext, unauthenticated metrics; only do that
+  # behind a trusted local network policy.
+  secure: true
+  tls:
+    # -- Existing Secret (same namespace) with `tls.crt` and `tls.key`. Leave empty
+    # to let controller-runtime generate an in-memory self-signed certificate —
+    # convenient for development, not a production trust anchor. Prefer this Secret
+    # or `certManager.enabled` in production.
+    secretName: ""
+    # -- Mount path for the serving certificate inside the operator container.
+    certPath: /tmp/k8s-metrics-server/metrics-certs
+  certManager:
+    # -- Issue the metrics serving certificate with cert-manager. Requires
+    # cert-manager (including its CRDs) to be installed. Ignored when
+    # `metrics.tls.secretName` is set.
+    enabled: false
+  service:
+    # -- Render a Service in front of the metrics endpoint.
+    enabled: true
+    # -- Service type for the metrics endpoint.
+    type: ClusterIP
+    # -- Extra annotations for the metrics Service, e.g. for a cloud load balancer.
+    annotations: {}
+  serviceMonitor:
+    # -- Render a Prometheus Operator ServiceMonitor. Requires the
+    # `monitoring.coreos.com` CRDs; the operator does not install Prometheus.
+    enabled: false
+    # -- Extra labels for the ServiceMonitor so an existing Prometheus selects it.
+    labels: {}
+    # -- Scrape interval.
+    interval: 30s
+    # -- Scrape timeout; keep it below the interval.
+    scrapeTimeout: 10s
+    # -- File inside the Prometheus pod that contains the bearer token used to
+    # authenticate the scrape. The chart defaults to the mounted ServiceAccount
+    # token path. `bearerTokenFile` is the supported file-based mechanism for a
+    # ServiceMonitor; use `authorization.credentials` with a Secret selector if
+    # your token is stored in a Secret instead.
+    bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+    # -- Existing Secret (same namespace as the ServiceMonitor) containing the CA
+    # bundle that signed the metrics serving certificate. Required when
+    # `metrics.secure=true` and `insecureSkipVerify=false`; leave empty only for
+    # a self-signed development certificate accepted explicitly below.
+    caSecretName: ""
+    # -- Key inside `caSecretName` that holds the CA certificate.
+    caKey: ca.crt
+    # -- Skip TLS verification when scraping. Keep false in production and point
+    # `caSecretName` at the issuing CA. Set true only for the default in-memory
+    # self-signed development certificate.
+    insecureSkipVerify: false
+  networkPolicy:
+    # -- Restrict ingress to the metrics port to namespaces labeled
+    # `metrics: enabled`. Egress is not restricted (see metricsNetworkPolicy).
+    enabled: true
