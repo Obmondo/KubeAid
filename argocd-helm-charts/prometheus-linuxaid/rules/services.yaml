@@ -6,6 +6,25 @@ groups:
       expr: |
         node_systemd_unit_state{state="failed", name=~".+\\.service$",  name!~".*user.*@.*" ,name!="fwupd-refresh.service", name!="run-puppet.service", type!~"dbus"} !=0
 
+    # A service that was active within the last day and is no longer active:
+    # stopped, or not started again after a reboot (for example because it was
+    # started by hand but never enabled). node_exporter only reports loaded
+    # units, so a disabled unit that never started after a reboot has no
+    # series at all; match on "no active series now", not on state="inactive".
+    # Excluded: oneshot and D-Bus activated units, template instances (@),
+    # services triggered by a timer or socket of the same name, and units in
+    # the failed state (covered by monitor::system::service::down).
+    - record: record::monitor::system::service::stopped
+      expr: |
+        (
+          max_over_time(node_systemd_unit_state{state="active", name=~"[^@]+\\.service$", type!~"oneshot|dbus"}[1d]) == 1
+          unless on(certname, name) node_systemd_unit_state{state="active"} == 1
+        )
+        unless on(certname, name) node_systemd_unit_state{state="failed"} == 1
+        unless on(certname, name) label_replace(node_systemd_timer_last_trigger_seconds, "name", "$1.service", "name", "(.+)\\.timer")
+        unless on(certname, name) label_replace(node_systemd_socket_accepted_connections_total, "name", "$1.service", "name", "(.+)\\.socket")
+        and on(certname) node_systemd_system_running
+
     - alert: monitor::system::service::down
       # take only name and certname label from left side and match against all the metrics from the right side with `name` and `certname` label
       # if match is true (means the said down service is blacklisted) then give no result and if no match then give result
@@ -21,6 +40,20 @@ groups:
       annotations:
         summary: "The system unit **{{ .Labels.name }}** failed on **{{ .Labels.certname }}**"
         description: "The system unit **{{ .Labels.name }}** failed on **{{ .Labels.certname }}**. Once resolved please clear using `systemctl reset-failed {{ .Labels.name }}`."
+
+    - alert: monitor::system::service::stopped
+      expr: |
+        (
+          record::monitor::system::service::stopped
+          unless on(certname, name) threshold::monitor::system::service::down::blacklist
+        ) and on(certname) obmondo_monitoring{alert_id="monitor::system::service::down"} > 0
+      for: 15m
+      labels:
+        severity: critical
+        alert_id: monitor::system::service::down
+      annotations:
+        summary: "The system unit **{{ .Labels.name }}** stopped on **{{ .Labels.certname }}**"
+        description: "The system unit **{{ .Labels.name }}** was running on **{{ .Labels.certname }}** within the last 24h but is no longer active (stopped, or not started after a reboot). If it should run, start and enable it: `systemctl enable --now {{ .Labels.name }}`. If it was stopped on purpose, add it to the service down blacklist."
 
     - alert: monitor::system::service::down::fwupd-refresh
       # This alert to trigger fwupd-refresh.service which already been failed from one month
