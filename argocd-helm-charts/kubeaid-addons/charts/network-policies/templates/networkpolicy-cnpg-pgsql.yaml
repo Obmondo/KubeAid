@@ -43,6 +43,20 @@ spec:
               protocol: TCP
     {{- end }}
 
+    # DNS: a replica reaches the primary through the -rw Service name. With
+    # the DNS proxy, so the toFQDNs rule for backups can match.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+
     # postgres internal communication
     - toEndpoints:
         - matchLabels:
