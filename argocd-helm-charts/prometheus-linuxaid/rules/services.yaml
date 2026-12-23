@@ -16,13 +16,9 @@ groups:
     # the failed state (covered by monitor::system::service::down).
     - record: record::monitor::system::service::stopped
       expr: |
-        (
-          max_over_time(node_systemd_unit_state{state="active", name=~"[^@]+\\.service$", type!~"oneshot|dbus"}[1d]) == 1
-          unless on(certname, name) node_systemd_unit_state{state="active"} == 1
-        )
-        unless on(certname, name) node_systemd_unit_state{state="failed"} == 1
-        unless on(certname, name) label_replace(node_systemd_timer_last_trigger_seconds, "name", "$1.service", "name", "(.+)\\.timer")
-        unless on(certname, name) label_replace(node_systemd_socket_accepted_connections_total, "name", "$1.service", "name", "(.+)\\.socket")
+        max_over_time(node_systemd_unit_state{state="active", name=~"[^@]+\\.service$", type!~"oneshot|dbus"}[1d]) == 1
+        unless on(certname, name) node_systemd_unit_state{state=~"active|failed"} == 1
+        unless on(certname, name) label_replace({__name__=~"node_systemd_timer_last_trigger_seconds|node_systemd_socket_accepted_connections_total"}, "name", "$1.service", "name", "(.+)\\.(timer|socket)")
         and on(certname) node_systemd_system_running
 
     - alert: monitor::system::service::down
