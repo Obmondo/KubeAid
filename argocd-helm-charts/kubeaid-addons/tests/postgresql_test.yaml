@@ -62,3 +62,35 @@ tests:
               number: 1
               dataDurability: required
               failoverQuorum: true
+
+  - it: recovers into the same database, owner and secret as initdb
+    set:
+      global.postgresql.recover:
+        enabled: true
+        revision: 0
+      global.postgresql.database: keycloak
+      global.postgresql.owner: keycloak
+      global.postgresql.existingSecret: keycloak-db
+    asserts:
+      - equal:
+          path: spec.bootstrap
+          value:
+            recovery:
+              source: app-pgsql
+              database: keycloak
+              owner: keycloak
+              secret:
+                name: keycloak-db
+
+  - it: recovers without a secret when none is set
+    set:
+      global.postgresql.recover:
+        enabled: true
+        revision: 0
+    asserts:
+      - equal:
+          path: spec.bootstrap.recovery
+          value:
+            source: app-pgsql
+            database: app
+            owner: app
