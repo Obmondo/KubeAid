@@ -813,3 +813,14 @@ Return volumeMounts from puppetserver.extraSecrets
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Owner (uid:gid) for files the root init containers prepare. Numeric on purpose:
+openvoxserver >= 8.19 renamed the image's "puppet" user to uid 64604, while the
+main containers keep running as global.securityContext.runAsUser (999), which
+owns all data on existing volumes.
+*/}}
+{{- define "puppetserver.ownership" -}}
+{{ .Values.global.securityContext.runAsUser }}:{{ .Values.global.securityContext.runAsGroup }}
+{{- end -}}
+
