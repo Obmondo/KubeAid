@@ -607,6 +607,10 @@ puppetserver:
 
   # only if global.runAsNonRoot is false
   securityContext:
+    # openvoxserver >= 8.19 runs as uid 64604 by default. Keep the uid that owns the data on
+    # existing volumes; gid 0 gives access to the image's own files (owned puppet:root, g+rwX).
+    runAsUser: 999
+    runAsGroup: 0
     allowPrivilegeEscalation: false
     capabilities:
       drop:
@@ -780,6 +784,10 @@ puppetdb:
   #    cpu: 1000m
   ## Extra containers to inject into the PuppetDB pod
   securityContext:
+    # openvoxdb >= 8.18 runs as uid 64604 by default; keep the uid owning the existing data
+    # (certs are 0700). gid 0 gives access to the image's own files.
+    runAsUser: 999
+    runAsGroup: 0
     allowPrivilegeEscalation: false
     capabilities:
       drop:
