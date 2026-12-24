@@ -1,71 +1,39 @@
+// Scrapes etcd on kubeadm clusters through a PodMonitor on the etcd static
+// pods. They run on the host network, so each pod IP is its node's IP and
+// Prometheus finds every control-plane node by itself, with no IP list.
+//
+// This replaces a Service + EndpointSlice + ServiceMonitor: Argo CD's default
+// resource.exclusions skip EndpointSlices, so the slice was never created and
+// no etcd target existed.
+//
+// etcd must listen for metrics beyond 127.0.0.1 (kubeadm's default), e.g.
+// listen-metrics-urls: http://0.0.0.0:2381 through
+// capi-cluster's controlPlane.etcd.extraArgs.
 function(etcdMetrics)
-  local labels = {
-    'app.kubernetes.io/name': etcdMetrics.serviceName,
-    'app.kubernetes.io/managed-by': 'kubeaid',
-  };
-
   {
-    service: {
-      apiVersion: 'v1',
-      kind: 'Service',
+    podMonitor: {
+      apiVersion: 'monitoring.coreos.com/v1',
+      kind: 'PodMonitor',
       metadata: {
-        name: etcdMetrics.serviceName,
-        namespace: etcdMetrics.namespace,
-        labels: labels,
-      },
-      spec: {
-        clusterIP: 'None',
-        ports: [{
-          name: 'metrics',
-          port: etcdMetrics.port,
-          targetPort: etcdMetrics.port,
-          protocol: 'TCP',
-        }],
-      },
-    },
-
-    endpointSlice: {
-      apiVersion: 'discovery.k8s.io/v1',
-      kind: 'EndpointSlice',
-      metadata: {
-        name: etcdMetrics.serviceName,
-        namespace: etcdMetrics.namespace,
-        labels: labels {
-          'kubernetes.io/service-name': etcdMetrics.serviceName,
+        name: 'etcd',
+        namespace: etcdMetrics.podMonitorNamespace,
+        labels: {
+          'app.kubernetes.io/name': 'etcd',
+          'app.kubernetes.io/managed-by': 'kubeaid',
         },
       },
-      addressType: etcdMetrics.addressType,
-      endpoints: [
-        {
-          addresses: [endpoint],
-        }
-        for endpoint in etcdMetrics.endpoints
-      ],
-      ports: [{
-        name: 'metrics',
-        port: etcdMetrics.port,
-        protocol: 'TCP',
-      }],
-    },
-
-    serviceMonitor: {
-      apiVersion: 'monitoring.coreos.com/v1',
-      kind: 'ServiceMonitor',
-      metadata: {
-        name: etcdMetrics.serviceName,
-        namespace: etcdMetrics.serviceMonitorNamespace,
-        labels: labels,
-      },
       spec: {
-        jobLabel: 'app.kubernetes.io/name',
+        // job="etcd", from the static pods' component label, so the etcd
+        // mixin's job=~".*etcd.*" selector matches.
+        jobLabel: 'component',
         namespaceSelector: {
           matchNames: [etcdMetrics.namespace],
         },
         selector: {
-          matchLabels: labels,
+          matchLabels: etcdMetrics.podSelector,
         },
-        endpoints: [{
-          port: 'metrics',
+        podMetricsEndpoints: [{
+          portNumber: etcdMetrics.port,
           interval: etcdMetrics.interval,
           scheme: etcdMetrics.scheme,
           path: etcdMetrics.path,
