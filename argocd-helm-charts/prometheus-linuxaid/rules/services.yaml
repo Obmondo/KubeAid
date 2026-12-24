@@ -6,7 +6,7 @@ groups:
       expr: |
         node_systemd_unit_state{state="failed", name=~".+\\.service$",  name!~".*user.*@.*" ,name!="fwupd-refresh.service", name!="run-puppet.service", type!~"dbus"} !=0
 
-    # A service that was active within the last day and is no longer active:
+    # A service that was active within the last 7 days and is no longer active:
     # stopped, or not started again after a reboot (for example because it was
     # started by hand but never enabled). node_exporter only reports loaded
     # units, so a disabled unit that never started after a reboot has no
@@ -16,7 +16,7 @@ groups:
     # the failed state (covered by monitor::system::service::down).
     - record: record::monitor::system::service::stopped
       expr: |
-        max_over_time(node_systemd_unit_state{state="active", name=~"[^@]+\\.service$", type!~"oneshot|dbus"}[1d]) == 1
+        max_over_time(node_systemd_unit_state{state="active", name=~"[^@]+\\.service$", type!~"oneshot|dbus"}[7d]) == 1
         unless on(certname, name) node_systemd_unit_state{state=~"active|failed"} == 1
         unless on(certname, name) label_replace({__name__=~"node_systemd_timer_last_trigger_seconds|node_systemd_socket_accepted_connections_total"}, "name", "$1.service", "name", "(.+)\\.(timer|socket)")
         and on(certname) node_systemd_system_running
@@ -49,7 +49,7 @@ groups:
         alert_id: monitor::system::service::down
       annotations:
         summary: "The system unit **{{ .Labels.name }}** stopped on **{{ .Labels.certname }}**"
-        description: "The system unit **{{ .Labels.name }}** was running on **{{ .Labels.certname }}** within the last 24h but is no longer active (stopped, or not started after a reboot). If it should run, start and enable it: `systemctl enable --now {{ .Labels.name }}`. If it was stopped on purpose, add it to the service down blacklist."
+        description: "The system unit **{{ .Labels.name }}** was running on **{{ .Labels.certname }}** within the last 7 days but is no longer active (stopped, or not started after a reboot). If it should run, start and enable it: `systemctl enable --now {{ .Labels.name }}`. If it was stopped on purpose, add it to the service down blacklist."
 
     - alert: monitor::system::service::down::fwupd-refresh
       # This alert to trigger fwupd-refresh.service which already been failed from one month
