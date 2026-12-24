@@ -110,7 +110,10 @@ puppetserver:
     data:
       ## The data of this volume is overwritten on each start, so persistence can be disabled marking
       ## this variable to false
-      enabled: true
+      ## Disabled by default: from openvoxserver 8.19 the image ships puppet itself (jruby-gems),
+      ## its vendored gems and the $HOME/.puppetlabs links in this directory, and a volume mounted
+      ## over it hides them, so the server cannot start.
+      enabled: false
       ## If an existing Persistent Volume Claim needs to be used, specify the name here.
       ## If not specified the PVC is created by this chart using the informations below or the `storage` values.
       existingClaim: ''
@@ -604,6 +607,10 @@ puppetserver:
 
   # only if global.runAsNonRoot is false
   securityContext:
+    # openvoxserver >= 8.19 runs as uid 64604 by default. Keep the uid that owns the data on
+    # existing volumes; gid 0 gives access to the image's own files (owned puppet:root, g+rwX).
+    runAsUser: 999
+    runAsGroup: 0
     allowPrivilegeEscalation: false
     capabilities:
       drop:
@@ -777,6 +784,10 @@ puppetdb:
   #    cpu: 1000m
   ## Extra containers to inject into the PuppetDB pod
   securityContext:
+    # openvoxdb >= 8.18 runs as uid 64604 by default; keep the uid owning the existing data
+    # (certs are 0700). gid 0 gives access to the image's own files.
+    runAsUser: 999
+    runAsGroup: 0
     allowPrivilegeEscalation: false
     capabilities:
       drop:
