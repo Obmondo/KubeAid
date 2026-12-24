@@ -32,7 +32,7 @@ groups:
         alert_id: monitor::system::backup::offsite
       annotations:
         summary: "No offsite {{ $labels.backup }} backup from **{{ $labels.certname }}** for {{ $value | humanizeDuration }}"
-        description: "The last successful offsite copy of the {{ $labels.backup }} backup on **{{ $labels.certname }}** was {{ $value | humanizeDuration }} ago. Check `systemctl list-timers {{ $labels.backup }}-backup.timer` and `journalctl -u {{ $labels.backup }}-backup.service`."
+        description: "The {{ $labels.backup }} backup on **{{ $labels.certname }}** has not been copied offsite for {{ $value | humanizeDuration }}. Check `systemctl list-timers {{ $labels.backup }}-backup.timer` and `journalctl -u {{ $labels.backup }}-backup.service`. On a backup server, where {{ $labels.backup }} is the server the backup is from, both are called `obmondo-backup-server`."
 
   # Written by the LinuxAid database backup script (common::backup::db::pgsql)
   # after each run, one series per database. A run that fails sets
@@ -57,3 +57,21 @@ groups:
       annotations:
         summary: "No good backup of database {{ $labels.database }} on **{{ $labels.certname }}**"
         description: "The last backup of database {{ $labels.database }} on **{{ $labels.certname }}** failed, or there has been no successful one for 28 hours. Check that the daily job in `/etc/cron.d` still runs, that the dump directory has free space, and that the database server is up. Old dumps are kept while a backup fails."
+
+  # Written by the LinuxAid push to a backup server (common::backup::push) after
+  # each copy, so it is also stale when there is no new good backup to copy.
+  # Backups run daily, and the push follows within the hour, hence 28h.
+  - name: monitor::system::backup::push
+    rules:
+    - alert: monitor::system::backup::push
+      expr: |
+        time() - backup_push_last_success_timestamp_seconds > 28 * 3600
+        and
+        on(certname) obmondo_monitoring{alert_id="monitor::system::backup::push"} > 0
+      for: 10m
+      labels:
+        severity: critical
+        alert_id: monitor::system::backup::push
+      annotations:
+        summary: "No {{ $labels.backup }} backup from **{{ $labels.certname }}** reached the backup server for {{ $value | humanizeDuration }}"
+        description: "The last {{ $labels.backup }} backup from **{{ $labels.certname }}** was copied to the backup server {{ $value | humanizeDuration }} ago. Check that there is a new dump, then `systemctl list-timers {{ $labels.backup }}-backup-push.timer` and `journalctl -u {{ $labels.backup }}-backup-push.service`."

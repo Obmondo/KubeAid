@@ -1,0 +1,54 @@
+---
+evaluation_interval: 1m
+
+rule_files:
+  - ../rules/backup.yaml
+
+tests:
+  # The last copy succeeded at t=0 and nothing since: pending after 28h,
+  # firing 10m later.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::push"}
+        values: 1x2000
+      - series: backup_push_last_success_timestamp_seconds{certname="cert.abc", backup="pgsql"}
+        values: 0x2000
+    alert_rule_test:
+      - alertname: monitor::system::backup::push
+        eval_time: 28h5m
+        exp_alerts: []
+      - alertname: monitor::system::backup::push
+        eval_time: 28h15m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              certname: cert.abc
+              backup: pgsql
+              alert_id: monitor::system::backup::push
+            exp_annotations:
+              summary: "No pgsql backup from **cert.abc** reached the backup server for 1d 4h 15m 0s"
+              description: "The last pgsql backup from **cert.abc** was copied to the backup server 1d 4h 15m 0s ago. Check that there is a new dump, then `systemctl list-timers pgsql-backup-push.timer` and `journalctl -u pgsql-backup-push.service`."
+
+  # A daily backup that keeps succeeding never alerts.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::push"}
+        values: 1x3000
+      - series: backup_push_last_success_timestamp_seconds{certname="cert.abc", backup="pgsql"}
+        values: 0x1440 86400x1440 172800x200
+    alert_rule_test:
+      - alertname: monitor::system::backup::push
+        eval_time: 50h
+        exp_alerts: []
+
+  # Turned off for the host in LinuxAid: no alert even when stale.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::push"}
+        values: 0x2000
+      - series: backup_push_last_success_timestamp_seconds{certname="cert.abc", backup="pgsql"}
+        values: 0x2000
+    alert_rule_test:
+      - alertname: monitor::system::backup::push
+        eval_time: 30h
+        exp_alerts: []
