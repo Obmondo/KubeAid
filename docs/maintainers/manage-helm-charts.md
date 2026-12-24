@@ -2,6 +2,16 @@
 
 ## Usage
 
+Fetch first. The script branches from your local copy of `origin/master` and does not fetch it itself, so an old
+copy can miss charts that were added recently:
+
+```sh
+git fetch origin
+```
+
+Then run the script from any directory, with your own changes committed or stashed. It commits the update on a new
+`Helm_Update_*` branch.
+
 ### Add a new chart
 
 ```sh
@@ -32,7 +42,7 @@
 ./bin/manage-helm-chart.sh --update-all --skip-charts 'chart1,chart2,chart3'
 ```
 
-**Note**: `--skip-charts` must be used with `--update-all` or `--update-helm-chart`
+**Note**: `--skip-charts` only works with `--update-all`, and `--chart-version` only with `--update-helm-chart`.
 
 ### Get help
 
