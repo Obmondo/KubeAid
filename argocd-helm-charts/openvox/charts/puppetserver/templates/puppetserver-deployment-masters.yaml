@@ -131,11 +131,22 @@ spec:
               {{- if .Values.puppetserver.extraInitArgs }}
               {{- .Values.puppetserver.extraInitArgs | nindent 14 }}
               {{- end }}
-              mkdir -p /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/;
-              touch /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/dropsonde;
-              chown puppet:puppet -R /opt/puppetlabs/server/data/puppetserver/;
+              {{- /* The 8.13+ images run as the puppet user and keep runtime files
+                   under master-var-dir (jruby-gems, vendored-jruby-gems and the
+                   .puppetlabs/etc -> /etc/puppetlabs link the non-root confdir goes
+                   through). A PVC mounted there hides them, so copy them from the
+                   image onto the volume on every start; the old ones would belong
+                   to the previous image. */}}
+              {{- if eq .Values.puppetserver.persistence.data.enabled true }}
+              rm -rf /serverdata/jruby-gems /serverdata/vendored-jruby-gems /serverdata/.puppetlabs;
+              cp -a /opt/puppetlabs/server/data/puppetserver/. /serverdata/;
+              mkdir -p /serverdata/dropsonde/bin/;
+              touch /serverdata/dropsonde/bin/dropsonde;
+              chown puppet:puppet -R /serverdata/;
+              {{- end }}
               {{- if eq .Values.puppetserver.persistence.confd.enabled true }}
               cp -rp /etc/puppetlabs/puppetserver/conf.d/* /conf.d/;
+              chown -R puppet:puppet /conf.d/;
               {{- end}}
               {{- if or (.Values.hiera.eyaml.public_key) (.Values.hiera.eyaml.private_key) (.Values.hiera.eyaml.existingMap) (.Values.hiera.eyaml.existingSecret) }}
               cp /tmp/puppet/configmap/eyaml/*private_key.pkcs7.pem /etc/puppetlabs/puppet/eyaml/keys/;
@@ -224,8 +235,13 @@ spec:
               subPath: site.pp
             {{- if eq .Values.puppetserver.persistence.data.enabled true }}
             - name: puppet-serverdata-storage
-              mountPath: /opt/puppetlabs/server/data/puppetserver/
+              mountPath: /serverdata/
             {{- end }}
+            {{- /* So the chown of /etc/puppetlabs above covers the CA too: the
+                 server reads it as the image's puppet user, which is no longer
+                 the uid that wrote it (999 before 8.13, 64604 since). */}}
+            - name: puppet-ca-storage
+              mountPath: /etc/puppetlabs/puppetserver/ca/
             {{- include "puppetserver.extraSecrets.volumeMounts" . | nindent 12 }}
       {{- end }}
       containers:

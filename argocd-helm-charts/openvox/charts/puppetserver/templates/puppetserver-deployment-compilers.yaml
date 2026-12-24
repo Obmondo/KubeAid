@@ -123,9 +123,19 @@ spec:
               {{- if .Values.puppetserver.extraInitArgs }}
               {{- .Values.puppetserver.extraInitArgs | nindent 14 }}
               {{- end }}
-              mkdir -p /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/;
-              touch /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/dropsonde;
-              chown puppet:puppet -R /opt/puppetlabs/server/data/puppetserver/;
+              {{- /* The 8.13+ images run as the puppet user and keep runtime files
+                   under master-var-dir (jruby-gems, vendored-jruby-gems and the
+                   .puppetlabs/etc -> /etc/puppetlabs link the non-root confdir goes
+                   through). A PVC mounted there hides them, so copy them from the
+                   image onto the volume on every start; the old ones would belong
+                   to the previous image. */}}
+              {{- if eq .Values.puppetserver.persistence.data.enabled true }}
+              rm -rf /serverdata/jruby-gems /serverdata/vendored-jruby-gems /serverdata/.puppetlabs;
+              cp -a /opt/puppetlabs/server/data/puppetserver/. /serverdata/;
+              mkdir -p /serverdata/dropsonde/bin/;
+              touch /serverdata/dropsonde/bin/dropsonde;
+              chown puppet:puppet -R /serverdata/;
+              {{- end }}
           securityContext:
             runAsUser: 0
             runAsNonRoot: false
@@ -196,7 +206,7 @@ spec:
             {{- end }}
             {{- if eq .Values.puppetserver.persistence.data.enabled true }}
             - name: puppet-serverdata-storage
-              mountPath: /opt/puppetlabs/server/data/puppetserver/
+              mountPath: /serverdata/
             {{- end }}
       {{- end }}
       containers:

@@ -45,6 +45,45 @@ spec:
       serviceAccountName: {{ include "puppetdb.serviceAccountName" . }}
       {{- end }}
       initContainers:
+        {{- if not .Values.global.runAsNonRoot }}
+        {{- /* OpenVoxDB keeps its logs and certs on this volume. Before 8.13 the
+             image ran as its puppetdb user (uid 999); 8.18 runs as uid 64604
+             with no passwd entry and only creates logs/ and certs/ at build
+             time, under the path the volume now hides. Give the volume to
+             whichever uid this image runs as, and recreate the two dirs. */}}
+        - name: perms-and-dirs
+          image: "{{ .Values.puppetdb.image }}:{{ .Values.puppetdb.tag }}"
+          imagePullPolicy: {{ .Values.puppetdb.pullPolicy }}
+          command: [ "sh", "-c" ]
+          args:
+            - set -e;
+              uid=$(awk -F':' '$1 == "puppetdb" { print $3 }' /etc/passwd);
+              uid=${uid:-64604};
+              cd /opt/puppetlabs/server/data/puppetdb;
+              mkdir -p logs certs;
+              chown -R "$uid" .;
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - all
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: puppetdb-storage
+              mountPath: /opt/puppetlabs/server/data/puppetdb
+        {{- end }}
         - name: pgchecker
           image: "{{.Values.global.pgchecker.image}}:{{.Values.global.pgchecker.tag}}"
           imagePullPolicy: {{.Values.global.pgchecker.imagePullPolicy}}
