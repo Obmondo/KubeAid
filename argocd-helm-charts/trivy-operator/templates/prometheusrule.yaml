@@ -76,12 +76,32 @@ spec:
             # title, and a count in it rewrites that title on every scan. The
             # count lives in the description instead.
             summary: "Images need a security update: vulnerabilities with a CVSS score {{ $band.text }}{{ if $fixableOnly }}, with a fix available{{ end }}"
-            description: >-
+            description: |-
               Not an outage: {{ "{{ $value }}" }} image(s) have vulnerabilities with a CVSS score {{ $band.text }}.
-              {{- with $band.unscored }} Findings with no CVSS score count if Trivy rates them {{ . }}.{{ end }}
-              Update each one to a newer version, usually by bumping its chart or image tag:
-              {{- `{{ range query "` }}sort_desc(topk(10, {{ $overLimit | replace "\"" "\\\"" }})){{ `" }} {{ .Labels.image_repository }}:{{ .Labels.image_tag }} in {{ .Labels.namespace }} (CVEs: {{ .Value }});{{ end }}` }}
-              {{- if not $fixableOnly }} Some may have no fix yet; skip those.{{ end }}
-              List all images, worst last: kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.{{ ternary "criticalCount" "highCount" (eq $severity "critical") }}
+
+              Update each one to a newer version, usually by bumping its chart or image tag. The worst ones, at most 10:
+              {{ `{{ range query "` }}sort_desc(topk(10, {{ $overLimit | replace "\"" "\\\"" }})){{ `" }}` }}
+              {{ `- **{{ .Labels.image_repository }}{{ with .Labels.image_tag }}:{{ . }}{{ end }}** ⸱ {{ .Labels.namespace }} ⸱ CVEs: {{ .Value }}` }}
+              {{ `{{- end }}` }}
+              {{- with $band.unscored }}
+
+              Findings with no CVSS score count if Trivy rates them {{ . }}.
+              {{- end }}
+              {{- if not $fixableOnly }}
+
+              Some may have no fix yet; skip those.
+              {{- end }}
+
+              {{ if eq $severity "critical" -}}
+              Images with a highest score {{ $rule.scoreBands.warning.text }} are in the `ClusterVulnerabilityBacklogWarning` alert.
+              {{- else -}}
+              Images that also have a CVE with a score {{ $rule.scoreBands.critical.text }} are not listed here. They are in the `ClusterVulnerabilityBacklogCritical` alert.
+              {{- end }}
+
+              List all images, worst last:
+
+              ```
+              kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.{{ ternary "criticalCount" "highCount" (eq $severity "critical") }}
+              ```
         {{- end }}
 {{- end }}
