@@ -47,7 +47,7 @@ spec:
     # S3 object storage
     {{- if .Values.global.postgresql.logicalbackup.s3endpoint }}
     - toFQDNs:
-        - matchName: {{ .Values.global.postgresql.logicalbackup.s3endpoint | trimPrefix "https://" | trimPrefix "http://" | quote }}
+        - matchName: {{ .Values.global.postgresql.logicalbackup.s3endpoint | trimPrefix "https://" | trimPrefix "http://" | regexFind "^[^:/]+" | quote }}
         - matchPattern: "*.amazonaws.com"
         - matchPattern: "*.s3.amazonaws.com"
         - matchPattern: "*.s3.*.amazonaws.com"
