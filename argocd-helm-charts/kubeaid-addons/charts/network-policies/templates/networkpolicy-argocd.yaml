@@ -107,7 +107,7 @@ spec:
             - port: "6443"
               protocol: TCP
 
-    # DNS to CoreDNS
+    # DNS to CoreDNS, through the DNS proxy so the toFQDNs rules can match
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: kube-system
@@ -116,6 +116,9 @@ spec:
         - ports:
             - port: "53"
               protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
 
     {{- $gitFQDNs := (.Values.global.argocd.gitFQDNs | default list) }}
     {{- if gt (len $gitFQDNs) 0 }}
@@ -126,9 +129,42 @@ spec:
         {{- end }}
       toPorts:
         - ports:
-            - port: "443"
+            {{- range (.Values.global.argocd.gitPorts | default (list "443" "22")) }}
+            - port: {{ . | quote }}
               protocol: TCP
-            - port: "22"
+            {{- end }}
+    {{- end }}
+    # Additional egress per cluster, from values. Empty by default. Each cluster
+    # lists what its own Argo CD setup needs on top of the rules above.
+    # global.argocd.egress.fqdns: hosts outside the cluster (OIDC provider,
+    # notification targets, Helm or OCI registries).
+    {{- range ((.Values.global.argocd).egress).fqdns }}
+    - toFQDNs:
+        {{- if .matchPattern }}
+        - matchPattern: {{ .matchPattern | quote }}
+        {{- else }}
+        - matchName: {{ .matchName | quote }}
+        {{- end }}
+      toPorts:
+        - ports:
+            {{- range (.ports | default (list "443")) }}
+            - port: {{ . | quote }}
               protocol: TCP
+            {{- end }}
+    {{- end }}
+    # global.argocd.egress.endpoints: pods inside the cluster, for example the
+    # ingress controller when a hostname Argo CD calls is served by this cluster.
+    {{- range ((.Values.global.argocd).egress).endpoints }}
+    - toEndpoints:
+        - matchLabels:
+            {{- range $key, $value := .labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            {{- range .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
     {{- end }}
 {{- end }}
