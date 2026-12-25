@@ -6,7 +6,7 @@ Wrapper chart for the upstream [`hcloud-csi`](https://github.com/hetznercloud/cs
 
 ## Why it's in KubeAid
 
-Rendered on **Hetzner HCloud clusters** — `HCloudSpecificNonSecretTemplateNames` in `kubeaid-cli`, covering both
+Rendered on **Hetzner HCloud clusters** — `HCloudSpecificNonSecretTemplateNames` in ClusterAid, covering both
 pure-hcloud and hybrid (hcloud + bare-metal) modes. It runs alongside `ccm-hetzner`/`ccm-hcloud` and
 `cluster-autoscaler`.
 
@@ -17,7 +17,7 @@ pure-hcloud and hybrid (hcloud + bare-metal) modes. It runs alongside `ccm-hetzn
 
 ## Key values / KubeAid-specific configuration
 
-This wrapper's own `values.yaml` is empty; `kubeaid-cli`'s values overlay sets, under `hcloud-csi:`:
+This wrapper's own `values.yaml` is empty; ClusterAid's values overlay sets, under `hcloud-csi:`:
 
 - `controller.hcloudToken.existingSecret` — `name: cloud-credentials`, `key: hcloud`.
 - `controller.nodeSelector` / `node.nodeSelector` — `instance.hetzner.cloud/provided-by: cloud`, so both the

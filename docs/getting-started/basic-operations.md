@@ -1,35 +1,51 @@
 # Basic Operations
 
-This guide covers the essential KubeAid CLI commands for managing your Kubernetes cluster.
+This guide covers the essential ClusterAid commands for managing your Kubernetes cluster.
 All operations are **provider-agnostic** and work the same way regardless of your deployment platform.
 
-> **Note:** All `kubeaid-cli` commands are run on your **local machine** (the same machine where you installed the CLI
+> **Note:** All ClusterAid commands are run on your **local machine** (the same machine where you installed the CLI
 > during the [installation step](./installation.md)). The CLI connects to your cluster remotely
 > via kubeconfig or SSH.
 
-## KubeAid CLI Command Reference
+## Clusters made with kubeaid-cli
 
-Here's a quick reference of the most common `kubeaid-cli` commands:
+ClusterAid is the new name of kubeaid-cli. It only looks for saved clusters in `~/.config/clusteraid/`, so copy your
+old ones there once:
+
+```bash
+mkdir -p ~/.config/clusteraid
+cp -an ~/.config/kubeaid-cli/. ~/.config/clusteraid/
+```
+
+The copy skips files that are already in the new folder. Keep the old folder, because a cluster's `general.yaml` can
+point to SSH keys inside it. On macOS, use `~/Library/Application\ Support/` instead of `~/.config/` in both commands.
+
+Before v0.31.8, kubeaid-cli kept a cluster's files in `outputs/configs/`, in the folder it was run from. Copy that
+`general.yaml` and `secrets.yaml` to `~/.config/clusteraid/<cluster>/configs/`.
+
+## ClusterAid Command Reference
+
+Here's a quick reference of the most common ClusterAid commands:
 
 | Command | Description |
 | --------- | ------------- |
-| `kubeaid-cli config generate` | Interactively generate `general.yaml` and `secrets.yaml` |
-| `kubeaid-cli cluster bootstrap` | Create and provision a new cluster |
-| `kubeaid-cli cluster upgrade` | Upgrade to the K8s version and machine images in `general.yaml` |
-| `kubeaid-cli cluster recover` | Recover a cluster from a disaster recovery backup |
-| `kubeaid-cli cluster sync` | Converge a bare-metal (KubeOne) cluster onto `general.yaml` |
-| `kubeaid-cli cluster test` | Verify a cluster was bootstrapped properly |
-| `kubeaid-cli cluster delete main` | Delete the main cluster |
-| `kubeaid-cli cluster delete management` | Delete the local management cluster |
-| `kubeaid-cli backup status` | Show backup health of the cluster (CNPG and Velero) |
-| `kubeaid-cli devenv create` | Create the local K3D management cluster on its own |
-| `kubeaid-cli version` | Show CLI version |
-| `kubeaid-cli --help` | Show help and available commands |
+| `clusteraid config generate` | Interactively generate `general.yaml` and `secrets.yaml` |
+| `clusteraid cluster bootstrap` | Create and provision a new cluster |
+| `clusteraid cluster upgrade` | Upgrade to the K8s version and machine images in `general.yaml` |
+| `clusteraid cluster recover` | Recover a cluster from a disaster recovery backup |
+| `clusteraid cluster sync` | Converge a bare-metal (KubeOne) cluster onto `general.yaml` |
+| `clusteraid cluster test` | Verify a cluster was bootstrapped properly |
+| `clusteraid cluster delete main` | Delete the main cluster |
+| `clusteraid cluster delete management` | Delete the local management cluster |
+| `clusteraid backup status` | Show backup health of the cluster (CNPG and Velero) |
+| `clusteraid devenv create` | Create the local K3D management cluster on its own |
+| `clusteraid version` | Show CLI version |
+| `clusteraid --help` | Show help and available commands |
 
 > **Note:** `cluster sync` only applies to the bare metal (KubeOne) provider - on the other providers, merged
 > kubeaid-config changes get reconciled by ArgoCD.
 >
-> **Note:** KubeAid CLI does not have start/stop/pause/enable/disable commands. Cluster lifecycle is managed
+> **Note:** ClusterAid does not have start/stop/pause/enable/disable commands. Cluster lifecycle is managed
 > through `bootstrap`, `upgrade`, and `delete` operations. For workload management, use standard `kubectl` commands.
 
 ---
@@ -39,7 +55,7 @@ Here's a quick reference of the most common `kubeaid-cli` commands:
 ### Check Cluster Health
 
 ```bash
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 
 # Verify cluster info
 kubectl cluster-info
@@ -76,7 +92,7 @@ All applications should show `Healthy` and `Synced` status.
 To upgrade the Kubernetes version of your cluster, edit `cluster.k8sVersion` in your `general.yaml`, then run:
 
 ```bash
-kubeaid-cli cluster upgrade --cluster-name <cluster>
+clusteraid cluster upgrade --cluster-name <cluster>
 ```
 
 The command upgrades the cluster to the Kubernetes version (and machine images) declared in `general.yaml`. Its
@@ -91,7 +107,7 @@ branch instead of opening a PR.
 
 ### Upgrade the Node Kernel
 
-`kubeaid-cli cluster upgrade` does not touch the operating system packages of the nodes. kubelet, kubeadm and
+`clusteraid cluster upgrade` does not touch the operating system packages of the nodes. kubelet, kubeadm and
 kubectl are held with `apt-mark hold`, so a package update leaves Kubernetes alone, but a new kernel only runs
 after a reboot. Upgrade the kernel with `linuxaid-cli` on each node and reboot the nodes by hand, **one node at a
 time**. The cordon, drain and uncordon steps are the same as in [Node Reboot](../operations/node-reboot.md).
@@ -293,7 +309,7 @@ This section covers how to delete and clean up your KubeAid-managed Kubernetes c
 ### Step 1: Delete the Main Cluster
 
 ```bash
-kubeaid-cli cluster delete main --cluster-name <cluster>
+clusteraid cluster delete main --cluster-name <cluster>
 ```
 
 This command will:
@@ -314,7 +330,7 @@ of your actual "main" cluster. This management cluster runs the ClusterAPI contr
 that create and manage your cloud infrastructure.
 
 ```bash
-kubeaid-cli cluster delete management --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 This command removes the local management cluster used during bootstrapping.
@@ -324,7 +340,7 @@ This command removes the local management cluster used during bootstrapping.
 For ClusterAPI-based installations, a single command cleanup:
 
 ```bash
-kubeaid-cli cluster delete main --cluster-name <cluster> && kubeaid-cli cluster delete management --cluster-name <cluster>
+clusteraid cluster delete main --cluster-name <cluster> && clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 ### What Gets Deleted
@@ -334,7 +350,7 @@ kubeaid-cli cluster delete main --cluster-name <cluster> && kubeaid-cli cluster 
 title: What Gets Deleted
 ---
 flowchart TB
-    Start["Step 1:<br/>kubeaid-cli cluster delete main"]
+    Start["Step 1:<br/>clusteraid cluster delete main"]
     
     Start --> MainCluster
     
@@ -348,7 +364,7 @@ flowchart TB
         Network["❌ Network<br/>Resources"]
     end
     
-    MainCluster --> Next["Step 2:<br/>kubeaid-cli cluster delete management<br/>(ClusterAPI only)"]
+    MainCluster --> Next["Step 2:<br/>clusteraid cluster delete management<br/>(ClusterAPI only)"]
     
     Next --> MgmtCluster
     
@@ -370,11 +386,11 @@ After cluster deletion, perform these additional cleanup steps to ensure no reso
 
 ```bash
 # If you need to recreate this cluster at a later time, save general.yaml before deleting
-# cp ~/.config/kubeaid-cli/<cluster>/configs/general.yaml /path/to/safe/location/
+# cp ~/.config/clusteraid/<cluster>/configs/general.yaml /path/to/safe/location/
 
 # Remove the cluster's directory — configs, kubeconfigs and logs
 # (keep it if you want to inspect the logs)
-rm -rf ~/.config/kubeaid-cli/<cluster>/
+rm -rf ~/.config/clusteraid/<cluster>/
 
 # Keep your secrets.yaml backup in password store!
 ```
@@ -466,13 +482,13 @@ To create a new cluster with the same configuration:
 
 ```bash
 # Place the retrieved files where the CLI looks for them by default
-mkdir -p ~/.config/kubeaid-cli/<cluster>/configs
-cp general.yaml ~/.config/kubeaid-cli/<cluster>/configs/
+mkdir -p ~/.config/clusteraid/<cluster>/configs
+cp general.yaml ~/.config/clusteraid/<cluster>/configs/
 # Retrieve secrets from password store (example using pass)
-pass kubeaid/my-cluster/secrets.yaml > ~/.config/kubeaid-cli/<cluster>/configs/secrets.yaml
+pass kubeaid/my-cluster/secrets.yaml > ~/.config/clusteraid/<cluster>/configs/secrets.yaml
 
 # Bootstrap the cluster
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
 ---
@@ -483,28 +499,28 @@ kubeaid-cli cluster bootstrap --cluster-name <cluster>
 
 | Issue | Cause | Solution |
 | ------- | ------- | ---------- |
-| CLI command not found | CLI not installed or not in PATH | Re-run the [CLI installation](./installation.md#installing-kubeaid-cli) |
+| CLI command not found | CLI not installed or not in PATH | Re-run the [CLI installation](./installation.md#installing-clusteraid) |
 | Delete hangs | Resources stuck or network issues | Check cloud provider console for stuck resources |
 | Management cluster already deleted | Running delete twice | This is safe to ignore |
-| Kubeconfig not found | Wrong path or cluster not created | Verify `~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml` exists |
+| Kubeconfig not found | Wrong path or cluster not created | Verify `~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml` exists |
 
 ### Viewing Logs
 
 ```bash
 # List operation logs (one timestamped file per run)
-ls ~/.config/kubeaid-cli/<cluster>/logs/
+ls ~/.config/clusteraid/<cluster>/logs/
 
 # Follow the latest log in real-time
-tail -f "~/.config/kubeaid-cli/<cluster>/logs/$(ls -t ~/.config/kubeaid-cli/<cluster>/logs | head -1)"
+tail -f "~/.config/clusteraid/<cluster>/logs/$(ls -t ~/.config/clusteraid/<cluster>/logs | head -1)"
 ```
 
 ### Getting Help
 
 ```bash
 # Show all available commands
-kubeaid-cli --help
+clusteraid --help
 
 # Show help for a specific command
-kubeaid-cli cluster --help
-kubeaid-cli config --help
+clusteraid cluster --help
+clusteraid config --help
 ```

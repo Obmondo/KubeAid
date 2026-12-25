@@ -5,7 +5,7 @@ Kubernetes Ingress resources (and its own `IngressRoute` CRDs) and routes extern
 
 ## Why it's in KubeAid
 
-Traefik is the **default ingress controller** on KubeAid clusters: `kubeaid-cli` renders a `traefik` Argo CD
+Traefik is the **default ingress controller** on KubeAid clusters: ClusterAid renders a `traefik` Argo CD
 Application (plus an optional `traefik-internal` instance) for every cluster it provisions.
 [`ingress-nginx`](../ingress-nginx) is available as an alternative if you prefer NGINX. TLS certificates come
 from the sibling `cert-manager` chart.

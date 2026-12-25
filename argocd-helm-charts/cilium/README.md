@@ -5,7 +5,7 @@ balancing, and network observability (via Hubble) for Kubernetes.
 
 ## Why it's in KubeAid
 
-Cilium is the platform CNI on KubeAid clusters. `kubeaid-cli` deploys it as one of the first Argo CD Applications,
+Cilium is the platform CNI on KubeAid clusters. ClusterAid deploys it as one of the first Argo CD Applications,
 and the KubeAid defaults run it in **kube-proxy replacement mode** — Cilium's eBPF datapath handles Service load
 balancing, so no kube-proxy runs on the nodes. The sibling [`kubeaid-addons`](../kubeaid-addons) chart builds on it,
 rendering `CiliumNetworkPolicy` objects (default-deny and per-component) that this chart's CNI enforces.

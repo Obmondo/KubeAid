@@ -5,7 +5,7 @@ using NGINX as reverse proxy and load balancer for Ingress resources.
 
 ## Why it's in KubeAid
 
-KubeAid's default ingress controller is [Traefik](../traefik) — that is what `kubeaid-cli` deploys when it
+KubeAid's default ingress controller is [Traefik](../traefik) — that is what ClusterAid deploys when it
 provisions a cluster. Ingress-NGINX is offered as an **alternative** for teams standardised on NGINX (its config
 snippets, annotation ecosystem, or existing runbooks). It is not deployed by default; add an Argo CD Application
 for it in your kubeaid-config repo if you want it.

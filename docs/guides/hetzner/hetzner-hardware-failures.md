@@ -48,7 +48,7 @@ failing.
 ## Accepting a disk you have judged healthy
 
 CheckDisk records its verdict as a permanent error, so the host stays rejected until you clear it.
-Two annotations, on the management cluster. With `kubeaid-cli` that is the local k3d cluster it
+Two annotations, on the management cluster. With ClusterAid that is the local k3d cluster it
 creates for the bootstrap, and the kubeconfig is written relative to the directory you ran the CLI
 from:
 
