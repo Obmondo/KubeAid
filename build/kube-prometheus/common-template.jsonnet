@@ -1058,9 +1058,7 @@ local kp = kpBase {
 } else kp.kubeStateMetrics[name] for name in std.objectFields(kp.kubeStateMetrics) } +
 (
   if vars.platform == 'kubeadm' then {
-    'etcd-service': etcdMetricsResources.service,
-    'etcd-endpointSlice': etcdMetricsResources.endpointSlice,
-    'etcd-serviceMonitor': etcdMetricsResources.serviceMonitor,
+    'etcd-podMonitor': etcdMetricsResources.podMonitor,
   } else {}
 ) +
 { ['kubernetes-' + name]: kp.kubernetesControlPlane[name] for name in std.objectFields(kp.kubernetesControlPlane) } +

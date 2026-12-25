@@ -2,9 +2,9 @@
 // the 'etcd' toggle. Every etcd alert needs etcd metrics, so when Prometheus
 // scrapes no etcd target they all stay silent; this alert says so.
 //
-// Only kubeadm clusters get it: KubeAid creates the etcd Service, EndpointSlice
-// and ServiceMonitor only there. On managed control planes (aks, eks, gke) etcd
-// is not reachable, so the alert would fire forever.
+// Only kubeadm clusters get it: KubeAid creates the etcd PodMonitor only
+// there. On managed control planes (aks, eks, gke) etcd is not reachable, so
+// the alert would fire forever.
 {
   _config+:: {
     platform: 'kubeadm',
@@ -26,7 +26,7 @@
             },
             annotations: {
               summary: 'Prometheus scrapes no etcd targets, so all etcd alerts are silent.',
-              description: 'Prometheus {{ $externalLabels.prometheus }} has no etcd target matching {%s}, so no etcd metrics are collected and no etcd alert can fire. On kubeadm clusters, check that the etcd EndpointSlice in kube-system lists the control plane nodes (etcd_metrics.endpoints in the cluster vars).' % $._config.etcd_selector,
+              description: 'Prometheus {{ $externalLabels.prometheus }} has no etcd target matching {%s}, so no etcd metrics are collected and no etcd alert can fire. On kubeadm clusters, check that etcd listens for metrics beyond 127.0.0.1 (listen-metrics-urls, e.g. http://0.0.0.0:2381) and that the etcd PodMonitor in monitoring selects the etcd pods in kube-system.' % $._config.etcd_selector,
             },
           },
         ],

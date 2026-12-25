@@ -3,7 +3,7 @@ groups:
   rules:
   - alert: EtcdMetricsAbsent
     annotations:
-      description: Prometheus {{ $externalLabels.prometheus }} has no etcd target matching {job=~".*etcd.*"}, so no etcd metrics are collected and no etcd alert can fire. On kubeadm clusters, check that the etcd EndpointSlice in kube-system lists the control plane nodes (etcd_metrics.endpoints in the cluster vars).
+      description: Prometheus {{ $externalLabels.prometheus }} has no etcd target matching {job=~".*etcd.*"}, so no etcd metrics are collected and no etcd alert can fire. On kubeadm clusters, check that etcd listens for metrics beyond 127.0.0.1 (listen-metrics-urls, e.g. http://0.0.0.0:2381) and that the etcd PodMonitor in monitoring selects the etcd pods in kube-system.
       summary: Prometheus scrapes no etcd targets, so all etcd alerts are silent.
     expr: absent(up{job=~".*etcd.*"})
     for: 15m
