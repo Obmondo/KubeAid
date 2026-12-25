@@ -597,6 +597,10 @@ local kpBase =
       common+: {
         platform: vars.platform,
         namespace: 'monitoring',
+        // Newer than the v0.19.0 library ships, to fix critical CVEs. Drop them when the library catches up.
+        [if vars.kube_prometheus_version == 'v0.19.0' then 'versions']+: {
+          blackboxExporter: '0.30.0',
+        },
       },
 
       kubernetesControlPlane+: {
