@@ -32,7 +32,8 @@ Upstream values live under the `argo-cd:` key. KubeAid defaults (`values.yaml`):
 Two KubeAid-specific manifests ship in this wrapper's `templates/`:
 
 - `kubeaidAppProject.enabled` (default `true`) — an `AppProject` named `kubeaid` that all KubeAid Applications
-  belong to (allows all source repos, destinations, and resource kinds).
+  belong to (allows all source repos, destinations, and resource kinds). `kubeaidAppProject.roles` adds project
+  roles to it, in the AppProject `spec.roles` format. kubeaid-cli uses it for the `kubeaid-agent` role.
 - A ConfigMap declaring the `kubeaid-agent` local account with `apiKey` capability, used to generate API tokens
   for automation.
 
