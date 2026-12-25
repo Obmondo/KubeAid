@@ -24,8 +24,15 @@ spec:
         {{- end }}
       {{- end }}
       {{- end }}
+      {{- with ((.Values.controlPlane).dns).imageTag }}
+      dns:
+        imageTag: {{ . | quote }}
+      {{- end }}
       etcd:
         local:
+          {{- with ((.Values.controlPlane).etcd).imageTag }}
+          imageTag: {{ . | quote }}
+          {{- end }}
           extraArgs:
             - name: metrics
               value: extensive

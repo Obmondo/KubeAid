@@ -95,3 +95,24 @@ tests:
               value: "false"
             - name: cloud-provider
               value: external
+
+  - it: leaves the etcd and CoreDNS versions to kubeadm by default
+    template: kubeadmControlPlane.yaml
+    asserts:
+      - notExists:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.dns
+      - notExists:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.etcd.local.imageTag
+
+  - it: sets the etcd and CoreDNS image tags
+    template: kubeadmControlPlane.yaml
+    set:
+      controlPlane.etcd.imageTag: 3.6.18-0
+      controlPlane.dns.imageTag: v1.14.3
+    asserts:
+      - equal:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.etcd.local.imageTag
+          value: 3.6.18-0
+      - equal:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.dns.imageTag
+          value: v1.14.3

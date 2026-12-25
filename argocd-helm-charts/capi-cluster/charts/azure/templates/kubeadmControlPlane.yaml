@@ -24,8 +24,15 @@ spec:
             value: {{ .Values.global.clusterName | quote }}
           - name: service-account-private-key-file
             value: "/etc/kubernetes/pki/sa.key"
+      {{- with ((.Values.controlPlane).dns).imageTag }}
+      dns:
+        imageTag: {{ . | quote }}
+      {{- end }}
       etcd:
         local:
+          {{- with ((.Values.controlPlane).etcd).imageTag }}
+          imageTag: {{ . | quote }}
+          {{- end }}
           dataDir: /var/lib/etcddisk/etcd
           extraArgs:
             - name: quota-backend-bytes

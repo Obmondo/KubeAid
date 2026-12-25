@@ -69,8 +69,15 @@ spec:
         extraArgs:
           - name: cloud-provider
             value: external
+      {{- with ((.Values.controlPlane).dns).imageTag }}
+      dns:
+        imageTag: {{ . | quote }}
+      {{- end }}
       etcd:
         local:
+          {{- with ((.Values.controlPlane).etcd).imageTag }}
+          imageTag: {{ . | quote }}
+          {{- end }}
           dataDir: /var/lib/etcd
     files:
     {{/* Full kubelet config — security overlay PLUS the kubeadm-required

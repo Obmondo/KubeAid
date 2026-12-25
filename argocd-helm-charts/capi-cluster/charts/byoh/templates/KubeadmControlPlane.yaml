@@ -51,6 +51,15 @@ spec:
           - {{- toYaml (ternary . (omit . "readOnly") (eq (toString .readOnly) "true")) | nindent 12 }}
           {{- end }}
         {{- end }}
+      {{- with ((.Values.controlPlane).dns).imageTag }}
+      dns:
+        imageTag: {{ . | quote }}
+      {{- end }}
+      {{- with ((.Values.controlPlane).etcd).imageTag }}
+      etcd:
+        local:
+          imageTag: {{ . | quote }}
+      {{- end }}
     files:
       {{- with (.Values.controlPlane.apiServer).files }}
       {{- toYaml . | nindent 6 }}
