@@ -600,9 +600,12 @@ local kpBase =
       common+: {
         platform: vars.platform,
         namespace: 'monitoring',
-        // Newer than the v0.19.0 library ships, to fix critical CVEs. Drop them when the library catches up.
+        // Newer than the v0.19.0 library ships, to fix CVEs. Drop them when the library catches up.
         [if vars.kube_prometheus_version == 'v0.19.0' then 'versions']+: {
           blackboxExporter: '0.30.0',
+          grafana: '13.4.1',
+          kubeRbacProxy: '0.23.1',
+          nodeExporter: '1.13.1',
         },
       },
 
