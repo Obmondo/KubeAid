@@ -813,3 +813,13 @@ Return volumeMounts from puppetserver.extraSecrets
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+uid:gid that the rootful init containers give the server's files to: the uid
+the server container runs as, and the group the uid-999 sidecars (r10k,
+update-crl) and gfetch share. Using numbers, not the image's puppet user,
+keeps the files where they were when that user's uid changes between images.
+*/}}
+{{- define "puppetserver.fileOwner" -}}
+{{ .Values.puppetserver.securityContext.runAsUser }}:{{ .Values.global.securityContext.runAsGroup }}
+{{- end -}}

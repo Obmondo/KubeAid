@@ -94,7 +94,11 @@ puppetserver:
           EOL
 
           mkdir -p /etc/puppetlabs/code/prometheus-dropzone
-          chown puppet:puppet /etc/puppetlabs/code/prometheus-dropzone
+          # Only images that start as root need this; a non-root server already
+          # owns what it just created, and cannot chown to another uid.
+          if [ "$(id -u)" = 0 ]; then
+            chown puppet:puppet /etc/puppetlabs/code/prometheus-dropzone
+          fi
         configure_external_nodes.sh: |-
           #!/bin/bash
           set -e

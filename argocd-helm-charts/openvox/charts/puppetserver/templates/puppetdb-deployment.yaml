@@ -46,22 +46,20 @@ spec:
       {{- end }}
       initContainers:
         {{- if not .Values.global.runAsNonRoot }}
-        {{- /* OpenVoxDB keeps its logs and certs on this volume. Before 8.13 the
-             image ran as its puppetdb user (uid 999); 8.18 runs as uid 64604
-             with no passwd entry and only creates logs/ and certs/ at build
-             time, under the path the volume now hides. Give the volume to
-             whichever uid this image runs as, and recreate the two dirs. */}}
+        {{- /* OpenVoxDB keeps its logs and certs on this volume. 8.18 only
+             creates logs/ and certs/ at build time, under the path the volume
+             hides, and its JVM will not start without logs/. Recreate them and
+             keep the volume on the uid PuppetDB runs as, which the puppetboard
+             and exporter sidecars (uid 999) share. */}}
         - name: perms-and-dirs
           image: "{{ .Values.puppetdb.image }}:{{ .Values.puppetdb.tag }}"
           imagePullPolicy: {{ .Values.puppetdb.pullPolicy }}
           command: [ "sh", "-c" ]
           args:
             - set -e;
-              uid=$(awk -F':' '$1 == "puppetdb" { print $3 }' /etc/passwd);
-              uid=${uid:-64604};
               cd /opt/puppetlabs/server/data/puppetdb;
               mkdir -p logs certs;
-              chown -R "$uid" .;
+              chown -R {{ .Values.puppetdb.securityContext.runAsUser }}:{{ .Values.global.securityContext.runAsGroup }} .;
           securityContext:
             runAsUser: 0
             runAsNonRoot: false

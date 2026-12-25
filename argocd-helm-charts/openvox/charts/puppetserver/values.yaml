@@ -604,6 +604,11 @@ puppetserver:
 
   # only if global.runAsNonRoot is false
   securityContext:
+    # The images run as any uid with group 0 (their files are group 0, g=u).
+    # Keep the uid the volumes and the uid-999 sidecars already use; without
+    # runAsGroup Kubernetes takes the image user's own group, not 0.
+    runAsUser: 999
+    runAsGroup: 0
     allowPrivilegeEscalation: false
     capabilities:
       drop:
@@ -777,6 +782,10 @@ puppetdb:
   #    cpu: 1000m
   ## Extra containers to inject into the PuppetDB pod
   securityContext:
+    # Same as the server: any uid works with group 0, and the puppetboard and
+    # exporter sidecars read this volume's TLS key as uid 999.
+    runAsUser: 999
+    runAsGroup: 0
     allowPrivilegeEscalation: false
     capabilities:
       drop:
