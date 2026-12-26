@@ -2,6 +2,68 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 42.1.0
+
+### Features
+
+- 63354676a feat(tetragon): add default redaction filters for command lines
+- c513208ba feat(argo-cd): let the kubeaid AppProject take project roles
+- e5e739d1d feat(prometheus-linuxaid): look back 7 days in service stopped alert
+- 69b0860f3 feat(kubeaid-addons): recover CNPG to a point in time
+- 47bc1eea0 feat(prometheus-linuxaid): alert when a running service stops and does not come back
+- 1a6841fae feat(kube-prometheus): scrape the keycloakx namespace when the Keycloak mixin is on
+- 2873b6220 feat(kubeaid-agent): forward the kernelrelease fact
+
+### Bug Fixes
+
+- 6aeb6dfa9 fix(velero): update velero to v1.18.5
+- 44388af79 fix(kube-prometheus): update grafana, node-exporter and kube-rbac-proxy
+- b3288f906 fix(kube-prometheus): match Mimir pods for any release name with mimir
+- 1144e1bbd fix(kubeaid-addons): require ports on Keycloak egress endpoints
+- 1bee39142 fix(netbird): update the coturn init container yq to 4.55.1
+- 0e1942bbe fix(netbird): update the servers to 0.86.0 and the dashboard to v2.104.0
+- acb76d145 fix(netbird): update coturn to 4.19.2 on alpine
+- c9ea6afe8 fix(kubeaid-addons): let Argo CD reach its git hosts and configured peers through its network policy
+- 5c3c7f555 fix(kube-prometheus): update blackbox-exporter to 0.30.0
+- a864e1a3c fix(kubeaid-addons): update the logical backup image to 26.12.53
+- 4b263ebe7 fix(sealed-secrets): update the key backup image to 26.12.0
+- 5fb40e92b fix(kubeaid-agent): update curl to 8.24.0
+- b6bfafbdd fix(trivy-operator): format the backlog alert descriptions as markdown
+- 2b84ba49b fix(kubeaid-addons): let Prometheus scrape Keycloak by default and keep the Traefik namespace default
+- 8bdd66efa fix(kubeaid-addons): allow DNS, clustering and configured peers in the Keycloak policy
+- 19f4c387c fix(kubeaid-addons): drop the port from the backup policy's S3 host
+- 12b55fb2b fix(manage-helm-chart): respect version and skip flags, and stop on errors
+- 092139f7e fix(homeassistant-operator): correct the chart repository URL
+- fc18fc86d fix(openvox): only chown the prometheus dropzone as root
+- 2d9afe37e fix(openvox): chown init files to the uid the server runs as
+- cfeaf57b5 fix(openvox): run openvoxserver and openvoxdb as uid 999 with gid 0
+- 729b55512 fix(openvox): stop persisting the puppetserver data directory
+- c03091f35 fix(cloudnative-pg): use walArchiveMaxAgeSeconds in the stale WAL archiving alert
+- 88c30051a fix(kubeaid-addons): let Prometheus scrape CNPG through its network policy
+- 3f5147e32 fix(kubeaid-addons): keep the app database owner when recovering CNPG
+- ec7b83488 fix(kubeaid-addons): scrape a recovered CNPG cluster
+- dbc5e395a fix(kubeaid-addons): allow DNS in the CNPG Postgres policy
+- 08580ba06 fix(kubeaid-addons): let the Postgres logical backup reach an in-cluster object store
+- 9c66079de fix(kubeaid-addons): allow DNS in the Postgres logical backup policy
+- d795b9320 fix(goalerts): declare the kubeaid-addons dependency so helm lint passes
+- 195af7faa fix(kube-prometheus): keep Mimir alerts to Mimir's own pods
+- 3205069c7 fix(kubeaid-addons): allow DNS, clustering and configured peers in the Keycloak policy
+- 3f28c1064 fix(kubeaid-addons): let Harbor reach Trivy's database, the registry CDNs and configured hosts
+- f8795709a fix(charts): accept any kubeaid-addons version in the charts that use it
+
+### Other Changes
+
+- 88f6613f9 docs(kubeaid-addons): describe Argo CD egress endpoints as in-cluster services
+- bb7244803 docs: rename kubeaid-cli to ClusterAid in docs and chart READMEs
+- 69b794083 update to 1.8.0 of chart
+- 2b9715026 update homeassistant-operator to 1.8.0
+- 2f26045f9 test(kubeaid-addons): set the values the CNPG tests rely on
+- 5a15d6fea refactor(prometheus-linuxaid): simplify service stopped recording rule
+- f78428829 revert(kubeaid-addons): take the Keycloak policy changes out of this branch
+- 19c004559 docs(kubeaid-addons): say that the egress and clients lists are per-cluster additions
+- a4a0fb90d docs: use the sealed-secrets namespace and controller name ClusterAid installs
+- ba91ea43f docs(stalwart): add the Keycloak post-logout redirect URIs
+
 ## KubeAid Release Version 42.0.0
 
 ### Major Version Upgrades
