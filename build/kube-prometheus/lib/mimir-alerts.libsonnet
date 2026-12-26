@@ -4,9 +4,11 @@
 // alerts can fire for pods that are not Mimir's. MimirDistributorGcUsesTooMuchCpu,
 // for example, fires for Loki's distributor when both run in one namespace.
 //
-// This keeps the alerts below to pods with "mimir-" in their name, which the
-// mimir-distributed chart gives every pod. MimirIngesterRestarts needs no
-// change: upstream already joins it per pod with cortex_build_info.
+// This keeps the alerts below to pods with "mimir" in their name. The
+// mimir-distributed chart names its pods that way by default, but a
+// nameOverride or fullnameOverride without "mimir" stops these alerts from
+// firing. MimirIngesterRestarts needs no change: upstream already joins it per
+// pod with cortex_build_info.
 local alerts = [
   'MimirAlertmanagerAllocatingTooMuchMemory',
   'MimirAllocatingTooMuchMemory',
@@ -19,7 +21,7 @@ local alerts = [
     group {
       rules: [
         if std.member(alerts, std.get(rule, 'alert', '')) then
-          rule { expr: std.strReplace(rule.expr, '{container', '{pod=~".*mimir-.*", container') }
+          rule { expr: std.strReplace(rule.expr, '{container', '{pod=~".*mimir.*", container') }
         else rule
         for rule in group.rules
       ],
