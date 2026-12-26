@@ -614,6 +614,23 @@ global:
 
     # -- Git hosts allowed for Argo CD repo access over HTTPS/SSH (egress toFQDNs).
     gitFQDNs: []
+    # -- Ports allowed to the git hosts. Add the SSH port when it is not 22.
+    gitPorts: ["443", "22"]
+
+    egress:
+      # -- External hosts other than git: the OIDC provider, notification
+      # targets, Helm or OCI registries. One of matchName or matchPattern per
+      # entry; ports default to 443.
+      fqdns: []
+      # - matchName: keycloak.example.com
+      # -- Pods in this cluster that Argo CD calls, by Cilium identity labels:
+      # a git server or an identity provider running in this cluster. An
+      # in-cluster pod is never matched by fqdns, so it needs an entry here.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": gitea
+      #     "k8s:app.kubernetes.io/name": gitea
+      #   ports: ["3000"]
 
   # relate
   # CiliumNetworkPolicy for the Relate application pod.
