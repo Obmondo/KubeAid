@@ -6,7 +6,7 @@ networking, network policy, and (via this chart's `bgpConfiguration.yaml` templa
 
 ## Why it's in KubeAid
 
-**Cilium is KubeAid's default CNI** (see [`cilium`](../cilium)); this chart is not wired into `kubeaid-cli`'s
+**Cilium is KubeAid's default CNI** (see [`cilium`](../cilium)); this chart is not wired into ClusterAid's
 bootstrap flow anywhere — no `pkg/constants/templates.go` entry references it. Git history shows it predates the
 move to Cilium (added as "calico chart" in the earliest commits, later renamed to `tigera-operator`), and
 `docs/operations/operations-tips.md` — itself marked legacy/outdated — describes a Calico-CNI-based network

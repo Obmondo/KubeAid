@@ -84,7 +84,7 @@ gets the same values.
 
 - **The `obmondo-clientcert` Secret** in the namespace you install into, with `tls.crt` and
   `tls.key` (`ca.crt` is optional). It is the client certificate Obmondo issues for the cluster;
-  `kubeaid-cli` seals it into the `obmondo` namespace on clusters with `obmondo.monitoring` enabled
+  ClusterAid seals it into the `obmondo` namespace on clusters with `obmondo.monitoring` enabled
   (see [kubeaid-agent](../kubeaid-agent)). Set `certname` to its CN, for example
   `<cluster>.<customer-id>`. Every node uses that name, and the Jobs cannot start without the
   Secret.

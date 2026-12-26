@@ -1,7 +1,7 @@
 # CAPI (Core Cluster API)
 
 This is the chart that renders the actual [Cluster API](https://cluster-api.sigs.k8s.io/) manifests (`Cluster`,
-control-plane, and worker `MachineDeployment`/`MachinePool` resources) for a managed cluster — `kubeaid-cli` deploys
+control-plane, and worker `MachineDeployment`/`MachinePool` resources) for a managed cluster — ClusterAid deploys
 it as the `capi-cluster` ArgoCD Application when provisioning or updating a cluster.
 
 ## Why it's in KubeAid
@@ -38,7 +38,7 @@ Infrastructure kinds use each provider's own API version: `v1beta1` for CAPH, CA
 ### KubeAid clusters manage themselves
 
 Cluster API separates the management cluster, where its controllers run, from the workload clusters it creates, and
-supports fewer Kubernetes versions for the management cluster. KubeAid only uses the self-hosted model: `kubeaid-cli`
+supports fewer Kubernetes versions for the management cluster. KubeAid only uses the self-hosted model: ClusterAid
 creates the cluster from a temporary local k3d cluster, then moves Cluster API into it with `clusterctl move`, and the
 cluster manages itself from then on. A temporary cluster manages it from outside only while it is being created or
 deleted.
@@ -102,7 +102,7 @@ docker run --rm -v $(pwd):/apps helmunittest/helm-unittest charts/aws charts/azu
 
 `provider.byoh: true` builds a cluster on Linux hosts that already exist, using
 Platform9's [Cluster API Provider BYOH](https://github.com/platform9/cluster-api-provider-bringyourownhost).
-It runs side by side with the KubeOne `bare-metal` path in kubeaid-cli; it
+It runs side by side with the KubeOne `bare-metal` path in ClusterAid; it
 doesn't replace it.
 
 > **Experimental.** BYOH support is new and pins a Platform9 `main` build, not a tagged release.
@@ -111,7 +111,7 @@ doesn't replace it.
 * Each host runs the BYOH agent, which registers it as a `ByoHost` labelled
   `kubeaid.io/byoh-pool: <pool>`. The control plane takes hosts from the
   `control-plane` pool and each node group from the pool named after it
-  (override with `hostSelector`). kubeaid-cli installs the agent over SSH.
+  (override with `hostSelector`). ClusterAid installs the agent over SSH.
 * `controlPlane.endpoint.host` is a virtual IP held by kube-vip; it must be a
   free address on the hosts' subnet.
 * Kubernetes is installed from Platform9's bundles

@@ -21,7 +21,7 @@ In a hybrid cluster both run simultaneously in `kube-system`, each scoped to its
 ## Prerequisites
 
 - `HCLOUD_TOKEN` / `ROBOT_USER` / `ROBOT_PASSWORD` from the `kube-system/cloud-credentials` Secret that
-  `kubeaid-cli` provisions (`pkg/core/hcloud_credentials.go`) — this chart's `values.yaml` points every
+  ClusterAid provisions (`pkg/core/hcloud_credentials.go`) — this chart's `values.yaml` points every
   `secretKeyRef` at that Secret's `hcloud` / `robot-user` / `robot-password` keys (overriding the upstream
   chart's own `hcloud`/`token` default naming so the existing Secret works unmodified).
 
@@ -31,9 +31,9 @@ Upstream values live under the `ccm-hetzner:` key.
 
 - `nameOverride: ccm-hetzner` — matches the syself-era resource name so an in-place chart switch replaces the
   existing Deployment/ServiceAccount instead of leaving two CCMs racing for ownership of `node.status`.
-- `robot.enabled` — gates Robot (bare-metal) support; `kubeaid-cli`'s overlay sets it `true` for bare-metal/hybrid
+- `robot.enabled` — gates Robot (bare-metal) support; ClusterAid's overlay sets it `true` for bare-metal/hybrid
   and `false` otherwise (upstream defaults it to `true`).
-- `networking.enabled` (default `false`) — HCloud private-network pod routing; `kubeaid-cli` flips this on via
+- `networking.enabled` (default `false`) — HCloud private-network pod routing; ClusterAid flips this on via
   `--set` in hybrid mode (HCloud CPs reaching bare-metal workers over the private network).
 - `env.HCLOUD_TOKEN` / `ROBOT_USER` / `ROBOT_PASSWORD` / `networking.network` — wired to `cloud-credentials`
   as above (`robot-user`/`robot-password` marked `optional: true`).

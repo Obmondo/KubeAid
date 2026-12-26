@@ -16,9 +16,9 @@ the same Keycloak realm via OIDC. The realm needs a specific set of clients,
 one client scope, an audience mapper, and one service-account role grant
 before NetBird Mgmt and `kubelogin` will work.
 
-When `kubeaid-cli` is run with `cluster.keycloak.mode: managed`, it creates
+When ClusterAid is run with `cluster.keycloak.mode: managed`, it creates
 all of this automatically through the Keycloak admin API. **In `mode: external`
-(or when not using `kubeaid-cli` at all) the realm has to be configured by
+(or when not using ClusterAid at all) the realm has to be configured by
 hand** — replicate the resources below in your existing Keycloak.
 
 NetBird's own [Keycloak IdP guide](https://docs.netbird.io/selfhosted/identity-providers#keycloak)

@@ -2,10 +2,9 @@
 <!-- markdownlint-disable MD033 -->
 <div align="center">
 
+<!-- Keep the picture tag: kubeaid.io/docs uses it to show its own light or dark logo here. -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-logo.svg">
-  <img alt="KubeAid" src="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-logo.svg" width="380">
+  <img alt="KubeAid" src="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-logo.svg" width="400">
 </picture>
 
 *Open-source Kubernetes platform: install and operate clusters the same way everywhere —*
@@ -39,7 +38,7 @@ time: what you deploy is exactly what was reviewed. Runs everywhere: AWS and Azu
 EKS/AKS), Hetzner, bare metal, or locally on K3D.
 
 This repository holds the platform itself — curated Helm charts, monitoring, and secure defaults. It is consumed by
-the **[KubeAid CLI](https://github.com/Obmondo/kubeaid-cli)**, which is the tool you actually run to create and manage
+**[ClusterAid](https://github.com/Obmondo/ClusterAid)**, which is the tool you actually run to create and manage
 clusters.
 
 ## Table of Contents
@@ -78,10 +77,10 @@ It is three pieces that work together:
    - **Operational procedures** — documented optimal configuration, backup and restore, and solutions to
      challenges already encountered.
 
-   You don't run anything from here directly — it is consumed by the KubeAid CLI,
+   You don't run anything from here directly — it is consumed by ClusterAid,
    and later by ArgoCD, straight from upstream by default. For production we recommend mirroring it into your own
    Git platform, so you keep full control even if access to the upstream repository is ever lost.
-2. **[KubeAid CLI](https://github.com/Obmondo/kubeaid-cli)** — the entry point. A command-line tool you run once per
+2. **[ClusterAid](https://github.com/Obmondo/ClusterAid)** — the entry point. A command-line tool you run once per
    cluster: it consumes this repository, generates your configuration, and bootstraps the cluster using
    [Cluster API](https://cluster-api.sigs.k8s.io/) (or [KubeOne](https://github.com/kubermatic/kubeone) for SSH-only
    bare metal).
@@ -98,15 +97,15 @@ application if you prefer automated deployments.
 ## How It Works
 
 You commit to your `kubeaid-config` repository, and ArgoCD inside the cluster continuously pulls charts from KubeAid
-and your values from `kubeaid-config`, reconciling the platform stack and your applications. The KubeAid CLI runs
+and your values from `kubeaid-config`, reconciling the platform stack and your applications. ClusterAid runs
 once to bootstrap: it writes your initial config, provisions the cluster, and pivots Cluster API into it:
 
 <!-- markdownlint-disable MD033 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-architecture-dark.svg">
   <img alt="KubeAid architecture diagram: the operator pushes to kubeaid-config; Argo CD in the cluster pulls charts
-    from the KubeAid repo and values from kubeaid-config, applying the platform stack and your applications; the
-    KubeAid CLI runs once to bootstrap and pivot Cluster API into the cluster"
+    from the KubeAid repo and values from kubeaid-config, applying the platform stack and your applications;
+    ClusterAid runs once to bootstrap and pivot Cluster API into the cluster"
     src="https://raw.githubusercontent.com/Obmondo/KubeAid/master/docs/images/kubeaid-architecture.svg">
 </picture>
 <!-- markdownlint-enable MD033 -->
@@ -118,20 +117,20 @@ branch is how updates are delivered to you, so keeping it clean means updating y
 ## Quick Start
 
 ```sh
-# Install the KubeAid CLI (x86_64/arm64, Linux and macOS)
-curl -fsSL https://raw.githubusercontent.com/Obmondo/kubeaid-cli/main/scripts/install.sh | sh
+# Install ClusterAid (x86_64/arm64, Linux and macOS)
+curl -fsSL https://raw.githubusercontent.com/Obmondo/ClusterAid/main/scripts/install.sh | sh
 
 # Interactive prompt walks you through cluster name, platform
 # (local K3D, AWS, Azure, Hetzner, bare metal) and everything else
-kubeaid-cli config generate
+clusteraid config generate
 
 # Review the generated config, then bring the cluster up
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
-Your answers land under `~/.config/kubeaid-cli/<cluster>/configs` (use `--configs-directory` to choose another
+Your answers land under `~/.config/clusteraid/<cluster>/configs` (use `--configs-directory` to choose another
 location). Other install methods (Nix, Homebrew, from source) are in the
-[KubeAid CLI README](https://github.com/Obmondo/kubeaid-cli#installation).
+[ClusterAid README](https://github.com/Obmondo/ClusterAid#installation).
 
 Choosing local K3D gives you a playground on your own machine — the workflow is identical to a production cloud
 cluster. The **[Getting Started Guide](./docs/getting-started/README.md)** walks through prerequisites, configuration, installation,
@@ -218,6 +217,6 @@ work can't be licensed more permissively than GPL, so AGPL is the license this p
 KubeAid merely vendors in keep whatever license they originally shipped with; AGPL only covers what Obmondo itself
 wrote (the jsonnet build system, wrapper charts, and bundled operators).
 
-[`kubeaid-cli`](https://github.com/Obmondo/kubeaid-cli) is a separate project under Apache 2.0. It doesn't vendor or
+[ClusterAid](https://github.com/Obmondo/ClusterAid) is a separate project under Apache 2.0. It doesn't vendor or
 bundle any of these charts. It just reads a chart repository URL from config and renders whatever's there, so its
 license is independent of what license any given target chart repo uses.

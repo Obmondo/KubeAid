@@ -13,9 +13,9 @@ schedule.
   EKS and AKS clusters currently re-bootstrap and restore from Velero backups manually.
 - **Hetzner day-2 parity** — `cluster upgrade` and `cluster recover` for Hetzner Cloud, Bare Metal and hybrid
   clusters are work in progress (see the
-  [kubeaid-cli provider matrix](https://github.com/Obmondo/kubeaid-cli#cloud-providers)).
+  [ClusterAid provider matrix](https://github.com/Obmondo/ClusterAid#cloud-providers)).
 - **Day-2 `cluster sync` beyond bare metal** — reconciling config changes onto running Cluster API clusters;
-  tracked in the [kubeaid-cli roadmap](https://github.com/Obmondo/kubeaid-cli/blob/main/ROADMAP.md).
+  tracked in the [ClusterAid roadmap](https://github.com/Obmondo/ClusterAid/blob/main/ROADMAP.md).
 
 ## Resilience
 

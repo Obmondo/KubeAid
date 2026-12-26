@@ -2,7 +2,7 @@
 # **How to work on a Service Window and inform Stakeholders - for Cluster's KubeAid Application Upgrades**
 
 > **Note:** This covers service windows for KubeAid application updates. For Kubernetes version upgrades, see
-> [basic operations](../getting-started/basic-operations.md) and the kubeaid-cli docs.
+> [basic operations](../getting-started/basic-operations.md) and the ClusterAid docs.
 
 ## **1. Service Window**
 

@@ -83,7 +83,7 @@ unifies the managed paths too: an EKS or AKS cluster is driven through the same 
 one.
 
 On top of Cluster API, there is a *lot* to set up correctly: GitOps management, identity implementation (which differs
-by provider), networking, monitoring, and more. This is what **KubeAid CLI** handles for you.
+by provider), networking, monitoring, and more. This is what **ClusterAid** handles for you.
 
 You give it **2 YAML files**:
 
@@ -96,10 +96,10 @@ security configured out of the box.
 
 ```mermaid
 ---
-title: How KubeAid CLI Works
+title: How ClusterAid Works
 ---
 flowchart LR
-    G["general.yaml\n(what you want)"] --> CLI["KubeAid CLI"]
+    G["general.yaml\n(what you want)"] --> CLI["ClusterAid"]
     S["secrets.yaml\n(credentials)"] --> CLI
 
     CLI --> CAPI["Cluster API"]

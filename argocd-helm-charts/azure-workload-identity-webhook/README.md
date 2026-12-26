@@ -16,7 +16,7 @@ empty because AKS provides workload identity natively via its own OIDC issuer.
 
 Upstream values live under the `workload-identity-webhook:` key.
 
-- `azureTenantID` is set by `kubeaid-cli` from the cluster's Azure config (`.AzureConfig.TenantID`) — required so
+- `azureTenantID` is set by ClusterAid from the cluster's Azure config (`.AzureConfig.TenantID`) — required so
   the webhook can validate/exchange tokens against the right AAD tenant.
 
 ## Docs links
