@@ -97,10 +97,15 @@
     },
     retention: '30d',
   },
+  // With no endpoints, a kube-rbac-proxy on each control plane node serves the
+  // etcd metrics port (127.0.0.1 on kubeadm) on the node IP at proxyPort.
+  // Listing endpoints scrapes them directly instead, with scheme and addressType;
+  // etcd must then listen on them (listen-metrics-urls).
   etcd_metrics: {
     namespace: 'kube-system',
     serviceName: 'etcd',
     port: 2381,
+    proxyPort: 2382,
     scheme: 'http',
     path: '/metrics',
     interval: '30s',
