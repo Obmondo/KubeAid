@@ -1,0 +1,57 @@
+suite: control-plane endpoint resolution on the nodes
+release:
+  name: demo
+values:
+  - ../values.example.hybrid.private-network.yaml
+set:
+  controlPlane.endpoint.host: api.demo.example.com
+  controlPlane.loadBalancer.privateIP: 10.0.0.3
+tests:
+  - it: maps the endpoint to the private IP on control-plane nodes, before kubeadm runs
+    template: KubeadmControlPlane.yaml
+    asserts:
+      - equal:
+          path: spec.kubeadmConfigSpec.preKubeadmCommands[1]
+          value: |
+            for hosts_file in /etc/hosts /etc/cloud/templates/hosts.*.tmpl; do
+              [ -f "$hosts_file" ] || continue
+              sed -i '/[[:space:]]api\.demo\.example\.com$/d' "$hosts_file"
+              echo '10.0.0.3 api.demo.example.com' >> "$hosts_file"
+            done
+
+  - it: maps the endpoint on HCloud workers
+    template: KubeadmConfigTemplate.yaml
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.preKubeadmCommands[1]
+          pattern: "echo '10\\.0\\.0\\.3 api\\.demo\\.example\\.com'"
+
+  - it: maps the endpoint on hybrid bare-metal workers
+    template: KubeadmConfig.yaml
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: spec.preKubeadmCommands[1]
+          pattern: "echo '10\\.0\\.0\\.3 api\\.demo\\.example\\.com'"
+
+  - it: omits the mapping when the load balancer has no private IP
+    template: KubeadmControlPlane.yaml
+    set:
+      controlPlane.loadBalancer.privateIP: ""
+    asserts: &control-plane-no-mapping
+      - notMatchRegex:
+          path: spec.kubeadmConfigSpec.preKubeadmCommands[1]
+          pattern: /etc/hosts
+
+  - it: omits the mapping when no endpoint host is configured
+    template: KubeadmControlPlane.yaml
+    set:
+      controlPlane.endpoint.host: ""
+    asserts: *control-plane-no-mapping
+
+  - it: omits the mapping when the endpoint already is the private IP
+    template: KubeadmControlPlane.yaml
+    set:
+      controlPlane.endpoint.host: 10.0.0.3
+    asserts: *control-plane-no-mapping

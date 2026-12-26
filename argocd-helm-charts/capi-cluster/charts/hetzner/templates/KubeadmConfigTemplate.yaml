@@ -158,6 +158,11 @@ spec:
       preKubeadmCommands:
       - set -x
 
+      {{- with include "hetzner.controlPlaneEndpointHostsScript" $ }}
+      - |
+        {{- . | nindent 8 }}
+      {{- end }}
+
       - grep VERSION= /etc/os-release; uname -a
       - export CONTAINERD=2.2.9
       - export RUNC=1.2.9

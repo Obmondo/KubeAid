@@ -367,6 +367,11 @@ spec:
     preKubeadmCommands:
       - set -x
 
+      {{- with include "hetzner.controlPlaneEndpointHostsScript" . }}
+      - |
+        {{- . | nindent 8 }}
+      {{- end }}
+
       {{- if and (ne .Values.mode "bare-metal") .Values.controlPlane.hcloud.floatingIPs }}
       {{/* Bind the Floating IP(s) now. The networkd drop-in in `files` only
            takes effect on the next boot, and running `netplan apply` here
