@@ -1,0 +1,170 @@
+---
+evaluation_interval: 1m
+
+rule_files:
+  - ../rules/backup.yaml
+
+tests:
+  # One database fails in the second run, the other is fine. Only the failed one
+  # alerts, after 10m, and it clears once the third run succeeds.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::db"}
+        values: 1x3000
+      - series: linuxaid_db_backup_last_run_success{certname="cert.abc", database="gnkey"}
+        values: 1x1440 0x1440 1x120
+      - series: linuxaid_db_backup_last_success_timestamp_seconds{certname="cert.abc", database="gnkey"}
+        values: 0x2880 172860x120
+      - series: linuxaid_db_backup_last_run_success{certname="cert.abc", database="postgres"}
+        values: 1x3000
+      - series: linuxaid_db_backup_last_success_timestamp_seconds{certname="cert.abc", database="postgres"}
+        values: 0x1440 86400x1440 172800x200
+    alert_rule_test:
+      - alertname: monitor::system::backup::db
+        eval_time: 24h
+        exp_alerts: []
+      - alertname: monitor::system::backup::db
+        eval_time: 24h5m
+        exp_alerts: []
+      - alertname: monitor::system::backup::db
+        eval_time: 24h15m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              certname: cert.abc
+              database: gnkey
+              alert_id: monitor::system::backup::db
+            exp_annotations:
+              summary: "No good backup of database gnkey on **cert.abc**"
+              description: "The last backup of database gnkey on **cert.abc** failed, or there has been no successful one for 28 hours. Check that the daily job in `/etc/cron.d` still runs, that the dump directory has free space, and that the database server is up. Old dumps are kept while a backup fails."
+      - alertname: monitor::system::backup::db
+        eval_time: 48h30m
+        exp_alerts: []
+
+  # A failed backup that also passes 28h stays one alert.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::db"}
+        values: 1x3000
+      - series: linuxaid_db_backup_last_run_success{certname="cert.abc", database="gnkey"}
+        values: 1x1440 0x1440
+      - series: linuxaid_db_backup_last_success_timestamp_seconds{certname="cert.abc", database="gnkey"}
+        values: 0x2880
+    alert_rule_test:
+      - alertname: monitor::system::backup::db
+        eval_time: 28h5m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              certname: cert.abc
+              database: gnkey
+              alert_id: monitor::system::backup::db
+            exp_annotations:
+              summary: "No good backup of database gnkey on **cert.abc**"
+              description: "The last backup of database gnkey on **cert.abc** failed, or there has been no successful one for 28 hours. Check that the daily job in `/etc/cron.d` still runs, that the dump directory has free space, and that the database server is up. Old dumps are kept while a backup fails."
+      - alertname: monitor::system::backup::db
+        eval_time: 30h
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              certname: cert.abc
+              database: gnkey
+              alert_id: monitor::system::backup::db
+            exp_annotations:
+              summary: "No good backup of database gnkey on **cert.abc**"
+              description: "The last backup of database gnkey on **cert.abc** failed, or there has been no successful one for 28 hours. Check that the daily job in `/etc/cron.d` still runs, that the dump directory has free space, and that the database server is up. Old dumps are kept while a backup fails."
+
+  # The backup stopped running, so the last good values stay in place: pending
+  # after 28h, firing 10m later.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::db"}
+        values: 1x3000
+      - series: linuxaid_db_backup_last_run_success{certname="cert.abc", database="gnkey"}
+        values: 1x2000
+      - series: linuxaid_db_backup_last_success_timestamp_seconds{certname="cert.abc", database="gnkey"}
+        values: 0x2000
+    alert_rule_test:
+      - alertname: monitor::system::backup::db
+        eval_time: 27h
+        exp_alerts: []
+      - alertname: monitor::system::backup::db
+        eval_time: 28h5m
+        exp_alerts: []
+      - alertname: monitor::system::backup::db
+        eval_time: 28h15m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              certname: cert.abc
+              database: gnkey
+              alert_id: monitor::system::backup::db
+            exp_annotations:
+              summary: "No good backup of database gnkey on **cert.abc**"
+              description: "The last backup of database gnkey on **cert.abc** failed, or there has been no successful one for 28 hours. Check that the daily job in `/etc/cron.d` still runs, that the dump directory has free space, and that the database server is up. Old dumps are kept while a backup fails."
+
+  # A new database whose backup never succeeded has no success time yet.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::db"}
+        values: 1x3000
+      - series: linuxaid_db_backup_last_run_success{certname="cert.abc", database="newdb"}
+        values: 0x60
+    alert_rule_test:
+      - alertname: monitor::system::backup::db
+        eval_time: 5m
+        exp_alerts: []
+      - alertname: monitor::system::backup::db
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              certname: cert.abc
+              database: newdb
+              alert_id: monitor::system::backup::db
+            exp_annotations:
+              summary: "No good backup of database newdb on **cert.abc**"
+              description: "The last backup of database newdb on **cert.abc** failed, or there has been no successful one for 28 hours. Check that the daily job in `/etc/cron.d` still runs, that the dump directory has free space, and that the database server is up. Old dumps are kept while a backup fails."
+
+  # A daily backup that keeps succeeding never alerts.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::db"}
+        values: 1x3000
+      - series: linuxaid_db_backup_last_run_success{certname="cert.abc", database="gnkey"}
+        values: 1x3000
+      - series: linuxaid_db_backup_last_success_timestamp_seconds{certname="cert.abc", database="gnkey"}
+        values: 0x1440 86400x1440 172800x200
+    alert_rule_test:
+      - alertname: monitor::system::backup::db
+        eval_time: 26h
+        exp_alerts: []
+      - alertname: monitor::system::backup::db
+        eval_time: 50h
+        exp_alerts: []
+
+  # Turned off for the host in LinuxAid: no alert.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::db"}
+        values: 0x3000
+      - series: linuxaid_db_backup_last_run_success{certname="cert.abc", database="gnkey"}
+        values: 0x2000
+      - series: linuxaid_db_backup_last_success_timestamp_seconds{certname="cert.abc", database="gnkey"}
+        values: 0x2000
+    alert_rule_test:
+      - alertname: monitor::system::backup::db
+        eval_time: 30h
+        exp_alerts: []
+
+  # The host does not export the alert toggle: no alert.
+  - interval: 1m
+    input_series:
+      - series: linuxaid_db_backup_last_run_success{certname="cert.abc", database="gnkey"}
+        values: 0x2000
+      - series: linuxaid_db_backup_last_success_timestamp_seconds{certname="cert.abc", database="gnkey"}
+        values: 0x2000
+    alert_rule_test:
+      - alertname: monitor::system::backup::db
+        eval_time: 30h
+        exp_alerts: []
