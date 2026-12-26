@@ -1,0 +1,46 @@
+{{- include "sandboxGateway.validate" . }}
+{{- $components := fromYaml (include "components" .) }}
+{{- if and $components.operator.enabled (eq .Values.capabilities.admissionController "enable") (include "sandboxGateway.enabled" .) }}
+{{- $strategy := include "kubescape.certificates.strategy" . }}
+{{- $certData := fromYaml (include "kubescape-admission.certificateData" .) }}
+{{- $ca := $certData.ca -}}
+{{- $legacy := .Values.operator.admissionService | default dict -}}
+{{- $svc := .Values.operator.admissionWebhooks.service -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  # The "0-" prefix sorts it before the Istio and Linkerd injectors, which read the annotations it sets.
+  name: {{ printf "0-%s-sandbox-gateway-trust" (include "kubescape-admission.clusterScopedName" .) }}
+  annotations:
+    {{- include "kubescape-operator.annotations" (dict "Values" .Values) | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.operator.name "tier" .Values.global.namespaceTier) | nindent 4 }}
+webhooks:
+  - name: sandbox-gateway-trust.kubescape.io
+    clientConfig:
+      service:
+        name: {{ include "kubescape-admission.name" . }}
+        namespace: {{ .Values.ksNamespace }}
+        path: /mutate/sandbox-gateway-trust
+        port: {{ coalesce $legacy.port $svc.port }}
+      {{- if eq $strategy "template" }}
+      caBundle: {{ $ca.Cert | b64enc }}
+      {{- end }}
+    rules:
+      - operations: ["CREATE"]
+        apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+        scope: Namespaced
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [{{ .Values.ksNamespace | quote }}, "kube-system"]
+    # A pod the webhook did not prepare goes direct; pod creation never waits on it.
+    failurePolicy: Ignore
+    reinvocationPolicy: IfNeeded
+    sideEffects: None
+    timeoutSeconds: 5
+    admissionReviewVersions: ["v1"]
+{{- end }}

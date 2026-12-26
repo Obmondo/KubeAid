@@ -1,0 +1,88 @@
+{{- /*
+Database, User and Grant CRs for each enabled instance.
+
+Object names are prefixed with the instance name, so two instances in one
+namespace can both have e.g. an "app" database; the SQL name stays in
+spec.name. cleanupPolicy defaults to Skip: deleting or renaming an entry here
+removes only the CR and never drops the database, user or grant.
+*/}}
+{{- range $instance := (include "kubeaid-addons.mariadb.instances" . | fromJsonArray) }}
+{{- $name := $instance.instanceName }}
+{{- range $instance.databases }}
+{{- $db := required (printf "databases[].name is required for MariaDB %s" $name) .name }}
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: {{ printf "%s-%s" $name (include "kubeaid-addons.mariadb.objectName" $db) }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  mariaDbRef:
+    name: {{ $name }}
+  name: {{ $db | quote }}
+  characterSet: {{ .characterSet | default "utf8mb4" }}
+  collate: {{ .collate | default "utf8mb4_unicode_ci" }}
+  cleanupPolicy: {{ .cleanupPolicy | default "Skip" }}
+{{- end }}
+{{- range $user := $instance.users }}
+{{- $username := required (printf "users[].name is required for MariaDB %s" $name) $user.name }}
+{{- $userObj := printf "%s-%s" $name (include "kubeaid-addons.mariadb.objectName" $username) }}
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: {{ $userObj }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  mariaDbRef:
+    name: {{ $name }}
+  name: {{ $username | quote }}
+  host: {{ $user.host | default "%" | quote }}
+  maxUserConnections: {{ $user.maxUserConnections | default 20 }}
+  passwordSecretKeyRef:
+    name: {{ required (printf "users[].passwordSecretKeyRef.name is required for user %s" $username) ($user.passwordSecretKeyRef).name | quote }}
+    key: {{ $user.passwordSecretKeyRef.key | default "password" }}
+  {{- with $user.require }}
+  require:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  cleanupPolicy: {{ $user.cleanupPolicy | default "Skip" }}
+{{- /* Shorthand: databases: [a, b] grants ALL PRIVILEGES on each. */}}
+{{- $grants := list }}
+{{- range $user.databases }}
+{{- $grants = append $grants (dict "database" . "privileges" (list "ALL PRIVILEGES")) }}
+{{- end }}
+{{- $grants = concat $grants ($user.grants | default list) }}
+{{- $seen := dict }}
+{{- range $grants }}
+{{- $database := required (printf "grants[].database is required for user %s" $username) .database }}
+{{- $table := .table | default "*" }}
+{{- $suffix := include "kubeaid-addons.mariadb.objectName" $database }}
+{{- if ne $table "*" }}{{ $suffix = printf "%s-%s" $suffix (include "kubeaid-addons.mariadb.objectName" $table) }}{{ end }}
+{{- $grantName := printf "%s-%s" $userObj $suffix }}
+{{- if hasKey $seen $grantName }}
+{{- fail (printf "MariaDB %s: user %s has two grants on %s.%s, list each database (or table) once across databases and grants" $name $username $database $table) }}
+{{- end }}
+{{- $_ := set $seen $grantName true }}
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: {{ $grantName }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  mariaDbRef:
+    name: {{ $name }}
+  username: {{ $username | quote }}
+  host: {{ $user.host | default "%" | quote }}
+  database: {{ $database | quote }}
+  table: {{ $table | quote }}
+  privileges:
+    {{- toYaml (required (printf "grants[].privileges is required for user %s" $username) .privileges) | nindent 4 }}
+  {{- if .grantOption }}
+  grantOption: true
+  {{- end }}
+  cleanupPolicy: {{ .cleanupPolicy | default "Skip" }}
+{{- end }}
+{{- end }}
+{{- end }}

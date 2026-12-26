@@ -1,0 +1,20 @@
+everest:
+  # The chart sends usage data upstream by default.
+  telemetry: false
+
+  # Argo CD runs this pre-upgrade check before every sync, including the first one, when there is nothing to upgrade.
+  # It also downloads everestctl from GitHub at run time.
+  upgrade:
+    preflightChecks: false
+
+  # The default, "helm", generates a new certificate for OLM on every render. cert-manager issues it once and keeps it.
+  olm:
+    packageserver:
+      tls:
+        type: cert-manager
+
+  dbNamespace:
+    telemetry: false
+    # The default runs a pre-delete hook that deletes every DatabaseCluster in the namespace when the Application is
+    # deleted.
+    cleanupOnUninstall: false

@@ -93,3 +93,38 @@ If the steps above don't resolve it, debug from the NetBird admin side.
 4. Check they're attached to the correct group - in our case, the destination group set in the policies.
 
 5. Check logs for the `networkrouter` and cluster proxies.
+
+## Cross-cluster requests get a 404
+
+We hit this with fluent-bit on `cluster-b` pushing logs to Loki on `cluster-a` through a `networkEgresses` entry.
+The fluent-bit pods stayed `0/1` and every push failed with `loki.cluster-a.example.com:443, HTTP status=404`.
+
+The network router on `cluster-b` had been recreated, so NetBird gave it a new network and group. The
+`cluster-a.example.com` DNS zone was still distributed to the old group only. The router fell back to public DNS
+and resolved `traefik-internal.traefik.cluster-a.example.com` to the public ingress IP, which has no internal routes
+and answers 404.
+
+Check what the router resolves from `cluster-b`. It should print `cluster-a`'s internal traefik IP:
+
+```sh
+kubectl --context cluster-b -n netbird exec deploy/networkrouter-cluster-b -c netbird -- \
+  nslookup traefik-internal.traefik.cluster-a.example.com
+```
+
+To fix it in the NetBird admin UI:
+
+1. Get the current network ID of `cluster-b`'s router:
+
+   ```sh
+   kubectl --context cluster-b -n netbird get networkrouter cluster-b -o jsonpath='{.status.networkID}'
+   ```
+
+   Find that network under **Networks** and copy its router group (`networkrouter-cluster-b`).
+2. Under **DNS** → **Zones**, open `cluster-a.example.com` and add that group to **Distribution groups**.
+3. Add the same group as a source on the policy for `cluster-a`'s traefik resource, if it isn't there.
+
+Run the `nslookup` again. Once it returns the internal IP, fluent-bit sends its buffered logs and goes `1/1`.
+
+Zones only resolve for peers in their distribution groups, see
+[Custom Zones](https://docs.netbird.io/manage/dns/custom-zones). How a NetworkRouter creates its network is in
+[Routing Peer](https://docs.netbird.io/manage/integrations/kubernetes/routing-peer).

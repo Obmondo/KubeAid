@@ -1,3 +1,8 @@
+> [!CAUTION]
+> # The Velero Helm chart has migrated to [velero-io/helm-chart](https://github.com/velero-io/helm-chart)
+>
+> **Please visit that repository to report issues and submit pull requests.**
+
 # Velero
 
 Velero is an open source tool to safely backup and restore, perform disaster recovery, and migrate Kubernetes cluster resources and persistent volumes.
@@ -24,7 +29,7 @@ When installing using the Helm chart, the provider's credential information will
 
 ### Azure resources
 
-When using the Azure plug-in, requests and limits must be set. See https://github.com/vmware-tanzu/velero/issues/3234 and https://github.com/vmware-tanzu/helm-charts/issues/469 for details.
+When using the Azure plug-in, requests and limits must be set. See https://github.com/velero-io/velero/issues/3234 and https://github.com/vmware-tanzu/helm-charts/issues/469 for details.
 
 ### Installing
 

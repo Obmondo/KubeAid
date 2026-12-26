@@ -1,5 +1,33 @@
 # Upgrade guidelines
 
+## 0.131.0 to 0.132.0
+
+The chart now supports separate `registry` and `repository` values for Operator-managed images, along with `global.imageRegistry`. A non-empty global registry takes precedence over per-image registries. When the per-image registry is empty, the chart uses `ghcr.io` for its default repositories.
+
+Recognized fully qualified legacy references (with the per-image registry omitted, empty, or set to `ghcr.io`) are preserved as-is when no global override is set. Custom path-only repositories with an empty per-image registry retain their previous rendering when no global override is set. With a non-empty `global.imageRegistry`, the chart prefixes the legacy repository value as-is, including any registry host already in it. This also applies to values carried forward with Helm's `--reuse-values`.
+
+For new custom path-only repository values, set the per-image registry explicitly to the intended host, such as `ghcr.io` or `docker.io`. When `global.imageRegistry` is empty, leaving the registry empty on a customized repository preserves its previous rendering; a non-empty `global.imageRegistry` takes precedence.
+
+## 0.129.x to 0.130.0
+
+This chart updates the OpenTelemetry Operator to 0.164.0.
+
+- The `OpenTelemetryCollector` `opentelemetry.io/v1alpha1` API is no longer served. Update manifests and clients to use `opentelemetry.io/v1beta1`. When migrating a manifest, note that `spec.config` changes from a YAML string to a structured object. See the [upstream CRD documentation](https://github.com/open-telemetry/opentelemetry-operator/blob/v0.164.0/docs/reference/crd-changelog.md#structured-configuration) for an example. If your cluster contains older resources, also review the CRD's stored versions and any migration steps needed for your cluster.
+- The default .NET auto-instrumentation image no longer supports .NET 8 and .NET 9. Workloads using those versions can specify a compatible image using `spec.dotnet.image` in their `Instrumentation` resource.
+
+See the [Operator 0.164.0 release notes](https://github.com/open-telemetry/opentelemetry-operator/releases/tag/v0.164.0) for details.
+
+## 0.124.1 to 0.125.0
+
+`manager.targetAllocatorImage` now defaults to `repository: ghcr.io/open-telemetry/opentelemetry-operator/target-allocator` and `tag: 0.160.0`, so by default the chart passes `--target-allocator-image` to the Operator. You can now override only `manager.targetAllocatorImage.repository`, for example to use a private registry, and keep the default tag.
+
+The Operator applies its configuration from the config file first, then environment variables, then command-line flags, so the command-line flag takes precedence. If you currently set the Target Allocator image through `manager.config` (`targetallocator-image`) or the `RELATED_IMAGE_TARGET_ALLOCATOR` environment variable, either:
+
+- move the override to `manager.targetAllocatorImage.repository` and `manager.targetAllocatorImage.tag`, or
+- set both `manager.targetAllocatorImage.repository` and `manager.targetAllocatorImage.tag` to `""` to keep using the config file or environment variable.
+
+Setting only one of these two values to `""` fails rendering. An image set in a TargetAllocator resource's `spec.image` still takes precedence over all of these.
+
 ## 0.115.x to 0.116.0
 
 The deprecated `manager.featureGates` value has been removed. It was replaced by `manager.featureGatesMap` back in 0.72.1, and setting it now fails schema validation.

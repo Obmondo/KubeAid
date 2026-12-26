@@ -2,6 +2,8 @@
   {{- if not .Values.gateway.listeners }}
     {{- fail "ERROR: gateway must have at least one listener or should be disabled" }}
   {{- end }}
+
+{{- $enabledPorts := (include "traefik.enabledPorts" .) | fromYaml }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
@@ -18,10 +20,14 @@ spec:
   gatewayClassName: {{ default "traefik" .Values.gatewayClass.name }}
   {{- with .Values.gateway.infrastructure }}
   infrastructure:
-    {{ toYaml . | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
   {{- end }}
   {{- with .Values.gateway.defaultScope }}
   defaultScope: {{ . }}
+  {{- end }}
+  {{- with .Values.gateway.allowedListeners }}
+  allowedListeners:
+    {{- toYaml . | nindent 4 }}
   {{- end }}
   listeners:
     {{- range $name, $config := .Values.gateway.listeners }}
@@ -30,12 +36,12 @@ spec:
         {{- fail "ERROR: port needs to be specified" }}
       {{- end -}}
       {{ $found := false }}
-      {{- range $portName, $portConfig := $.Values.ports -}}
+      {{- range $portName, $portConfig := $enabledPorts -}}
         {{- if eq (int $portConfig.port) (int $config.port) -}}
           {{ $found = true }}
         {{- end -}}
       {{- end -}}
-      {{ if not $found }}
+      {{- if not $found }}
         {{- fail (printf "ERROR: port %0.f is not declared in ports" .port ) }}
       {{- end -}}
       port: {{ .port }}
@@ -48,15 +54,15 @@ spec:
         namespaces:
           {{- toYaml . | nindent 10 }}
       {{- end }}
-      {{ if and (eq .protocol  "HTTPS") (not .certificateRefs) }}
+      {{- if and (eq .protocol  "HTTPS") (not .certificateRefs) }}
         {{- fail "ERROR: certificateRefs needs to be specified using HTTPS" }}
       {{- end }}
-      {{ if or .certificateRefs .mode }}
+      {{- if or .certificateRefs .mode }}
       tls:
-        {{ with .mode }}
+        {{- with .mode }}
         mode: {{ . }}
         {{- end }}
-        {{ with .certificateRefs }}
+        {{- with .certificateRefs }}
         certificateRefs:
           {{- toYaml . | nindent 10 }}
         {{- end }}

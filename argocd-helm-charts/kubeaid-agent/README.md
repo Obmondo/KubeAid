@@ -54,7 +54,7 @@ the node one reuses the cluster's `obmondo-clientcert` — so turning either on 
 
 Each exporter names its objects after its chart, not the release: `kubeaid-security-exporter`,
 `kubeaid-backup-exporter` and `linuxaid-security-exporter`. The agent finds the backup exporter at runtime by
-its fixed label `app.kubernetes.io/component=backup-exporter` (kubeaid-cli does the same from v0.31.10), and
+its fixed label `app.kubernetes.io/component=backup-exporter` (ClusterAid does the same from v0.31.10), and
 reaches kubeaid-security-exporter at the Service name in `appConfig.securityPosture.exporterURL`, so renaming
 that one without the URL silently stops reporting. linuxaid-security-exporter reports to Vuls itself, and the
 agent never contacts it.
@@ -66,16 +66,16 @@ one is gone.
 ## Why it's in KubeAid
 
 It is the link between a KubeAid cluster and the Obmondo platform. On clusters with `obmondo.monitoring` enabled,
-`kubeaid-cli` deploys it as the `kubeaid-agent` Argo CD app (namespace `obmondo`), seals the mTLS client cert into
+ClusterAid deploys it as the `kubeaid-agent` Argo CD app (namespace `obmondo`), seals the mTLS client cert into
 the `obmondo-clientcert` Secret, and creates the Argo CD project-role token the agent uses: a `kubeaid-agent` role
-on the `kubeaid` Argo CD project, stored in the `argocd-project-role-kubeaid-agent` Secret (kubeaid-cli ≥ v0.22.4).
+on the `kubeaid` Argo CD project, stored in the `argocd-project-role-kubeaid-agent` Secret (ClusterAid ≥ v0.22.4).
 
 ## Prerequisites
 
 - `obmondo-clientcert` Secret in the release namespace: the mTLS client certificate (`tls.crt`, `tls.key`,
   `ca.crt`) issued during Obmondo onboarding. Name overridable via `obmondoAPITLSSecretName`.
-- `argocd-project-role-kubeaid-agent` Secret in the `argocd` namespace, holding the Argo CD auth token under the
-  `token` key (created automatically by `kubeaid-cli`). Name overridable via
+- `argocd-project-role-kubeaid-agent` Secret in the release namespace, holding the Argo CD auth token under the
+  `token` key (created automatically by ClusterAid). Name overridable via
   `appConfig.argocd.authTokenSecretName`.
 - kube-prometheus, if `serviceMonitor` stays enabled (default `true`), and for
   `kubeaid-security-exporter.prometheusRule` on clusters where the security exporter is turned on.
@@ -110,6 +110,10 @@ the parent's values file carries only the agent's own settings.
 | `appConfig.securityPosture.enabled` | `true` | Poll the exporter and forward its snapshots to the Obmondo API. The agent collects nothing itself. |
 | `appConfig.securityPosture.exporterURL` | `http://kubeaid-security-exporter` | In-cluster URL of the exporter. Matches the Service this chart creates — change both or neither. |
 | `appConfig.securityPosture.pollInterval` | `1h` | Poll cadence. The submit is skipped when `collectedAt` has not advanced, so end-to-end freshness is bounded by `kubeaid-security-exporter.exporter.interval`, not by this. |
+| `appConfig.prometheus.url` | `prometheus-k8s.monitoring:9090` | Prometheus the agent queries and the initContainer waits for. |
+| `appConfig.nodeCount.fetchInterval` | `12h` | How often the node count is sent. Each send carries the 24h average up to 00:01 UTC that day. |
+| `deployment.waitForPrometheus.enabled` | `true` | Hold the agent pod until Prometheus answers `/-/ready`. Turn off on a cluster without Prometheus. |
+| `deployment.waitForPrometheus.timeoutSeconds` | `300` | How long one probe run retries before it fails and the kubelet restarts it. |
 | `obmondoAPITLSSecretName` | `obmondo-clientcert` | Secret with the mTLS keypair. |
 | `extraSecretReaderNamespaces` | `[]` | Extra namespaces where a secrets-read Role/RoleBinding is created for the agent. |
 | `kubeaid-security-exporter.enabled` | `false` | Deploy the security exporter alongside the agent. Off by default: it holds cluster-wide read across eight API groups, so granting it is a per-cluster decision. Needs no credentials. |
@@ -174,6 +178,10 @@ deliberately not alerted on: a collection failure is a debugging signal, not som
   cluster.
 - Both run unprivileged: non-root, all capabilities dropped, `RuntimeDefault` seccomp; the exporter also runs
   with a read-only root filesystem.
+- The agent waits for Prometheus: the `wait-for-prometheus` initContainer polls `/-/ready` at
+  `appConfig.prometheus.url` for `deployment.waitForPrometheus.timeoutSeconds`, then fails and is restarted by
+  the kubelet, so the agent does not start while Prometheus is down. Set
+  `deployment.waitForPrometheus.enabled: false` on a cluster without Prometheus.
 
 ## Docs links
 

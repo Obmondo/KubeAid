@@ -23,29 +23,31 @@ spec:
   template:
     metadata:
       {{- $podAnnotations := include "kubescape-operator.annotations" (dict "Values" .Values) }}
-      {{- $hasCertgenChecksum := and .Values.storage.mtls.enabled (eq (include "kubescape.certificates.strategy" .) "initContainer") }}
       annotations:
         {{- with $podAnnotations }}{{- . | nindent 8 }}{{- end }}
         {{- with .Values.storage.podAnnotations }}{{- toYaml . | nindent 8 }}{{- end }}
+        {{- $sandboxPolicy := default dict .Values.nodeAgent.sandboxPolicy }}
+        {{- $startGate := default dict $sandboxPolicy.startGate }}
+        {{- if and $components.nodeAgent.enabled $sandboxPolicy.enabled $startGate.enabled $startGate.exemptionAnnotation }}
+        {{- $selfExempt := printf "%s/pod" $startGate.exemptionAnnotation }}
+        {{- /* additionalAnnotations is refused for these keys by node-agent.podAnnotations, under the same condition. */}}
+        {{- range $k, $_ := (default dict .Values.storage.podAnnotations) }}
+        {{- if or (eq $k $startGate.exemptionAnnotation) (eq $k $selfExempt) (hasPrefix (printf "%s/container." $startGate.exemptionAnnotation) $k) }}
+        {{- fail (printf "storage.podAnnotations must not set %s: the chart sets %s on kubescape storage's pod when nodeAgent.sandboxPolicy.startGate.exemptionAnnotation is set, and the runtime reads <key>, <key>/pod and <key>/container.<name> for the same toleration" $k $selfExempt) }}
+        {{- end }}
+        {{- end }}
+        {{- /* node-agent waits for kubescape storage before it registers the gate: storage must start on a node whose runtime requires the gate. */}}
+        {{ $selfExempt }}: "true"
+        {{- end }}
         checksum/storage-config: {{ $checksums.storageConfig }}
         checksum/cloud-config: {{ $checksums.cloudConfig }}
-        {{- if $hasCertgenChecksum }}
-        checksum/storage-certgen-scripts: {{ $checksums.storageCertgenScripts }}
-        {{- end }}
       labels:
         {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.storage.name "tier" .Values.global.namespaceTier) | nindent 8 }}
         {{- with .Values.storage.podLabels }}{{- toYaml . | nindent 8 }}{{- end }}
         kubescape.io/tier: "core"
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       serviceAccountName: {{ .Values.storage.name }}
       {{- if .Values.storage.hostNetwork }}
@@ -59,22 +61,23 @@ spec:
         runAsGroup: 65532
         fsGroup: 65532
       {{- if and .Values.storage.mtls.enabled (eq (include "kubescape.certificates.strategy" .) "initContainer") }}
-      {{- $certgenImage := printf "%s:%s" .Values.certificates.certgen.image.repository (.Values.certificates.certgen.image.tag | toString) }}
+      {{- $certgenImage := printf "%s:%s" .Values.kubescapeOpsTool.image.repository (.Values.kubescapeOpsTool.image.tag | toString) }}
       {{- $certgenSecret := include "storage.certgen.secretName" . }}
       {{- $certgenHosts := printf "%s,%s" .Values.storage.name (include "storage.certgen.svcDomainName" .) }}
       initContainers:
         - name: certgen-create
           image: {{ $certgenImage }}
-          imagePullPolicy: {{ .Values.certificates.certgen.image.pullPolicy }}
+          imagePullPolicy: {{ .Values.kubescapeOpsTool.image.pullPolicy }}
           securityContext:
             runAsUser: 65532
             runAsGroup: 65532
             runAsNonRoot: true
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-          command: ["/scripts/certgen-create.sh"]
+          command: ["/usr/bin/kubescape-ops-tool", "certgen-create"]
           args:
             - --namespace
             - {{ .Values.ksNamespace }}
@@ -91,23 +94,23 @@ spec:
             - --key-name
             - tls.key
           volumeMounts:
-            - name: storage-certgen-scripts
-              mountPath: /scripts
-              readOnly: true
             - name: ca-certificates
               mountPath: /etc/storage-ca-certificates
+            - name: tmp-dir
+              mountPath: /tmp
         - name: certgen-patch
           image: {{ $certgenImage }}
-          imagePullPolicy: {{ .Values.certificates.certgen.image.pullPolicy }}
+          imagePullPolicy: {{ .Values.kubescapeOpsTool.image.pullPolicy }}
           securityContext:
             runAsUser: 65532
             runAsGroup: 65532
             runAsNonRoot: true
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-          command: ["/scripts/certgen-patch.sh"]
+          command: ["/usr/bin/kubescape-ops-tool", "certgen-patch"]
           args:
             - --namespace
             - {{ .Values.ksNamespace }}
@@ -123,10 +126,6 @@ spec:
             - {{ .Values.storage.mtls.certgen.retries | quote }}
             - --retry-interval
             - {{ .Values.storage.mtls.certgen.retryIntervalSeconds | quote }}
-          volumeMounts:
-            - name: storage-certgen-scripts
-              mountPath: /scripts
-              readOnly: true
       {{- end }}
       containers:
       - name: apiserver
@@ -134,6 +133,7 @@ spec:
         imagePullPolicy: {{ .Values.storage.image.pullPolicy }}
         securityContext:
           allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
           runAsNonRoot: true
           capabilities:
             drop:
@@ -148,12 +148,20 @@ spec:
             path: /readyz
             port: {{ .Values.storage.serverPort }}
             scheme: HTTPS
+        {{- if or .Values.storage.containerProfileSqliteBackend .Values.storage.containerProfileMigrationDryRun }}
+        startupProbe:
+          httpGet:
+            path: /livez
+            port: {{ .Values.storage.serverPort }}
+            scheme: HTTPS
+          periodSeconds: {{ .Values.storage.containerProfileMigrationStartupProbe.periodSeconds }}
+          failureThreshold: {{ .Values.storage.containerProfileMigrationStartupProbe.failureThreshold }}
+        {{- end }}
         env:
+          {{- if .Values.storage.resources.limits.memory }}
           - name: GOMEMLIMIT
-            valueFrom:
-              resourceFieldRef:
-                resource: limits.memory
-                divisor: '1'
+            value: {{ include "kubescape-operator.gomemlimit" (dict "memory" .Values.storage.resources.limits.memory "percentage" .Values.storage.gomemlimitPercentage) | quote }}
+          {{- end }}
           - name: KS_LOGGER_LEVEL
             value: "{{ .Values.logger.level }}"
           - name: KS_LOGGER_NAME
@@ -161,6 +169,8 @@ spec:
         volumeMounts:
           - name: "data"
             mountPath: "/data"
+          - name: tmp-dir
+            mountPath: /tmp
           - name: {{ .Values.global.cloudConfig }}
             mountPath: /etc/config/clusterData.json
             readOnly: true
@@ -194,6 +204,13 @@ spec:
       {{- else if .Values.customScheduling.tolerations }}
       {{- toYaml .Values.customScheduling.tolerations | nindent 8 }}
       {{- end }}
+      {{- $startupTaint := default dict (default dict (default dict .Values.nodeAgent.sandboxPolicy).startGate).startupTaint }}
+      {{- if and $components.nodeAgent.enabled (default dict .Values.nodeAgent.sandboxPolicy).enabled $startupTaint.enabled }}
+      {{- /* node-agent waits for kubescape storage before it removes the startup taint: storage must schedule on a tainted node. */}}
+        - key: {{ $startupTaint.key | toJson }}
+          operator: Exists
+          effect: NoSchedule
+      {{- end }}
       {{- include "kubescape-operator.priorityClassName" (dict "component" .Values.storage "global" .Values.customScheduling) | nindent 6 }}
       volumes:
         - name: "data"
@@ -203,6 +220,8 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+        - name: tmp-dir
+          emptyDir: {}
         - name: {{ .Values.global.cloudConfig }}
           configMap:
             name: {{ .Values.global.cloudConfig }}
@@ -219,10 +238,6 @@ spec:
         {{- if eq (include "kubescape.certificates.strategy" .) "initContainer" }}
         - name: "ca-certificates"
           emptyDir: {}
-        - name: storage-certgen-scripts
-          configMap:
-            name: {{ .Values.storage.name }}-certgen-scripts-{{ include "kubescape.certgen.scriptsHash" . }}
-            defaultMode: 0755
         {{- else }}
         - name: "ca-certificates"
           secret:

@@ -86,6 +86,34 @@ Return the secret name
 {{- end }}
 
 {{/*
+Return a checksum of the credentials Secret used by the pods.
+For a chart-managed Secret, hash the rendered secret template so credential
+changes roll the pods. For secret.existingSecret, hash the live Secret data
+when Helm can look it up during install/upgrade so out-of-band rotations also
+roll the pods; offline renders fall back to the Secret name and empty data.
+*/}}
+{{- define "rustfs.secretChecksum" -}}
+{{- if .Values.secret.existingSecret -}}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace .Values.secret.existingSecret | default dict -}}
+{{- $data := get $secret "data" | default dict -}}
+{{- toJson (dict "existingSecret" .Values.secret.existingSecret "data" $data) | sha256sum -}}
+{{- else -}}
+{{- include (print $.Template.BasePath "/secret.yaml") . | sha256sum -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return pod annotations, always including checksum/secret so credential
+rotation changes the pod template. Entries in podAnnotations override the
+generated checksum if the caller explicitly sets the same key.
+*/}}
+{{- define "rustfs.podAnnotations" -}}
+{{- $annotations := dict "checksum/secret" (include "rustfs.secretChecksum" .) -}}
+{{- $annotations = mergeOverwrite $annotations (default (dict) .Values.podAnnotations) -}}
+{{- toYaml $annotations -}}
+{{- end -}}
+
+{{/*
 Return the name of the Secret holding the Vault KMS token.
 The token is a credential, so it never belongs in the config ConfigMap. It also lives in
 its own Secret rather than in "rustfs.secretName", which may point at an operator-owned
@@ -154,6 +182,10 @@ Merges (in order of increasing precedence):
 }}
 {{- $annotations = merge $annotations $mtls }}
 {{- end }}
+{{- $tls := .Values.tls | default dict -}}
+{{- if and ($tls.enabled | default false) (eq .Values.ingress.className "traefik") -}}
+{{- $_ := set $annotations "traefik.ingress.kubernetes.io/service.serversscheme" "https" -}}
+{{- end -}}
 {{- if $annotations }}
 {{- toYaml $annotations }}
 {{- end }}
@@ -188,6 +220,10 @@ Merges (in order of increasing precedence):
 {{- end }}
 {{- $annotations = merge $annotations (default (dict) .Values.ingress.customAnnotations) }}
 {{- $annotations = merge $annotations (default (dict) .Values.ingress.annotations) }}
+{{- $tls := .Values.tls | default dict -}}
+{{- if and ($tls.enabled | default false) (eq .Values.ingress.className "nginx") -}}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/backend-protocol" "HTTPS" -}}
+{{- end -}}
 {{- if $annotations }}
 {{- toYaml $annotations }}
 {{- end }}
@@ -200,6 +236,29 @@ falling back to cluster.local when the value is empty or only dots.
 */}}
 {{- define "rustfs.clusterDomain" -}}
 {{- .Values.clusterDomain | default "cluster.local" | trimAll "." | default "cluster.local" -}}
+{{- end -}}
+
+{{/* Return a free emptyDir name unless the RustFS container already mounts /tmp. */}}
+{{- define "rustfs.tmpVolumeName" -}}
+{{- $mounted := eq (clean (default "" .Values.config.rustfs.obs_log_directory)) "/tmp" -}}
+{{- range .Values.extraVolumeMounts -}}
+{{- if eq (clean .mountPath) "/tmp" -}}
+{{- $mounted = true -}}
+{{- end -}}
+{{- end -}}
+{{- if not $mounted -}}
+{{- $used := dict -}}
+{{- range .Values.extraVolumes -}}
+{{- $_ := set $used .name true -}}
+{{- end -}}
+{{- $name := "rustfs-tmp" -}}
+{{- range $i := until (len $used) -}}
+{{- if hasKey $used $name -}}
+{{- $name = printf "rustfs-tmp-%d" (add1 $i) -}}
+{{- end -}}
+{{- end -}}
+{{- $name -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -285,7 +344,8 @@ RUSTFS_VOLUMES on spaces, one pool per expression).
 */}}
 {{- define "rustfs.volumes" -}}
 {{- $protocol := "http" -}}
-{{- if .Values.mtls.enabled -}}
+{{- $tls := .Values.tls | default dict -}}
+{{- if or .Values.mtls.enabled ($tls.enabled | default false) -}}
   {{- $protocol = "https" -}}
 {{- end -}}
 {{- $headless := printf "%s-headless" (include "rustfs.fullname" .) -}}
@@ -347,17 +407,17 @@ Render liveness and readiness probe for http and https
 */}}
 
 {{- define "rustfs.probes" -}}
+{{- $tls := .Values.tls | default dict -}}
 {{- if .Values.livenessProbe.enabled }}
 livenessProbe:
-  {{- if .Values.mtls.enabled }}
-  exec:
-    command:
-{{ include "rustfs.probeCommand" (dict "root" . "endpointPath" "/health") | nindent 6 }}
+  {{- if or .Values.mtls.enabled ($tls.enabled | default false) }}
+  tcpSocket:
+    port: {{ .Values.service.endpoint.port | default 9000 }}
   {{- else }}
   httpGet:
     path: /health
     port: {{ .Values.service.endpoint.port | default 9000 }}
-    scheme: {{ if .Values.mtls.enabled }}HTTPS{{ else }}HTTP{{ end }}
+    scheme: {{ if or .Values.mtls.enabled ($tls.enabled | default false) }}HTTPS{{ else }}HTTP{{ end }}
   {{- end }}
   initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds | default 60 }}
   periodSeconds: {{ .Values.livenessProbe.periodSeconds | default 5 }}
@@ -376,7 +436,7 @@ readinessProbe:
   httpGet:
     path: /health/ready
     port: {{ .Values.service.endpoint.port | default 9000 }}
-    scheme: {{ if .Values.mtls.enabled }}HTTPS{{ else }}HTTP{{ end }}
+    scheme: {{ if or .Values.mtls.enabled ($tls.enabled | default false) }}HTTPS{{ else }}HTTP{{ end }}
   {{- end }}
   initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds | default 60 }}
   periodSeconds: {{ .Values.readinessProbe.periodSeconds | default 5 }}

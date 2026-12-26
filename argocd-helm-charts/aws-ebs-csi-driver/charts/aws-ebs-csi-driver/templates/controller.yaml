@@ -1,3 +1,6 @@
+{{- if and (.Values.controller.volumeModificationFeature).enabled (not (.Values.controller.volumeModificationFeature).acknowledgeDeprecation) -}}
+{{- fail "volume-modifier-for-k8s is deprecated. Use VolumeAttributesClass to modify volumes. To continue using the sidecar, set controller.volumeModificationFeature.acknowledgeDeprecation=true. This feature will be removed entirely in releases after January 31st, 2027." -}}
+{{- end -}}
 {{- if not .Values.nodeComponentOnly -}}
 # Controller Service
 kind: Deployment
@@ -32,15 +35,13 @@ spec:
         {{- if .Values.controller.podLabels }}
         {{- toYaml .Values.controller.podLabels | nindent 8 }}
         {{- end }}
-      {{- if .Values.controller.podAnnotations }}
       annotations:
-        {{- $annotations := dict }}
+        {{- $annotations := dict "eks.amazonaws.com/skip-containers" "csi-provisioner,csi-attacher,csi-snapshotter,csi-resizer,volumemodifier,csi-external-health-monitor-controller,liveness-probe" }}
         {{- range $key, $value := .Values.controller.podAnnotations }}
         {{- $valueString := ternary "" (toString $value) (kindIs "invalid" $value) }}
         {{- $_ := set $annotations (tpl $key $) (tpl $valueString $) }}
         {{- end }}
         {{- toYaml $annotations | nindent 8 }}
-      {{- end }}
     spec:
       nodeSelector:
         kubernetes.io/os: linux
@@ -276,6 +277,10 @@ spec:
             {{- with .Values.sidecars.provisioner.env }}
             {{- . | toYaml | nindent 12 }}
             {{- end }}
+            {{- if .Values.fips }}
+            - name: GODEBUG
+              value: "fips140=on"
+            {{- end }}
           {{- with .Values.controller.envFrom }}
           envFrom:
             {{- . | toYaml | nindent 12 }}
@@ -283,6 +288,7 @@ spec:
           volumeMounts:
             - name: socket-dir
               mountPath: /var/lib/csi/sockets/pluginproxy/
+              readOnly: true
           {{- if .Values.controller.enableMetrics }}
           ports:
             - name: metrics-prov
@@ -349,6 +355,10 @@ spec:
             {{- with .Values.sidecars.attacher.env }}
             {{- . | toYaml | nindent 12 }}
             {{- end }}
+            {{- if .Values.fips }}
+            - name: GODEBUG
+              value: "fips140=on"
+            {{- end }}
           {{- with .Values.controller.envFrom }}
           envFrom:
             {{- . | toYaml | nindent 12 }}
@@ -356,6 +366,7 @@ spec:
           volumeMounts:
             - name: socket-dir
               mountPath: /var/lib/csi/sockets/pluginproxy/
+              readOnly: true
           {{- if .Values.controller.enableMetrics }}
           ports:
             - name: metrics-attach
@@ -409,6 +420,10 @@ spec:
             {{- with .Values.sidecars.snapshotter.env }}
             {{- . | toYaml | nindent 12 }}
             {{- end }}
+            {{- if .Values.fips }}
+            - name: GODEBUG
+              value: "fips140=on"
+            {{- end }}
           {{- with .Values.controller.envFrom }}
           envFrom:
             {{- . | toYaml | nindent 12 }}
@@ -416,6 +431,7 @@ spec:
           volumeMounts:
             - name: socket-dir
               mountPath: /var/lib/csi/sockets/pluginproxy/
+              readOnly: true
           {{- if .Values.controller.enableMetrics }}
           ports:
             - name: metrics-snap
@@ -437,6 +453,7 @@ spec:
           image: {{ printf "%s%s:%s" (default "" .Values.image.containerRegistry) .Values.sidecars.volumemodifier.image.repository .Values.sidecars.volumemodifier.image.tag | quote }}
           imagePullPolicy: {{ default .Values.image.pullPolicy .Values.sidecars.volumemodifier.image.pullPolicy | quote }}
           args:
+            - --acknowledge-deprecation
             {{- if not (regexMatch "(-timeout)" (join " " .Values.sidecars.volumemodifier.additionalArgs)) }}
             - --timeout=60s
             {{- end }}
@@ -481,6 +498,10 @@ spec:
             {{- with .Values.sidecars.volumemodifier.env }}
             {{- . | toYaml | nindent 12 }}
             {{- end }}
+            {{- if .Values.fips }}
+            - name: GODEBUG
+              value: "fips140=on"
+            {{- end }}
           {{- with .Values.controller.envFrom }}
           envFrom:
             {{- . | toYaml | nindent 12 }}
@@ -488,6 +509,7 @@ spec:
           volumeMounts:
             - name: socket-dir
               mountPath: /var/lib/csi/sockets/pluginproxy/
+              readOnly: true
           {{- with .Values.sidecars.volumemodifier.volumeMounts }}
           {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -502,6 +524,61 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           {{- with .Values.sidecars.volumemodifier.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          terminationMessagePolicy: FallbackToLogsOnError
+        {{- end }}
+        {{- if .Values.sidecars.healthMonitor.enabled }}
+        - name: csi-external-health-monitor-controller
+          image: {{ printf "%s%s:%s" (default "" .Values.image.containerRegistry) .Values.sidecars.healthMonitor.image.repository .Values.sidecars.healthMonitor.image.tag | quote }}
+          imagePullPolicy: {{ default .Values.image.pullPolicy .Values.sidecars.healthMonitor.image.pullPolicy | quote }}
+          args:
+            - --csi-address=$(ADDRESS)
+            {{- if .Values.debugLogs }}
+            - --v=7
+            {{- else }}
+            - {{ printf "--v=%v" (.Values.sidecars.healthMonitor.logLevel) | quote }}
+            {{- end }}
+            - --leader-election={{ .Values.sidecars.healthMonitor.leaderElection.enabled | required "leader election state for csi-external-health-monitor-controller is required, must be set to true || false." }}
+            {{- if and (.Values.controller.enableMetrics) (not (regexMatch "(-http-endpoint)" (join " " .Values.sidecars.healthMonitor.additionalArgs))) }}
+            - --http-endpoint=0.0.0.0:3308
+            {{- end}}
+            {{- with .Values.sidecars.healthMonitor.additionalArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - name: ADDRESS
+              value: /var/lib/csi/sockets/pluginproxy/csi.sock
+            {{- if .Values.proxy.http_proxy }}
+            {{- include "aws-ebs-csi-driver.http-proxy" . | nindent 12 }}
+            {{- end }}
+            {{- with .Values.sidecars.healthMonitor.env }}
+            {{- . | toYaml | nindent 12 }}
+            {{- end }}
+            {{- if .Values.fips }}
+            - name: GODEBUG
+              value: "fips140=on"
+            {{- end }}
+          {{- with .Values.controller.envFrom }}
+          envFrom:
+            {{- . | toYaml | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /var/lib/csi/sockets/pluginproxy/
+              readOnly: true
+          {{- if .Values.controller.enableMetrics }}
+          ports:
+            - name: metrics-health
+              containerPort: 3308
+              protocol: TCP
+          {{- end }}
+          {{- with default .Values.controller.resources .Values.sidecars.healthMonitor.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.sidecars.healthMonitor.securityContext }}
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -530,6 +607,12 @@ spec:
             {{- end }}
             {{- with .Values.sidecars.metadataLabeler.env }}
             {{- . | toYaml | nindent 12 }}
+            {{- end }}
+            {{- if .Values.fips }}
+            - name: AWS_USE_FIPS_ENDPOINT
+              value: "true"
+            - name: GODEBUG
+              value: "fips140=on"
             {{- end }}
           {{- with .Values.controller.envFrom }}
           envFrom:
@@ -561,16 +644,16 @@ spec:
             - {{ printf "--v=%v" (.Values.sidecars.resizer.logLevel) | quote }}
             {{- end }}
             - --handle-volume-inuse-error=false
-            {{- with .Values.sidecars.resizer.leaderElection }}
-            - --leader-election={{ .enabled | default true }}
-            {{- if .leaseDuration }}
-            - {{ printf "--leader-election-lease-duration=%v" (.leaseDuration) | quote }}
+            - --leader-election={{ .Values.sidecars.resizer.leaderElection.enabled | required "leader election state for csi-resizer is required, must be set to true || false." }}
+            {{- if .Values.sidecars.resizer.leaderElection.enabled }}
+            {{- if .Values.sidecars.resizer.leaderElection.leaseDuration }}
+            - {{ printf "--leader-election-lease-duration=%v" (.Values.sidecars.resizer.leaderElection.leaseDuration) | quote }}
             {{- end }}
-            {{- if .renewDeadline }}
-            - {{ printf "--leader-election-renew-deadline=%v" (.renewDeadline) | quote }}
+            {{- if .Values.sidecars.resizer.leaderElection.renewDeadline }}
+            - {{ printf "--leader-election-renew-deadline=%v" (.Values.sidecars.resizer.leaderElection.renewDeadline) | quote }}
             {{- end }}
-            {{- if .retryPeriod }}
-            - {{ printf "--leader-election-retry-period=%v" (.retryPeriod) | quote }}
+            {{- if .Values.sidecars.resizer.leaderElection.retryPeriod }}
+            - {{ printf "--leader-election-retry-period=%v" (.Values.sidecars.resizer.leaderElection.retryPeriod) | quote }}
             {{- end }}
             {{- end }}
             {{- if not (regexMatch "(-kube-api-qps)|(-kube-api-burst)|(-workers)" (join " " .Values.sidecars.resizer.additionalArgs)) }}
@@ -601,6 +684,10 @@ spec:
             {{- with .Values.sidecars.resizer.env }}
             {{- . | toYaml | nindent 12 }}
             {{- end }}
+            {{- if .Values.fips }}
+            - name: GODEBUG
+              value: "fips140=on"
+            {{- end }}
           {{- with .Values.controller.envFrom }}
           envFrom:
             {{- . | toYaml | nindent 12 }}
@@ -608,6 +695,7 @@ spec:
           volumeMounts:
             - name: socket-dir
               mountPath: /var/lib/csi/sockets/pluginproxy/
+              readOnly: true
           {{- if .Values.controller.enableMetrics }}
           ports:
             - name: metrics-resizer
@@ -635,6 +723,11 @@ spec:
             {{- with .Values.sidecars.livenessProbe.additionalArgs }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          {{- if .Values.fips }}
+          env:
+            - name: GODEBUG
+              value: "fips140=on"
+          {{- end }}
           {{- with .Values.controller.envFrom }}
           envFrom:
             {{- . | toYaml | nindent 12 }}
@@ -642,6 +735,7 @@ spec:
           volumeMounts:
             - name: socket-dir
               mountPath: /csi
+              readOnly: true
           {{- if .Values.controller.enableMetrics }}
           ports:
             - name: metrics-lp

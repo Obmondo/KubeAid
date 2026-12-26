@@ -47,6 +47,10 @@
 {{ fail "[ERROR] Cannot set configMap.existingPath when configMap.create is true" }}
 {{ end }}
 
+{{- if and .Values.configMap.create .Values.configMap.existingTemplate }}
+{{ fail "[ERROR] Cannot set configMap.existingTemplate when configMap.create is true" }}
+{{ end }}
+
 {{- if not .Values.resources }}
 [WARNING] No resource limits or requests were set. Consider setting resource requests and limits for your collector(s) via the `resources` field.
 {{ end }}
@@ -73,6 +77,10 @@
 
 {{- if and .Values.presets.logsCollection.enabled .Values.presets.annotationDiscovery.logs.enabled }}
 {{- fail "[ERROR] logsCollection and annotationDiscovery.logs are mutually exclusive" }}
+{{- end }}
+
+{{- if and .Values.presets.kubernetesEvents.enabled .Values.presets.kubernetesObjects.enabled .Values.presets.kubernetesObjects.events.enabled }}
+{{- fail "[ERROR] presets.kubernetesEvents and presets.kubernetesObjects.events are mutually exclusive. Both collect Kubernetes events, so enable only one of them." }}
 {{- end }}
 
 {{- $deprecations := include "opentelemetry-collector.deprecations" . -}}

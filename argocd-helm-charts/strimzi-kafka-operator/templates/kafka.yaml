@@ -1,12 +1,12 @@
 {{- if .Values.kafka }}
 {{- range .Values.kafka }}
-apiVersion: kafka.strimzi.io/v1beta2
+---
+apiVersion: kafka.strimzi.io/v1
 kind: Kafka
 metadata:
   name: {{ .name }}
 spec:
   kafka:
-    replicas: {{ .kafka.replicas }}
     {{- if .kafka.authorization }}
     authorization:
       type: {{ .kafka.authorization.type }}
@@ -45,35 +45,10 @@ spec:
             class: {{ .configuration.class }}
         {{- end}}
     {{- end }}
-    storage:
-      type: {{ .kafka.storage.type }}
-      {{- if .kafka.storage.class }}
-      class: {{ .kafka.storage.class}}
-      {{- end}}
-      {{- if .kafka.storage.size}}
-      size: {{ .kafka.storage.size }}
-      {{- end}}
-      {{- if eq .kafka.storage.type "jbod" }}
-      volumes:
-        {{- range .kafka.storage.volumes }}
-        - id: {{ .id }}
-          class: {{ .class }}
-          type: {{ .type }}
-          size: {{ .size }}
-          deleteClaim: {{ .deleteClaim }}
-        {{- end}}
-      {{- end}}
     config:
       {{- range $key, $value := .kafka.config }}
       {{ $key }}: {{ $value }}
       {{- end }}
-  zookeeper:
-    replicas: {{ .zookeeper.replicas}}
-    storage:
-      type: {{ .zookeeper.storage.type }}
-      class: {{ .zookeeper.storage.class }}
-      size: {{ .zookeeper.storage.size }}
-      deleteClaim: {{ .zookeeper.storage.deleteClaim }}
   entityOperator:
     topicOperator: {}
     userOperator: {}

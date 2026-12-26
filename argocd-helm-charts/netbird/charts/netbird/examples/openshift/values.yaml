@@ -1,0 +1,144 @@
+# NetBird on OpenShift: certified UBI images, Routes from Ingress for the
+# dashboard and relays, and management and signal serving TLS themselves
+# behind the passthrough Routes in routes.yaml. Replace apps.example.com with
+# your cluster's apps domain; see README.md.
+fullnameOverride: netbird
+
+global:
+  compatibility:
+    openshift:
+      certifiedImages: true
+
+dashboard:
+  config:
+    api:
+      httpEndpoint: https://netbird.apps.example.com
+      grpcEndpoint: https://netbird.apps.example.com
+    auth:
+      audience: netbird-dashboard
+      clientId: netbird-dashboard
+      authority: https://netbird.apps.example.com/oauth2
+      supportedScopes: openid profile email groups
+  ingress:
+    enabled: true
+    className: openshift-default
+    annotations:
+      route.openshift.io/termination: edge
+    hosts:
+      - host: netbird-dashboard.apps.example.com
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+
+backend:
+  split:
+    management:
+      # The router gives no HTTP/2, so no gRPC, to a Route on the default
+      # certificate: management terminates TLS itself.
+      container:
+        cmd:
+          args:
+            - --cert-file=/certs/tls.crt
+            - --cert-key=/certs/tls.key
+      volumes:
+        - name: tls
+          secret:
+            secretName: netbird-tls
+      volumeMounts:
+        - name: tls
+          mountPath: /certs
+          readOnly: true
+      # A TCP probe on the TLS port logs a handshake error each time: probe
+      # liveness on the plain-HTTP metrics port, and readiness with an HTTPS
+      # request to the embedded IdP. See "Probes and TLS" in docs/configuration.md.
+      livenessProbe:
+        tcpSocket:
+          port: metrics
+      readinessProbe:
+        tcpSocket: null
+        httpGet:
+          path: /oauth2/.well-known/openid-configuration
+          port: http
+          scheme: HTTPS
+      config:
+        signal:
+          proto: https
+          uri: netbird-signal.apps.example.com:443
+        dataStoreEncryptionKeyRef:
+          name: netbird-credentials
+          key: datastore-encryption-key
+        embeddedIdp:
+          issuer: https://netbird.apps.example.com/oauth2
+          sessionCookieEncryptionKeyRef:
+            name: netbird-credentials
+            key: session-cookie-key
+          dashboardRedirectURIs:
+            - https://netbird-dashboard.apps.example.com/nb-auth
+            - https://netbird-dashboard.apps.example.com/nb-silent-auth
+          dashboardPostLogoutRedirectURIs:
+            - https://netbird-dashboard.apps.example.com/
+
+    signal:
+      config:
+        certFile: /certs/tls.crt
+        certKey: /certs/tls.key
+      volumes:
+        - name: tls
+          secret:
+            secretName: netbird-tls
+      volumeMounts:
+        - name: tls
+          mountPath: /certs
+          readOnly: true
+      # Probe the plain-HTTP metrics port: a TCP probe on the TLS port logs a
+      # handshake error each time. See "Probes and TLS" in docs/configuration.md.
+      livenessProbe:
+        tcpSocket:
+          port: metrics
+      readinessProbe:
+        tcpSocket:
+          port: metrics
+
+    relay:
+      # One Route per relay pod; see "Relay per-pod mode" in docs/configuration.md.
+      replicaCount: 3
+      config:
+        exposedAddressTemplate: rels://netbird-relay-%d.apps.example.com:443
+        authSecretRef:
+          name: netbird-credentials
+          key: relay-auth-secret
+      ingress:
+        enabled: true
+        className: openshift-default
+        annotations:
+          route.openshift.io/termination: edge
+          haproxy.router.openshift.io/timeout: 3600s
+
+# Read only with edition: enterprise; see "Enterprise edition" in README.md.
+enterprise:
+  flowReceiver:
+    config:
+      address: https://netbird-flow.apps.example.com:443
+    service:
+      # The router speaks HTTP/2 to a Service only for appProtocol h2c exactly,
+      # not the chart's default kubernetes.io/h2c.
+      appProtocol: h2c
+    ingress:
+      enabled: true
+      className: openshift-default
+      annotations:
+        route.openshift.io/termination: edge
+        # Peers keep one stream open and send on each flow interval (60s by
+        # default), longer than the router's 30s idle timeout.
+        haproxy.router.openshift.io/timeout: 3600s
+      hosts:
+        - host: netbird-flow.apps.example.com
+          paths:
+            - path: /flow.FlowService
+              pathType: ImplementationSpecific
+      # Its own certificate: the router offers no HTTP/2 to a Route on the
+      # default one.
+      tls:
+        - hosts:
+            - netbird-flow.apps.example.com
+          secretName: netbird-tls

@@ -1,0 +1,46 @@
+{{- $ha := (include "netbird.enterprise" . | fromJson).ha }}
+{{- $enterprise := eq (include "netbird.edition" .) "enterprise" }}
+{{- $split := .Values.backend.split }}
+{{- if $ha.enabled }}
+{{- /* HA prerequisites, from docs.netbird.io/selfhosted/enterprise: every store shared, nothing on a replica's own disk. */ -}}
+{{- if not $enterprise }}
+{{- fail "enterprise.highAvailability.enabled needs edition: enterprise: the community management and signal run single instance" }}
+{{- end }}
+{{- $management := $split.management }}
+{{- if $management.enabled }}
+{{- if ne (toString $management.config.storeConfig.engine) "postgres" }}
+{{- fail "enterprise.highAvailability.enabled needs backend.split.management.config.storeConfig.engine: postgres, shared by every replica" }}
+{{- end }}
+{{- $idp := $management.config.embeddedIdp }}
+{{- if and $idp.enabled (ne (toString $idp.storage.type) "postgres") }}
+{{- fail "enterprise.highAvailability.enabled needs backend.split.management.config.embeddedIdp.storage.type: postgres, with storage.config.dsn or dsnRef, shared by every replica" }}
+{{- end }}
+{{- if $management.persistence.enabled }}
+{{- fail "enterprise.highAvailability.enabled needs backend.split.management.persistence.enabled: false: a ReadWriteOnce volume cannot be shared by the replicas, and HA keeps no state on it" }}
+{{- end }}
+{{- end }}
+{{- else }}
+{{- /* Without HA, management and signal have no Redis or NATS to share state across replicas, and the community edition has no HA at all. */ -}}
+{{- range $component := list "management" "signal" }}
+{{- $values := index $split $component }}
+{{- if and $values.enabled (gt (int $values.replicaCount) 1) }}
+{{- fail (printf "backend.split.%s.replicaCount above 1 needs enterprise.highAvailability.enabled, which needs edition: enterprise; the %s edition runs one replica" $component (ternary "enterprise" "community" $enterprise)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- /* The relay's Services: STUN on one of them, and a load balancer class only where there is a load balancer. */ -}}
+{{- $relay := .Values.backend.split.relay }}
+{{- if $relay.enabled }}
+{{- if and $relay.service.stun (not $relay.config.stun.enabled) }}
+{{- fail "backend.split.relay.service.stun needs backend.split.relay.config.stun.enabled: the relay serves no STUN without it" }}
+{{- end }}
+{{- if and $relay.service.stun $relay.stunService.enabled }}
+{{- fail "backend.split.relay.service.stun and backend.split.relay.stunService.enabled both expose STUN; enable one of them" }}
+{{- end }}
+{{- if and $relay.service.loadBalancerClass (ne $relay.service.type "LoadBalancer") }}
+{{- fail "backend.split.relay.service.loadBalancerClass needs backend.split.relay.service.type: LoadBalancer" }}
+{{- end }}
+{{- if and $relay.stunService.loadBalancerClass (ne $relay.stunService.type "LoadBalancer") }}
+{{- fail "backend.split.relay.stunService.loadBalancerClass needs backend.split.relay.stunService.type: LoadBalancer" }}
+{{- end }}
+{{- end }}

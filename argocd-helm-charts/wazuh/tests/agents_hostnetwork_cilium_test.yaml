@@ -1,0 +1,30 @@
+suite: wazuh agents on the host network (Cilium)
+release:
+  name: wazuh
+  namespace: wazuh
+values:
+  - values-credentials.yaml
+templates:
+  - templates/agents-hostnetwork-ciliumnetworkpolicy.yaml
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: allows the host and remote-node identities to the master's API port
+    set:
+      agentHostNetworkCiliumPolicy.enabled: true
+    asserts:
+      - isKind:
+          of: CiliumNetworkPolicy
+      - equal:
+          path: spec.endpointSelector.matchLabels
+          value:
+            app: wazuh-manager
+            node-type: master
+      - equal:
+          path: spec.ingress[0].fromEntities
+          value: [host, remote-node]
+      - equal:
+          path: spec.ingress[0].toPorts[0].ports[0].port
+          value: "55000"

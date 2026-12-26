@@ -64,7 +64,7 @@ injector:
     # -- image repo to use for k8s image
     repository: "hashicorp/vault-k8s"
     # -- image tag to use for k8s image
-    tag: "1.7.2"
+    tag: "1.7.6"
     # -- image pull policy to use for k8s image. if tag is "latest", set to "Always"
     pullPolicy: IfNotPresent
 
@@ -351,6 +351,8 @@ injector:
     # Extra labels for the service definition.
     # This should be a YAML map of the labels to apply to the injector service
     extraLabels: {}
+    # Traffic distribution for the injector service.
+    trafficDistribution: ""
 
   # Injector serviceAccount specific config
   serviceAccount:
@@ -800,6 +802,8 @@ server:
       # Extra labels for the service definition.
       # This should be a YAML map of the labels to apply to the active service
       extraLabels: {}
+      # Traffic distribution for the active service.
+      trafficDistribution: ""
     # Enable or disable the openbao-standby service, which selects OpenBao pods that
     # have labeled themselves as a cluster follower with `openbao-active: "false"`.
     standby:
@@ -811,11 +815,15 @@ server:
       # Extra labels for the service definition.
       # This should be a YAML map of the labels to apply to the standby service
       extraLabels: {}
+      # Traffic distribution for the standby service.
+      trafficDistribution: ""
     headless:
       # Extra annotations for the headless service definition. This can either be YAML or a
       # YAML-formatted multi-line templated string map of the annotations to apply
       # to the headless service.
       annotations: {}
+      # Traffic distribution for the headless service.
+      trafficDistribution: ""
     # If enabled, the service selectors will include `app.kubernetes.io/instance: {{ .Release.Name }}`
     # When disabled, services may select OpenBao pods not deployed from the chart.
     # Does not affect the headless openbao-internal service with `ClusterIP: None`
@@ -891,6 +899,8 @@ server:
     # Extra labels for the service definition.
     # This should be a YAML map of the labels to apply to the service
     extraLabels: {}
+    # Traffic distribution for the server service.
+    trafficDistribution: ""
 
   # This configures the OpenBao Statefulset to create a PVC for data
   # storage when using the file or raft backend storage engines.
@@ -953,7 +963,7 @@ server:
 
   # Run OpenBao in "standalone" mode. This is the default mode that will deploy if
   # no arguments are given to helm. This requires a PVC for data storage to use
-  # the "file" backend.  This mode is not highly available and should not be scaled
+  # the "pebbledb" backend. This mode is not highly available and should not be scaled
   # past a single replica.
   standalone:
     enabled: "-"
@@ -979,8 +989,8 @@ server:
         #  unauthenticated_metrics_access = "true"
         #}
       }
-      storage "file" {
-        path = "/openbao/data"
+      storage "pebbledb" {
+        path = "/openbao/data/pebbledb"
       }
 
       # Example configuration for using auto-unseal, using Google Cloud KMS. The
@@ -1212,6 +1222,9 @@ ui:
   # Extra labels for the service definition.
   # This should be a YAML map of the labels to apply to the ui service
   extraLabels: {}
+
+  # Traffic distribution for the UI service.
+  trafficDistribution: ""
 
 # openbao-csi-provider
 csi:
@@ -1538,11 +1551,14 @@ extraObjects: []
 snapshotAgent:
   # whether or not to enable the snapshot agent cronjob
   enabled: false
-  # extra Annotations for the job
+  # Extra labels to attach to the snapshot agent CronJob
+  # This should be a YAML map of the labels to apply to the CronJob
+  extraLabels: {}
+  # Extra Annotations to attach to the snapshot agent CronJob
   annotations: {}
-  # concurrencyPolicy for the cronjob. Can be "Allow", "Forbid", or "Replace"
+  # concurrencyPolicy for the CronJob. Can be "Allow", "Forbid", or "Replace"
   concurrencyPolicy: "Forbid"
-  # schedule of the cronjob
+  # schedule of the CronJob
   schedule: "*/15 * * * *"
   restartPolicy: OnFailure
   # service account settings for the snapshot agent
@@ -1551,10 +1567,20 @@ snapshotAgent:
     name: ""
     annotations: {}
     extraLabels: {}
+  job:
+    # Extra labels to attach to snapshot agent Jobs
+    extraLabels: {}
+    # Extra annotations to attach to snapshot agent Jobs
+    annotations: {}
+  pod:
+    # Extra labels to attach to snapshot agent Pods
+    extraLabels: {}
+    # Extra annotations to attach to snapshot agent Pods
+    annotations: {}
   # The image settings for the snapshot agent
   image:
     repository: ghcr.io/openbao/openbao-snapshot-agent
-    tag: 0.4.5
+    tag: 0.5.0
 
   # -- List of extraVolumes made available to the snapshot cronjob container.
   extraVolumes: []

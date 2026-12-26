@@ -37,7 +37,7 @@ Common labels
 helm.sh/chart: {{ include "sftpgo.chart" . }}
 {{ include "sftpgo.selectorLabels" . }}
 {{- if .Values.image.tag }}
-app.kubernetes.io/version: {{ .Values.image.tag | trimPrefix "v" | quote }}
+app.kubernetes.io/version: {{ regexReplaceAll "[^-A-Za-z0-9_.]" .Values.image.tag "_" | trimPrefix "v" | trunc 63 | trimSuffix "-" | trimSuffix "_" | trimSuffix "." | quote }}
 {{- else if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
@@ -74,4 +74,30 @@ Usage: {{ include "sftpgo.componentname" (list . "component") }}
 {{- $global := index . 0 -}}
 {{- $component := index . 1 | trimPrefix "-" -}}
 {{- printf "%s-%s" (include "sftpgo.fullname" $global | trunc (sub 62 (len $component) | int) | trimSuffix "-" ) $component | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+Compute a ConfigMap or Secret checksum from its data only, for the checksum/* pod annotations.
+The full manifest carries the helm.sh/chart label, which changes on every chart version bump.
+The template may render several documents, so hash the data of each one.
+*/}}
+{{- define "sftpgo.configMapOrSecretContentHash" -}}
+{{- $data := list -}}
+{{- range regexSplit "(?m)^---$" (include (print .ctx.Template.BasePath .name) .ctx) -1 -}}
+{{- $data = append $data (pick (fromYaml .) "data" "stringData") -}}
+{{- end -}}
+{{ $data | toYaml | sha256sum }}
+{{- end -}}
+
+{{/*
+API version of the TCPRoute resources. Since Gateway API v1.6 TCPRoute is served as v1, in the
+standard and experimental channels, and the standard channel no longer serves v1alpha2. Older
+experimental channel CRDs only serve v1alpha2.
+*/}}
+{{- define "sftpgo.tcpRouteApiVersion" -}}
+{{- if .Capabilities.APIVersions.Has "gateway.networking.k8s.io/v1/TCPRoute" -}}
+gateway.networking.k8s.io/v1
+{{- else -}}
+gateway.networking.k8s.io/v1alpha2
+{{- end -}}
 {{- end -}}

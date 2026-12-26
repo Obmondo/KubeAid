@@ -1,0 +1,54 @@
+---
+evaluation_interval: 1m
+
+rule_files:
+  - ../rules/backup.yaml
+
+tests:
+  # The last copy succeeded at t=0 and nothing since: pending after 28h,
+  # firing 10m later.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::offsite"}
+        values: 1x2000
+      - series: offsite_backup_last_success_timestamp_seconds{certname="cert.abc", backup="gitea"}
+        values: 0x2000
+    alert_rule_test:
+      - alertname: monitor::system::backup::offsite
+        eval_time: 28h5m
+        exp_alerts: []
+      - alertname: monitor::system::backup::offsite
+        eval_time: 28h15m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              certname: cert.abc
+              backup: gitea
+              alert_id: monitor::system::backup::offsite
+            exp_annotations:
+              summary: "No offsite gitea backup from **cert.abc** for 1d 4h 15m 0s"
+              description: "The last successful offsite copy of the gitea backup on **cert.abc** was 1d 4h 15m 0s ago. Check `systemctl list-timers gitea-backup.timer` and `journalctl -u gitea-backup.service`."
+
+  # A daily backup that keeps succeeding never alerts.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::offsite"}
+        values: 1x3000
+      - series: offsite_backup_last_success_timestamp_seconds{certname="cert.abc", backup="mailcow"}
+        values: 0x1440 86400x1440 172800x200
+    alert_rule_test:
+      - alertname: monitor::system::backup::offsite
+        eval_time: 50h
+        exp_alerts: []
+
+  # Turned off for the host in LinuxAid: no alert even when stale.
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="cert.abc", alert_id="monitor::system::backup::offsite"}
+        values: 0x2000
+      - series: offsite_backup_last_success_timestamp_seconds{certname="cert.abc", backup="gitea"}
+        values: 0x2000
+    alert_rule_test:
+      - alertname: monitor::system::backup::offsite
+        eval_time: 30h
+        exp_alerts: []

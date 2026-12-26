@@ -8,7 +8,9 @@
 replicaCount: 4
 
 # Number of data drives (PVCs) per pod. Combined with replicaCount this
-# determines the total drive count seen by rustfs.
+# determines the total drive count seen by rustfs. When
+# storageclass.dataStorageSize is empty no PVCs are created and the drives come
+# from extraVolumes/extraVolumeMounts instead.
 # - drivesPerNode > 1: each pod gets N volumes mounted at /data/rustfs0.../data/rustfsN-1
 # - drivesPerNode = 1: each pod gets a single volume mounted at /data
 #
@@ -141,6 +143,14 @@ config:
     console_enable: "true"
     console_address: ":9001"
     region: "us-east-1"
+    # Root for notify/audit target queues that keep the default queue_dir; queues use
+    # <root>/events and <root>/audit. Empty keeps the image layout (/opt/rustfs -> /data/.rustfs).
+    target_store_dir: ""
+    replication:
+      # Object versions each node uploads at once to one remote replication
+      # endpoint. Empty or "0" leaves them bounded only by the replication workers.
+      # Size it for slow links; see docs/operations/replication-outbound-transport.md.
+      max_uploads_per_endpoint: ""
     # Optionally enable support for virtual-hosted-style requests.
     # See more information: https://docs.rustfs.com/integration/virtual.html
     domains: "" # e.g. "example.com"
@@ -181,10 +191,18 @@ config:
       idle_mode: ""
       # Timeout for scanner cache saves in seconds (minimum 1 second)
       cache_save_timeout_secs: ""
+      # Cap on the wait between automatic scanner startup recovery retries in seconds (positive; default 600)
+      recovery_backoff_cap_secs: ""
       # Cap concurrent scanner set tasks (0 keeps topology-derived concurrency)
       max_concurrent_set_scans: ""
       # Cap concurrent scanner disk bucket walks per set (0 keeps disk-count-derived concurrency)
       max_concurrent_disk_scans: ""
+      # Bucket walkers per local disk (1-16; default 1 keeps one bucket walk per disk, raise on flash)
+      walkers_per_disk: ""
+      # Per-local-disk scanner I/O ceiling in operations per second (auto, off, or a number)
+      disk_io_budget_iops: ""
+      # Per-local-disk scanner I/O ceiling in bytes per second (auto, off, or a number)
+      disk_io_budget_bytes_per_sec: ""
       # Yield to the async runtime every N scanned objects (0 disables extra yield)
       yield_every_n_objects: ""
       # Version count threshold for scanner alerts
@@ -256,6 +274,21 @@ extraEnv: []
 extraVolumes: []
 extraVolumeMounts: []
 
+# Extra containers (sidecars) added to each RustFS pod, after the rustfs container,
+# in both standalone (Deployment) and distributed (StatefulSet) modes. To expose a
+# sidecar port, add it to service.extraPorts and point an ingress path at it with
+# servicePort. Example: an oauth2-proxy in front of the console.
+extraContainers: []
+# extraContainers:
+#   - name: oauth2-proxy
+#     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+#     args:
+#       - --http-address=0.0.0.0:4180
+#       - --upstream=http://127.0.0.1:9001/
+#     ports:
+#       - name: oauth2-proxy
+#         containerPort: 4180
+
 # This section builds out the service account more information can be found here: https://kubernetes.io/docs/concepts/security/service-accounts/
 serviceAccount:
   # Specifies whether a service account should be created
@@ -269,6 +302,8 @@ serviceAccount:
   name: ""
 
 # This is for setting Kubernetes Annotations to a Pod.
+# The chart also sets checksum/secret automatically so credential Secret changes
+# roll the pods; a checksum/secret entry here overrides the generated value.
 # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
 podAnnotations: {}
 
@@ -318,6 +353,13 @@ service:
   console:
     port: 9001
     nodePort: 32001
+  # Extra ports added to the main Service, e.g. for a sidecar from extraContainers.
+  # An ingress path selects one by name with servicePort.
+  extraPorts: []
+  # extraPorts:
+  #   - name: oauth2-proxy
+  #     port: 4180
+  #     targetPort: oauth2-proxy
 
 # This block is for setting up the ingress for more information can be found here: https://kubernetes.io/docs/concepts/services-networking/ingress/
 ingress:
@@ -335,10 +377,16 @@ ingress:
   customAnnotations: # Deprecated: use ingress.annotations instead
     {}
   hosts:
-    - host: example.rustfs.com
+    - host: console.rustfs.com
       paths:
         - path: /
           pathType: Prefix
+          servicePort: console
+    - host: endpoint.rustfs.com
+      paths:
+        - path: /
+          pathType: Prefix
+          servicePort: endpoint
   tls:
     enabled: false # Enable tls and access rustfs via https.
 
@@ -375,11 +423,20 @@ gatewayApi:
       port: 443
       # Service port that terminates TLS on the backend; defaults to the console port.
       backendPort: null
-  hostname: example.rustfs.com
+  hostname: example.rustfs.com # Console hostname.
+  endpointHostname: "" # Optional separate hostname for the S3 endpoint.
   httpToHttpsRedirect: true
   existingGateway:
     name: ""
     namespace: ""
+
+# Native TLS identity managed by an external certificate controller.
+# Public TLS and an mTLS backend use separate listeners or an ingress terminator.
+tls:
+  enabled: false
+  existingSecret: "" # kubernetes.io/tls: tls.crt and tls.key only
+  trustSecret: "" # Optional independent outbound trust bundle: ca.crt
+  reloadInterval: 30
 
 mtls:
   enabled: false
@@ -402,6 +459,19 @@ resources: {}
   # requests:
   #   cpu: 100m
   #   memory: 128Mi
+
+initContainer:
+  resources: {}
+    # We usually recommend not to specify default resources and to leave this as a conscious
+    # choice for the user. This also increases chances charts run on environments with little
+    # resources, such as Minikube. If you do want to specify resources, uncomment the following
+    # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
+    # limits:
+    #   cpu: 200m
+    #   memory: 512Mi
+    # requests:
+    #   cpu: 100m
+    #   memory: 128Mi
 
 # This is to setup the liveness and readiness probes more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
 livenessProbe:
@@ -428,6 +498,15 @@ readinessProbe:
   successThreshold: 1
   failureThreshold: 3
 
+# Seconds a replaced pod must stay Ready before the StatefulSet rolling update
+# moves to the next pod. A restarted node is Ready as soon as it can reach the
+# cluster, but surviving nodes keep dialing its previous IP until the platform
+# DNS record expires (kube-dns serves 30s TTLs, CoreDNS 5s by default) and then
+# need a few more probes before they count its drives again. Stopping the next
+# pod inside that window takes two members of an erasure set away from the
+# survivors (#8669). Set to 0 to disable.
+minReadySeconds: 45
+
 nodeSelector: {}
 
 tolerations: []
@@ -450,6 +529,22 @@ topologySpreadConstraints:
 
 storageclass:
   name: local-path
+  # Size of each data PVC. Set it to an empty string ("") to stop the chart from
+  # creating data PersistentVolumeClaims: the StatefulSet then renders no data
+  # volumeClaimTemplates (standalone mode renders no data PVC) and no data
+  # volumeMounts, so the drives must come from extraVolumes/extraVolumeMounts,
+  # for example JBOD hostPath or local disks. Mount them at the paths RustFS
+  # expects: /data/rustfs0 ... /data/rustfs<drivesPerNode-1> when drivesPerNode
+  # is greater than 1, otherwise /data. Keep drivesPerNode and replicaCount
+  # accurate because they still drive the generated RUSTFS_VOLUMES. A pool
+  # under pools.list can override this value, including with "". Standalone
+  # mode keeps the data volume when mode.standalone.existingClaim.dataClaim is
+  # set. logStorageSize is independent: the logs PVC is still created unless
+  # config.rustfs.obs_log_directory is empty.
+  # WARNING: switching between an empty and a non-empty value changes the
+  # StatefulSet volumeClaimTemplates, which Kubernetes forbids updating in
+  # place. Delete the StatefulSet with --cascade=orphan and recreate it, or
+  # reinstall.
   dataStorageSize: 256Mi
   logStorageSize: 256Mi
   pvcAnnotations:

@@ -16,6 +16,43 @@ with the cluster's actual state instead of requiring a manual DNS change per dep
 - `txtPrefix: _owner.` — ownership TXT records are prefixed, not suffixed.
 - `serviceMonitor.enabled: true` — scraped by Prometheus.
 
+## DNS records
+
+Some records do not come from a Service or an Ingress, for example an alias or a DMARC record. To manage these
+records, list them in `dnsEndpoints`. The chart renders them into one `DNSEndpoint` in the release namespace.
+external-dns reads it only with the `crd` source, and it manages only the record types in `managedRecordTypes`
+(upstream default: `A`, `AAAA` and `CNAME`):
+
+```yaml
+dnsEndpoints:
+  - dnsName: www.example.com
+    recordType: CNAME
+    targets:
+      - example.com
+  - dnsName: _dmarc.example.com
+    recordType: TXT
+    recordTTL: 3600
+    targets:
+      - v=DMARC1; p=none
+external-dns:
+  sources:
+    - service
+    - ingress
+    - crd
+  managedRecordTypes:
+    - A
+    - AAAA
+    - CNAME
+    - TXT
+```
+
+Put all the values for one name and one record type in the `targets` of one entry.
+
+## Providers
+
+- Cloudflare: see [Configuring external-dns with Cloudflare](#configuring-external-dns-with-cloudflare).
+- Scaleway: see [docs/scaleway.md](./docs/scaleway.md).
+
 ## Configuring external-dns with Cloudflare
 
 1. Login to cloudflare.

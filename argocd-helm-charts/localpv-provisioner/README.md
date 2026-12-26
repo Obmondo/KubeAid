@@ -6,7 +6,7 @@ Wrapper chart (chart name `dynamic-localpv`) for the upstream
 
 ## Why it's in KubeAid
 
-Rendered on **bare-metal** clusters — `BareMetalSpecificNonSecretTemplateNames` in `kubeaid-cli` (alongside
+Rendered on **bare-metal** clusters — `BareMetalSpecificNonSecretTemplateNames` in ClusterAid (alongside
 Cilium and KubeOne), deployed into the `localpv-provisioner` namespace. It gives bare-metal clusters a default
 local-storage `StorageClass` backed by node-local host paths, without requiring a dedicated ZFS pool
 (see [`zfs-localpv`](../zfs-localpv) for the ZFS-backed alternative).

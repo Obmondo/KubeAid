@@ -35,14 +35,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       containers:
         - name: {{ .Values.grypeOfflineDB.name }}
@@ -50,6 +43,7 @@ spec:
           imagePullPolicy: {{ .Values.grypeOfflineDB.image.pullPolicy }}
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             runAsNonRoot: true
             capabilities:
               drop:
@@ -71,6 +65,12 @@ spec:
             periodSeconds: 3
           resources:
 {{ toYaml .Values.grypeOfflineDB.resources | indent 12 }}
+          volumeMounts:
+            - name: tmp-dir
+              mountPath: /tmp
+      volumes:
+        - name: tmp-dir
+          emptyDir: {}
       nodeSelector:
       {{- if .Values.grypeOfflineDB.nodeSelector }}
       {{- toYaml .Values.grypeOfflineDB.nodeSelector | nindent 8 }}
@@ -89,4 +89,5 @@ spec:
       {{- else if .Values.customScheduling.tolerations }}
       {{- toYaml .Values.customScheduling.tolerations | nindent 8 }}
       {{- end }}
+      {{- include "kubescape-operator.priorityClassName" (dict "component" .Values.grypeOfflineDB "global" .Values.customScheduling) | nindent 6 }}
 {{- end }}

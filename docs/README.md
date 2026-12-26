@@ -39,6 +39,8 @@ Problem-oriented guides for a running cluster:
 | [Backup Exporter](./guides/backup-exporter.md) | Alerting on Velero, PostgreSQL, MongoDB and Sealed Secrets backups |
 | [Node Reboot](./operations/node-reboot.md) | Safe node maintenance |
 | [Node Disk Repair](./operations/fixing-a-k8s-node-disk.md) | Replace and fix corrupted node disks |
+| [Rotate Hetzner Credentials](./guides/hetzner/rotate-cloud-credentials.md) | Rotate the HCloud token and Robot password, restart consumers, verify |
+| [Hetzner Bare Metal K8s Upgrade](./operations/hetzner-bare-metal-k8s-upgrade.md) | Upgrade Kubernetes without losing Ceph or ZFS data while servers are reinstalled |
 | [ArgoCD Apps Service Window](./operations/argocd-apps-service-window.md) | Service windows and stakeholder communication for app updates |
 | [Update KubeAid ArgoCD Apps](./operations/update-kubeaid-argocd-apps.md) | Rolling KubeAid application updates to a cluster |
 | [CI/CD Setup](./guides/ci-cd-setup.md) | Pipeline configuration |
@@ -68,7 +70,7 @@ Provider-specific details and considerations:
 | [Prometheus Configuration](./kubeaid/prometheus-configuration.md) | Per-cluster monitoring config: vars, namespaces, autoscaling, dashboards |
 | [Application Catalogue](../argocd-helm-charts/) | The 100+ curated chart wrappers KubeAid can deploy |
 | [Features Technical Details](./kubeaid/features-technical-details.md) | Implementation status of every feature |
-| [Configuration Reference](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/config-reference.md) | Generated `general.yaml` / `secrets.yaml` schema (kubeaid-cli) |
+| [Configuration Reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) | Generated `general.yaml` / `secrets.yaml` schema (ClusterAid) |
 | [SBOM](../sbom.md) | Software bill of materials for all chart images |
 
 ## Understanding KubeAid

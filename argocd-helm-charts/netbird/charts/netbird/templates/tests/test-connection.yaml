@@ -1,0 +1,46 @@
+{{- /* helm test: the dashboard and management Services answer. Any HTTP response passes, including an error from a management that serves TLS. curl runs from the dashboard image without -rootless (that variant has no curl) and without its digest, which may be rootless; a disabled dashboard's image values are ignored. */ -}}
+{{- $dashboard := .Values.dashboard -}}
+{{- $image := dict -}}
+{{- if $dashboard.enabled -}}
+{{- $image = dict "repository" $dashboard.image.repository "tag" (trimSuffix "-rootless" (toString (default "" $dashboard.image.tag))) -}}
+{{- end -}}
+{{- $management := .Values.backend.split.management -}}
+{{- if or $dashboard.enabled $management.enabled }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "netbird.fullname" . | trunc 52 | trimSuffix "-" }}-test
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "test") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  {{- with $dashboard.image.pullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    {{- include "netbird.securityContext" (dict "root" . "rootless" true "kind" "backendPod" "securityContext" (dict)) | nindent 4 }}
+  containers:
+    - name: curl
+      image: {{ include "netbird.image" (dict "root" . "component" "dashboard" "image" $image) | quote }}
+      imagePullPolicy: {{ $dashboard.image.pullPolicy }}
+      command: ["sh", "-ec"]
+      args:
+        - |
+          {{- if $dashboard.enabled }}
+          curl -sS -o /dev/null --retry 5 --retry-all-errors http://{{ include "netbird.componentName" (dict "root" . "component" "dashboard") }}.{{ include "netbird.componentNamespace" (dict "root" . "component" "dashboard") }}.svc:{{ $dashboard.service.port }}/
+          {{- end }}
+          {{- if $management.enabled }}
+          curl -sS -o /dev/null --retry 5 --retry-all-errors http://{{ include "netbird.componentName" (dict "root" . "component" "management") }}.{{ include "netbird.componentNamespace" (dict "root" . "component" "management") }}.svc:{{ $management.service.port }}/
+          {{- end }}
+      securityContext:
+        {{- include "netbird.securityContext" (dict "root" . "rootless" true "kind" "container" "securityContext" (dict)) | nindent 8 }}
+      resources:
+        limits:
+          cpu: 100m
+          memory: 64Mi
+{{- end }}

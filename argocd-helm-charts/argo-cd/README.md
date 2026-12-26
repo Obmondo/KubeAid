@@ -22,6 +22,9 @@ Upstream values live under the `argo-cd:` key. KubeAid defaults (`values.yaml`):
   tracking app permanently out-of-sync (and prune-dangerous). Annotation tracking avoids that.
 - A long `configs.cm.resource.exclusions` list — Endpoints/EndpointSlices, Leases, authn/authz reviews, CSRs,
   Cilium identities/endpoints, Kyverno reports, Velero and CNPG `Backup`s — to cut watched events and UI clutter.
+  It also excludes kubescape's aggregated storage API (`spdx.softwarecomposition.kubescape.io`): those objects are
+  generated, not deployed, and listing them can outlast the API server timeout, which stops the controller from
+  loading any Application's live state.
 - `dex.enabled: false` (SSO is done via Keycloak OIDC instead, configured per cluster), `installCRDs: false`.
 - Prometheus `metrics` + `ServiceMonitor` enabled on controller, server, repo-server, redis, and notifications,
   with modest resource requests/limits on all components. `blackbox.probe: true` adds a blackbox-exporter probe.
@@ -29,7 +32,8 @@ Upstream values live under the `argo-cd:` key. KubeAid defaults (`values.yaml`):
 Two KubeAid-specific manifests ship in this wrapper's `templates/`:
 
 - `kubeaidAppProject.enabled` (default `true`) — an `AppProject` named `kubeaid` that all KubeAid Applications
-  belong to (allows all source repos, destinations, and resource kinds).
+  belong to (allows all source repos, destinations, and resource kinds). `kubeaidAppProject.roles` adds project
+  roles to it, in the AppProject `spec.roles` format. kubeaid-cli uses it for the `kubeaid-agent` role.
 - A ConfigMap declaring the `kubeaid-agent` local account with `apiKey` capability, used to generate API tokens
   for automation.
 
@@ -122,7 +126,7 @@ Argo CD needs one Secret per repo (see the SealedSecret note above). With `yq` a
 ```sh
 kubectl create secret generic repo-token-name --namespace argocd --dry-run=client \
   --from-literal=type='git' --from-literal=name='repo-token-name' \
-  --from-literal=url='https://gitea.obmondo.com/EnableIT/repo-name.git' \
+  --from-literal=url='https://<git-host>/<org>/repo-name.git' \
   --from-literal=username='enableit_bot' --from-literal=password='SECRETPASSWORD' \
   --output yaml \
 | yq eval '.metadata.labels.["argocd.argoproj.io/secret-type"]="repository"' - \
@@ -152,7 +156,7 @@ rbac:
 cm:
   oidc.config: |
     name: Keycloak
-    issuer: https://keycloak.obmondo.com/auth/realms/Obmondo
+    issuer: https://<keycloak-host>/auth/realms/<realm>
     clientID: argocd
     clientSecret: $oidc.keycloak.clientSecret
     requestedScopes: ["openid", "profile", "email", "groups"]
@@ -165,6 +169,38 @@ select user -> Groups.
 Troubleshooting: confirm `argocd-secret` in the `argocd` namespace has an `oidc.keycloak.clientSecret` key,
 check the user's group memberships in the Keycloak UI, and match `policy.csv` against those group names.
 
+### OutOfSync after a Kyverno policy rewrites an image
+
+An Application stays `OutOfSync` although nothing changed, and the only difference is the image: Git has
+`nginx:1.27`, the cluster has `<proxy>/docker.io/library/nginx:1.27`. This happens on clusters where a Kyverno
+policy (`harbor-proxy-cache-mutate` or `replace-container-image-registries`) rewrites images to pull them
+through Harbor or a pull-through cache. Argo CD compares Git with the cluster as written, so it reports the
+rewritten image as a difference for good.
+
+Check that the image is the only difference:
+
+```sh
+argocd app diff <app-name>
+```
+
+Fix it with one annotation on the Application that owns the rewritten workloads, in the cluster's
+`kubeaid-config` templates:
+
+```yaml
+metadata:
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
+```
+
+`ServerSideDiff=true` makes Argo CD ask the API server, in a dry run, what the object would look like after
+applying. `IncludeMutationWebhook=true` lets the Kyverno policy take part in that dry run, so Argo CD expects
+the rewritten image and shows `Synced`. Things to know:
+
+- The annotation is per Application. Each Application whose images a policy rewrites needs it, and so does a
+  new one. It does not go on the `kyverno` Application or in a chart's `values.yaml`.
+- Only the proxy prefix is ignored. A real change is still reported: when the image tag changes in Git, the
+  Application shows `OutOfSync` until that change is synced.
+
 ### Troubleshooting
 
 - **Application stuck in `Progressing`**: a known interaction between Argo CD and Traefik (and a few other
@@ -175,6 +211,8 @@ check the user's group memberships in the Keycloak UI, and match `policy.csv` ag
   Application CRD didn't pick up its new schema. Re-apply it (`kubectl apply -f application-crd.yaml`, or add
   `--server-side` if that fails). Do not delete the CRD hoping Argo CD regenerates it — that takes down every
   Application using it.
+- **Application `OutOfSync` on the image field only**, on a cluster where a Kyverno policy rewrites images:
+  see [OutOfSync after a Kyverno policy rewrites an image](#outofsync-after-a-kyverno-policy-rewrites-an-image).
 - **`ComparisonError: groupVersion shouldn't be empty`**: an Application manifest (usually the root one) has the
   wrong `apiVersion`.
 

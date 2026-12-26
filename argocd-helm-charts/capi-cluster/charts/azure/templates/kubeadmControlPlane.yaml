@@ -8,22 +8,28 @@ spec:
     clusterConfiguration:
       apiServer:
         extraArgs:
-          cloud-provider: external
-          service-account-issuer: {{ .Values.serviceAccountIssuer.url }}
-          service-account-key-file: "/etc/kubernetes/pki/sa.pub"
-          service-account-signing-key-file: "/etc/kubernetes/pki/sa.key"
-        timeoutForControlPlane: 20m0s
+          - name: service-account-issuer
+            value: {{ .Values.serviceAccountIssuer.url | quote }}
+          - name: service-account-key-file
+            value: "/etc/kubernetes/pki/sa.pub"
+          - name: service-account-signing-key-file
+            value: "/etc/kubernetes/pki/sa.key"
       controllerManager:
         extraArgs:
-          allocate-node-cidrs: "true"
-          cloud-provider: external
-          cluster-name: {{ .Values.global.clusterName }}
-          service-account-private-key-file: "/etc/kubernetes/pki/sa.key"
+          - name: allocate-node-cidrs
+            value: "true"
+          - name: cloud-provider
+            value: external
+          - name: cluster-name
+            value: {{ .Values.global.clusterName | quote }}
+          - name: service-account-private-key-file
+            value: "/etc/kubernetes/pki/sa.key"
       etcd:
         local:
           dataDir: /var/lib/etcddisk/etcd
           extraArgs:
-            quota-backend-bytes: "8589934592"
+            - name: quota-backend-bytes
+              value: "8589934592"
     diskSetup:
       filesystems:
         - device: /dev/disk/azure/scsi1/lun0
@@ -156,15 +162,23 @@ spec:
         - addon/kube-proxy
       nodeRegistration:
         kubeletExtraArgs:
-          anonymous-auth: "false"
-          cloud-provider: external
+          - name: anonymous-auth
+            value: "false"
+          - name: cloud-provider
+            value: external
         name: '{{"{{"}} ds.meta_data.local_hostname {{"}}"}}'
+      timeouts:
+        controlPlaneComponentHealthCheckSeconds: 1200
     joinConfiguration:
       nodeRegistration:
         kubeletExtraArgs:
-          anonymous-auth: "false"
-          cloud-provider: external
+          - name: anonymous-auth
+            value: "false"
+          - name: cloud-provider
+            value: external
         name: '{{"{{"}} ds.meta_data.local_hostname {{"}}"}}'
+      timeouts:
+        controlPlaneComponentHealthCheckSeconds: 1200
     mounts:
       - - LABEL=etcd_disk
         - /var/lib/etcddisk
@@ -250,10 +264,11 @@ spec:
       {{- end }}
     {{- end }}
   machineTemplate:
-    infrastructureRef:
-      apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
-      kind: AzureMachineTemplate
-      name: {{ .Values.global.clusterName }}-control-plane
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: AzureMachineTemplate
+        name: {{ .Values.global.clusterName }}-control-plane
   replicas: {{ .Values.controlPlane.replicas }}
   version: {{ .Values.global.kubernetes.version }}
 {{- end }}

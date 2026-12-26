@@ -98,3 +98,41 @@ tests:
       - equal:
           path: spec.installImage.partitions[0].mount
           value: /boot
+
+  - it: passes kubelet's node IP as a flag and fills it in from the vSwitch privateIP at boot
+    template: KubeadmControlPlane.yaml
+    asserts:
+      - contains:
+          path: spec.kubeadmConfigSpec.initConfiguration.nodeRegistration.kubeletExtraArgs
+          content:
+            name: node-ip
+            value: __KUBEAID_NODE_IP__
+      - contains:
+          path: spec.kubeadmConfigSpec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          content:
+            name: node-ip
+            value: __KUBEAID_NODE_IP__
+      - notMatchRegex:
+          path: spec.kubeadmConfigSpec.files[0].content
+          pattern: "nodeIP:"
+      - matchRegex:
+          path: spec.kubeadmConfigSpec.preKubeadmCommands[14]
+          pattern: "for kubeadm_config in /run/kubeadm/kubeadm.yaml /run/kubeadm/kubeadm-join-config.yaml /kubeadm-join-config.yaml"
+
+  - it: gives a rebooting bare-metal control-plane node 15 minutes before remediating it
+    template: MachineHealthCheck.yaml
+    asserts:
+      - isKind:
+          of: MachineHealthCheck
+      - equal:
+          path: spec.checks.unhealthyNodeConditions
+          value:
+            - status: Unknown
+              timeoutSeconds: 900
+              type: Ready
+            - status: "False"
+              timeoutSeconds: 900
+              type: Ready
+      - equal:
+          path: spec.checks.nodeStartupTimeoutSeconds
+          value: 3600

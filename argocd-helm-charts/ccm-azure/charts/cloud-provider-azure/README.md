@@ -8,8 +8,10 @@ This Helm chart enables installation and maintenance of Azure cloud provider com
 
 By default the chart will choose the correct, latest released version of `cloud-controller-manager` and `cloud-node-manager` that corresponds with the cloud-provider-azure-supported version of Kubernetes that you are running.
 
+Available image tags can be found in the [MCR tag lists](../../README.md#current-status).
+
 ```bash
-$ helm install --repo https://raw.githubusercontent.com/kubernetes-sigs/cloud-provider-azure/master/helm/repo cloud-provider-azure --generate-name --set cloudControllerManager.imageRepository=mcr.microsoft.com/oss/kubernetes --set cloudControllerManager.imageName=azure-cloud-controller-manager --set cloudNodeManager.imageRepository=mcr.microsoft.com/oss/kubernetes --set cloudNodeManager.imageName=azure-cloud-node-manager
+$ helm install --repo https://raw.githubusercontent.com/kubernetes-sigs/cloud-provider-azure/master/helm/repo cloud-provider-azure --generate-name
 ```
 
 If you are running a version of Kubernetes prior to 1.21, then you must provide a known-working image URI that references a build of the cloud-provider-azure runtimes that works with your version of Kubernetes. For example:
@@ -67,7 +69,8 @@ Below is the complete set of configuration that you may include when invoking `h
 | `cloudControllerManager.cloudConfig`                              | `"/etc/kubernetes/azure.json"`       | The path to the cloud provider configuration file. Empty string for no configuration file.                                                                                       |
 | `cloudControllerManager.clusterCIDR`                              | `"10.244.0.0/16"`                    | set to the network CIDR for pod IP addresses                                                                                                                                     |
 | `cloudControllerManager.configureCloudRoutes`                     | `"true"`                             | if you're using Azure CNI set to `"false"`                                                                                                                                       |
-| `cloudControllerManager.imageRepository`                          | `"mcr.microsoft.com/oss/v2/kubernetes" for Kubernetes 1.32 and later, `"mcr.microsoft.com/oss/kubernetes"` for Kubernetes 1.31 and prior | container image repository (including any image project directories) location where the Azure `cloud-controller-manager` container image is hosted                               |
+| `cloudControllerManager.controllers`                              | `"*,-cloud-node"`                    | Comma-separated list of controllers to enable or disable, passed to the `--controllers` flag. Use `-name` to disable a controller, e.g. `"*,-cloud-node,-service-lb-controller"`. Commas must be escaped when using `--set` (`\,`); prefer a values file. Keep `-cloud-node` when `cloudNodeManager` is enabled. |
+| `cloudControllerManager.imageRepository`                          | `"mcr.microsoft.com/oss/v2/kubernetes"` for Kubernetes 1.32 and later, `"mcr.microsoft.com/oss/kubernetes"` for Kubernetes 1.31 and prior | container image repository (including any image project directories) location where the Azure `cloud-controller-manager` container image is hosted                               |
 | `cloudControllerManager.imageName`                                | `"azure-cloud-controller-manager"`   | container image name for the Azure `cloud-controller-manager` runtime                                                                                                            |
 | `cloudControllerManager.imagePullPolicy`                          | `"IfNotPresent"`                     | you may change to`"Always"` or `"Never"` if appropriate for your environment, see [here](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy) for more info |
 | `cloudControllerManager.logVerbosity`                             | `"2"`                                | set to a higher number when debugging the azure-cloud-controller-manager runtime                                                                                                 |
@@ -85,7 +88,7 @@ Below is the complete set of configuration that you may include when invoking `h
 | configuration value | default value | description |
 | --- | --- | --- |
 | `cloudNodeManager.enabled` | `true` | Enable or disable the azure-cloud-node-manager deployment. |
-| `cloudNodeManager.imageRepository` | `"mcr.microsoft.com/oss/kubernetes"` | container image repository (including any image project directories) location where the Azure `cloud-node-manager` container image is hosted |
+| `cloudNodeManager.imageRepository` | `"mcr.microsoft.com/oss/v2/kubernetes"` for Kubernetes 1.32 and later, `"mcr.microsoft.com/oss/kubernetes"` for Kubernetes 1.31 and prior | container image repository (including any image project directories) location where the Azure `cloud-node-manager` container image is hosted |
 | `cloudNodeManager.imageName` | `"azure-cloud-node-manager"` | container image name for the Azure `cloud-node-manager` runtime |
 | `cloudControllerManager.imagePullPolicy` | `"IfNotPresent"` | you may change to`"Always"` or `"Never"` if appropriate for your environment, see [here](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy) for more info |
 | `cloudNodeManager.logVerbosity`                            | `"2"`                                | set to a higher number when debugging the azure-cloud-node-manager runtime                                                                                                 |
@@ -120,7 +123,7 @@ The following configuration is made available for advanced users. There are no d
 | `cloudControllerManager.leaderElectLeaseDuration` | The duration that non-leader candidates will wait after observing a leadership renewal until attempting to acquire leadership of a led but unrenewed leader slot. This is effectively the maximum duration that a leader can be stopped before it is replaced by another candidate. This is only applicable if leader election is enabled.|
 | `cloudControllerManager.leaderElectRenewDeadline` | The interval between attempts by the acting master to renew a leadership slot before it stops leading. This must be less than or equal to the lease duration. This is only applicable if leader election is enabled. |
 | `cloudControllerManager.leaderElectRetryPeriod` | The duration the clients should wait between attempting acquisition and renewal of a leadership. This is only applicable if leader election is enabled. |
-| `cloudControllerManager.leaderElectResourceLock` | The type of resource object that is used for locking during leader election. Supported options are 'endpoints', 'configmaps', 'leases', 'endpointsleases' and 'configmapsleases'.|
+| `cloudControllerManager.leaderElectResourceLock` | The type of resource object used for locking during leader election. Use `leases`, the default and only supported value in supported cloud-controller-manager releases. |
 | `cloudControllerManager.master` | The address of the Kubernetes API server (overrides any value in kubeconfig). |
 | `cloudControllerManager.minResyncPeriod` | The resync period in reflectors will be random between MinResyncPeriod and 2*MinResyncPeriod. |
 | `cloudControllerManager.nodeStatusUpdateFrequency` | Specifies how often the controller updates nodes' status. |
@@ -149,6 +152,17 @@ The following configuration is made available for advanced users. There are no d
 | `cloudNodeManager.healthProbeProxyImageWindows` | Windows container image name for the health probe proxy sidecar. [Documentation](../health-probe-proxy/README.md)                                |
 
 # Maintaining the Repo
+
+Run `go test -tags=helm -count=1 ./helm/validation` from the repository root with
+Helm installed to validate rendered chart arguments against this checkout's CCM
+and CNM flag definitions. This also runs as part of `make test-helm`.
+
+The check covers default and optional arguments, including the Windows CNM
+launcher, and rejects unknown, deprecated, duplicate, and invalid flags. It
+renders Kubernetes 1.21 through the chart's minor version without overriding
+the default image mappings, but validates flags against the current source, not
+historical container images. Custom image overrides must separately be checked
+against their actual binary versions.
 
 Whenever changes have been made to the `cloud-provider-azure` Helm chart, a new version of the chart should be released. First, pick an appropriate next, higher version and update the `version` property in `helm/cloud-provider-azure/Chart.yaml`. Then, package the entire set of changes to the chart into a new repo version:
 

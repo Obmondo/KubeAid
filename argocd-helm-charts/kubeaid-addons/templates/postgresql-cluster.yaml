@@ -13,8 +13,17 @@ metadata:
 spec:
   instances: {{ $postgresql.instances }}
 
+  {{- with $postgresql.imageName }}
+  imageName: {{ . }}
+  {{- end }}
+
   affinity:
     podAntiAffinityType: {{ $postgresql.podAntiAffinityType }}
+
+  {{- with $postgresql.podSecurityContext }}
+  podSecurityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 
   {{- if $postgresql.env }}
   env:
@@ -52,6 +61,20 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 
+  {{- if or $postgresql.parameters $postgresql.synchronous }}
+  postgresql:
+    {{- with $postgresql.parameters }}
+    parameters:
+      {{- range $name, $value := . }}
+      {{ $name }}: {{ $value | toString | quote }}
+      {{- end }}
+    {{- end }}
+    {{- with $postgresql.synchronous }}
+    synchronous:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  {{- end }}
+
   storage:
     size: {{ $postgresql.size }}
     {{- if $postgresql.storageClass }}
@@ -71,6 +94,16 @@ spec:
     {{- if $postgresql.recover.enabled }}
     recovery:
       source: {{ .Values.global.postgresql.instanceName }}-pgsql
+      database: {{ .Values.global.postgresql.database | default .Values.global.postgresql.instanceName }}
+      owner: {{ .Values.global.postgresql.owner | default .Values.global.postgresql.instanceName }}
+      {{- with $postgresql.existingSecret }}
+      secret:
+        name: {{ . }}
+      {{- end }}
+      {{- with $postgresql.recover.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
     {{- else }}
     initdb:
       database: {{ .Values.global.postgresql.database | default .Values.global.postgresql.instanceName }}

@@ -2,10 +2,10 @@
 
 Platform-level problems on a running KubeAid cluster, in symptom → cause → fix form.
 
-> **Bootstrap or provisioning failing?** Failures during `kubeaid-cli cluster bootstrap` (Hetzner capacity errors,
+> **Bootstrap or provisioning failing?** Failures during `clusteraid cluster bootstrap` (Hetzner capacity errors,
 > immutable machine templates, stuck control planes, NAT gateway issues, and more) are covered in the
-> [kubeaid-cli troubleshooting guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/troubleshooting.md) -
-> start there, not here. Bootstrap logs live in `~/.config/kubeaid-cli/<cluster>/logs/` (one timestamped file per run).
+> [ClusterAid troubleshooting guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/troubleshooting.md) -
+> start there, not here. Bootstrap logs live in `~/.config/clusteraid/<cluster>/logs/` (one timestamped file per run).
 
 ## ArgoCD application OutOfSync or stuck syncing
 
@@ -29,8 +29,8 @@ resources modified by controllers, stale repo-server cache, or an annotation exc
   kubectl annotate app <name> argocd.argoproj.io/refresh=hard --overwrite
   ```
 
-  See the kubeaid-cli troubleshooting guide's
-  [ArgoCD section](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/troubleshooting.md#argocd).
+  See the ClusterAid troubleshooting guide's
+  [ArgoCD section](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/troubleshooting.md#argocd).
 
 ## Sealed secrets fail to decrypt after cluster recreation
 
@@ -45,7 +45,7 @@ moved to a different namespace will never decrypt.)
 
 ```bash
 # On the old cluster (or from an existing backup): back up the active sealing keys
-kubectl get secrets -n system -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
+kubectl get secrets -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
 
 # On the new cluster: restore them
 kubectl apply -f backup_key.yml
@@ -65,16 +65,16 @@ doesn't apply).
 `export KUBECONFIG=...` line is printed at the end of `cluster bootstrap`. On Linux:
 
 ```bash
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
-(On macOS the per-user root is `~/Library/Application Support/kubeaid-cli/` instead, and a local K3D
+(On macOS the per-user root is `~/Library/Application Support/clusteraid/` instead, and a local K3D
 cluster's kubeconfig is `kubeconfigs/management/host.yaml`.)
 
 For **VPN-type clusters** (`cluster.type: vpn`), the public kube-apiserver load balancer is disabled after bootstrap
 and API access moves to the NetBird mesh - follow the
-[post-bootstrap operator guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/post-bootstrap.md) instead.
+[post-bootstrap operator guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md) instead.
 
 ## kube-prometheus build errors
 
@@ -114,3 +114,23 @@ zpool).
 and drain the node, check etcd health (and Rook Ceph, if it runs on the node) before taking it down, have the disk
 replaced, then rejoin and verify. For orphaned PersistentVolumeClaims silently consuming storage, enable the
 `orphan-pvc` mixin described in [Monitoring](./monitoring.md#orphan-pvc-detection).
+
+## Buzz desktop app: not a relay member
+
+**Symptom:** On a members-only Buzz relay (`buzz.relay.requireRelayMembership: true`), a newly installed desktop app
+fails to join with `restricted: not a relay member`, although the key you meant to use signs in on your other devices.
+The app offers no way to enter that key.
+
+**Cause:** On first launch the desktop app generates an identity key of its own and joins with it, and the relay
+admits members by key. Packaged builds differ in their onboarding, and some never show the **Use a different key**
+option from [Connecting clients](../argocd-helm-charts/buzz/README.md#connecting-clients) once the app has a key.
+
+**Fix:** Delete the app's own identity, then sign in with yours:
+
+1. In the app, delete the generated identity: **Settings → Sign out → Delete my data** in upstream's build,
+   **Identity → Delete identity** in some packaged builds. This also removes the app's agent settings and cache, so do
+   it before the app holds anything you need.
+2. Onboarding starts over. Choose **Use an existing key** and paste your `nsec1…`. The apps import only the nsec form,
+   not hex or `npub1…`; [Relay membership](../argocd-helm-charts/buzz/README.md#relay-membership) shows how to convert
+   a hex key.
+3. Join `wss://buzz.example.com` again. The relay recognises the key and admits it.

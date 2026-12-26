@@ -25,13 +25,6 @@ kafka:
         transaction.state.log.min.isr: 1
         default.replication.factor: 1
         min.insync.replicas: 1
-    zookeeper:
-      replicas: 3
-      storage:
-        type: persistent-claim
-        class: rook-ceph-block
-        size: 1Gi
-        deleteClaim: false
 
 kafkaTopics:
   - topicName: my-topic
@@ -64,24 +57,3 @@ kafkaUser:
           host: "*"
           operations:
             - Read
-
-ingress:
-  enable: false
-  name: kafka
-  rules:
-    - host: localhost
-      http:
-        paths:
-          - path: /
-            pathType: prefix
-            backend:
-              service:
-                name: strimzi-kafka-kafka-internal-bootstrap
-                port:
-                  number: 9094
-  tls:
-    enable: false
-    config:
-      - hosts:
-        - localhost
-        secretName: local-host-tls

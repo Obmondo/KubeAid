@@ -31,17 +31,39 @@ spec:
         - port: {{ .Values.prometheusExporter.webBeanPort }}
           protocol: TCP
     {{ end }}
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              networking/namespace: kube-system
-          podSelector:
-            matchLabels:
-              k8s-app: kube-dns
+    {{- if .Values.agentOrchestrator.enabled }}
+    - from:
+        - podSelector:
+            matchLabels: {{- include "sonarqube.agentOrchestrator.selectorLabels" . | nindent 14 }}
       ports:
-        - port: 53
-          protocol: UDP
+        - port: {{ .Values.service.internalPort }}
+          protocol: TCP
+    {{- end }}
+    {{- if eq (include "sonarqube.vortex.enabled" .) "true" }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ include "sonarqube.name" . }}-vortex
+              release: {{ .Release.Name }}
+      ports:
+        - port: {{ .Values.service.internalPort }}
+          protocol: TCP
+    {{- end }}
+    {{- if .Values.remediationAgent.enabled }}
+    {{- /* The Remediation runtime reaches SonarQube through the egress proxy. Hunter must not, so this
+           follows remediationAgent rather than the proxy being deployed. */}}
+    - from:
+        - podSelector:
+            matchLabels: {{- include "sonarqube.agentEgressProxy.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: {{ .Values.service.internalPort }}
+          protocol: TCP
+    {{- end }}
+    {{- with include "sonarqube.networkPolicy.entryPointRule" . }}
+    {{- . | nindent 4 }}
+    {{- end }}
+  egress:
+{{ include "sonarqube.dnsEgressRule" . | indent 4 }}
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

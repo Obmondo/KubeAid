@@ -26,8 +26,8 @@ indicate a failed backup. In this case we are getting partially failed because v
 content that does not exist which is resulting in a not found error. There is already an
 [upstream ticket](https://github.com/vmware-tanzu/velero/issues/5781) for the same.
 
-[One of the fixes](https://gitea.obmondo.com/EnableIT/KubeAid/pulls/161/files) that was tried was to add the label
-`velero.io/exclude-from-backup: "true"`to the resources that were to be ignored by velero for backup. There was
+One of the fixes that was tried was to add the label
+`velero.io/exclude-from-backup: "true"` to the resources that were to be ignored by velero for backup. There was
 [another upstream issue](https://github.com/vmware-tanzu/velero/issues/5507) noticed because of this where the resources
 with the label were ignored during backup triggered manually, but the PartiallyFailed status still occurs during
 scheduled backups.

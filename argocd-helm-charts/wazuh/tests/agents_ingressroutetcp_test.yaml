@@ -1,0 +1,40 @@
+suite: wazuh agents IngressRouteTCP
+release:
+  name: wazuh
+  namespace: wazuh
+values:
+  - values-credentials.yaml
+templates:
+  - templates/agents-ingressroutetcp.yaml
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: passes the host's TLS through to the workers' HTTPS agent listener
+    set:
+      agentsIngressRouteTCP.enabled: true
+      agentsIngressRouteTCP.host: wazuh.example.com
+    asserts:
+      - isKind:
+          of: IngressRouteTCP
+      - equal:
+          path: spec.routes[0].match
+          value: HostSNI(`wazuh.example.com`)
+      - equal:
+          path: spec.routes[0].services[0]
+          value:
+            name: wazuh-manager-worker
+            port: 1517
+      - equal:
+          path: spec.tls.passthrough
+          value: true
+      - equal:
+          path: spec.entryPoints
+          value: [wazuh-agents]
+  - it: requires a host
+    set:
+      agentsIngressRouteTCP.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: agentsIngressRouteTCP.host is required

@@ -13,16 +13,16 @@ All cloud providers require:
   with write access)
 - [Docker](https://www.docker.com/products/docker-desktop/) running locally
 
-## Install KubeAid CLI
+## Install ClusterAid
 
 ```bash
-KUBEAID_CLI_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/kubeaid-cli/releases/latest" | jq -r .tag_name)
+CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
 OS=$([ "$(uname -s)" = "Linux" ] && echo "linux" || echo "darwin")
 CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
 
-wget "https://github.com/Obmondo/kubeaid-cli/releases/download/${KUBEAID_CLI_VERSION}/kubeaid-cli-${KUBEAID_CLI_VERSION}-${OS}-${CPU_ARCHITECTURE}"
-sudo mv kubeaid-cli-${KUBEAID_CLI_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/kubeaid-cli
-sudo chmod +x /usr/local/bin/kubeaid-cli
+wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE}"
+sudo mv clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/clusteraid
+sudo chmod +x /usr/local/bin/clusteraid
 ```
 
 ---
@@ -54,15 +54,15 @@ aws ec2 create-key-pair \
 
 ```bash
 # Generate configuration (interactive prompt; select aws when asked for a provider)
-kubeaid-cli config generate
+clusteraid config generate
 
-# Edit ~/.config/kubeaid-cli/<cluster>/configs/general.yaml and secrets.yaml
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
 
 # Bootstrap the cluster
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid cluster bootstrap --cluster-name <cluster>
 
 # Access the cluster
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
@@ -78,8 +78,8 @@ for the full field list.
 ### AWS Cleanup
 
 ```bash
-kubeaid-cli cluster delete main --cluster-name <cluster>
-kubeaid-cli cluster delete management --cluster-name <cluster>
+clusteraid cluster delete main --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 ---
@@ -119,15 +119,15 @@ Provisions a KubeAid-managed Kubernetes cluster in Azure with:
 
 ```bash
 # Generate configuration (interactive prompt; select azure when asked for a provider)
-kubeaid-cli config generate
+clusteraid config generate
 
-# Edit ~/.config/kubeaid-cli/<cluster>/configs/general.yaml and secrets.yaml
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
 
 # Bootstrap the cluster
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid cluster bootstrap --cluster-name <cluster>
 
 # Access the cluster
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
@@ -146,15 +146,15 @@ There are no `--new-k8s-version` / `--new-image-offer` flags. Edit `cluster.k8sV
 machine image fields) in `general.yaml`, then run:
 
 ```bash
-kubeaid-cli cluster upgrade --cluster-name <cluster>
+clusteraid cluster upgrade --cluster-name <cluster>
 # --skip-pr-workflow pushes changes directly instead of opening a PR
 ```
 
 ### Azure Cleanup
 
 ```bash
-kubeaid-cli cluster delete main --cluster-name <cluster>
-kubeaid-cli cluster delete management --cluster-name <cluster>
+clusteraid cluster delete main --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 ---
@@ -173,7 +173,7 @@ All modes include:
 
 - [Cilium](https://cilium.io) CNI in [kube-proxyless mode](https://cilium.io/use-cases/kube-proxy/) with **VXLAN tunnel
   routing** (pod traffic is encapsulated over the node network - no routes programmed in HCloud)
-- [CAPH](https://github.com/syself/cluster-api-provider-hetzner) **v1.1.9** with default OS image **Ubuntu 26.04**
+- [CAPH](https://github.com/syself/cluster-api-provider-hetzner) **v1.1.14** with default OS image **Ubuntu 26.04**
 - GitOps with [ArgoCD](https://argoproj.github.io/cd/), [Sealed
   Secrets](https://github.com/bitnami-labs/sealed-secrets), [ClusterAPI](https://cluster-api.sigs.k8s.io)
 - Monitoring with [KubePrometheus](https://prometheus-operator.dev)
@@ -189,9 +189,9 @@ All modes include:
 
 ```bash
 # Interactive prompt; select hetzner, then hcloud, when asked
-kubeaid-cli config generate
-# Edit ~/.config/kubeaid-cli/<cluster>/configs/general.yaml and secrets.yaml
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid config generate
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
 ---
@@ -228,9 +228,9 @@ Configure further via `installImage.vg0.{size,rootVolumeSize}` and `wipeDisks`. 
 
 ```bash
 # Interactive prompt; select hetzner, then bare-metal, when asked
-kubeaid-cli config generate
-# Edit ~/.config/kubeaid-cli/<cluster>/configs/general.yaml and secrets.yaml
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid config generate
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
 ---
@@ -272,9 +272,9 @@ is the operator's responsibility.
 
 ```bash
 # Interactive prompt; select hetzner, then hybrid, when asked
-kubeaid-cli config generate
-# Edit ~/.config/kubeaid-cli/<cluster>/configs/general.yaml and secrets.yaml
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid config generate
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
 ---
@@ -284,8 +284,8 @@ kubeaid-cli cluster bootstrap --cluster-name <cluster>
 All modes:
 
 ```bash
-kubeaid-cli cluster delete main --cluster-name <cluster>
-kubeaid-cli cluster delete management --cluster-name <cluster>
+clusteraid cluster delete main --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 ---
@@ -295,11 +295,11 @@ kubeaid-cli cluster delete management --cluster-name <cluster>
 ### Access Cluster
 
 ```bash
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
-Logs are saved in `~/.config/kubeaid-cli/<cluster>/logs`. Access the ArgoCD and Grafana dashboards for monitoring.
+Logs are saved in `~/.config/clusteraid/<cluster>/logs`. Access the ArgoCD and Grafana dashboards for monitoring.
 
 ## See Also
 

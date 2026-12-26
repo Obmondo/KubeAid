@@ -1,4 +1,4 @@
-# Advanced configuration with multi-node layout, monitoring, resource tuning, and Gateway API routes
+# Advanced configuration with multi-node layout, monitoring, resource tuning, and Gateway API routes (S3 API, web buckets, admin UI)
 
 deployment:
   replicaCount: 3
@@ -118,22 +118,18 @@ gatewayApi:
         - name: shared-gateway
           namespace: networking
           sectionName: https
-
-webui:
-  enabled: true
-
-  auth:
-    enabled: true
-    userPassHash: "admin:$2y$10$wjnUPtyPiODuT7f1t5rs5O.HYYpM0EeP0D7EXoeHKfBwPX7rUSaTG" # htpasswd -nbBC 10 "admin" "admin1234"
-
-  gatewayApi:
+  admin:
     enabled: true
     hostnames:
-      - ui.garage.prod.example.com
+      - admin.garage.prod.example.com
     parentRefs:
       - name: shared-gateway
         namespace: networking
         sectionName: https
+
+# Garage v2.6.0 serves its built-in admin UI and the admin API on port 3903.
+# The admin HTTPRoute above exposes them on admin.garage.prod.example.com; keep it
+# behind HTTPS, the admin token is sent with every request.
 
 # Example of creating a secret to be used in clusterConfig.keys
 extraResources:

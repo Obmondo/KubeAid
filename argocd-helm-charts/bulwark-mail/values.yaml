@@ -1,0 +1,26 @@
+global:
+  redis:
+    enabled: true
+    instanceName: bulwark-mail
+    existingSecret: bulwark-mail-runtime
+    clients:
+      - selectorLabels:
+          app.kubernetes.io/name: bulwark-mail
+
+bulwark-mail:
+  # Newer than the chart's pin. Remove it when the chart pins this version or a newer one.
+  image:
+    tag: "1.23.0-always"
+  replicaCount: 3
+  sharedStore:
+    enabled: true
+  pdb:
+    enabled: true
+  config:
+    updateCheck: false
+  # Without an existing Secret, the chart generates a new session secret on every Argo CD render.
+  secrets:
+    generate: false
+    existingSecret: bulwark-mail-runtime
+  persistence:
+    enabled: false

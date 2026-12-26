@@ -1,0 +1,19 @@
+{{- /*
+Test-only harness for the kubescape-operator.validateIngressPeers helper.
+It renders only when unittest is true and unittestHarness.validateIngressPeers
+is set, so a normal install never produces it. It passes the given peers and
+path straight to the helper, which lets tests/validate_ingress_peers_test.yaml
+check the helper's contract without going through a NetworkPolicy template.
+*/ -}}
+{{- if and .Values.unittest .Values.unittestHarness }}
+{{- with .Values.unittestHarness.validateIngressPeers }}
+{{- include "kubescape-operator.validateIngressPeers" (dict "peers" .peers "path" .path) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: validate-ingress-peers-harness
+data:
+  path: {{ .path | quote }}
+  peers: {{ len .peers | quote }}
+{{- end }}
+{{- end }}

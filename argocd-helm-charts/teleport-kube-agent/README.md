@@ -20,7 +20,7 @@ clusters that role is filled by NetBird (mesh access) and Keycloak (SSO).
 ### Get the cert from sealed-secrets (optional — for info only)
 
 ```sh
-kubectl get secret --namespace system -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o jsonpath='{'.items[0].data."tls\.crt"'}' | base64 -d > /tmp/staging.pem
+kubectl get secret --namespace sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o jsonpath='{'.items[0].data."tls\.crt"'}' | base64 -d > /tmp/staging.pem
 ```
 
 ### Generate the join-token secret
@@ -28,12 +28,11 @@ kubectl get secret --namespace system -l sealedsecrets.bitnami.com/sealed-secret
 `joinTokenSecret.name` in values.yaml (default `teleport-kube-agent-join-token`) must match the secret created here:
 
 ```sh
-kubectl create secret generic teleport-kube-agent-join-token -n obmondo --dry-run=client --from-literal=auth-token=xxx -o yaml | kubeseal --controller-name sealed-secrets --controller-namespace system --cert /tmp/staging.pem -o yaml - > /tmp/teleport-kube-agent-join-token.yaml
+kubectl create secret generic teleport-kube-agent-join-token -n obmondo --dry-run=client --from-literal=auth-token=xxx -o yaml | kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets --cert /tmp/staging.pem -o yaml - > /tmp/teleport-kube-agent-join-token.yaml
 ```
 
-> NOTE: `--controller-namespace system` above is this chart's default sealed-secrets controller namespace — see the
-> [sealed-secrets README](../sealed-secrets/README.md#a-note-on-the-controller-namespace) if your cluster deploys
-> the controller elsewhere.
+> NOTE: this is where ClusterAid installs the controller. Older clusters may have it in `system`, see the
+> [sealed-secrets README](../sealed-secrets/README.md#a-note-on-the-controller-namespace).
 
 ## Docs
 

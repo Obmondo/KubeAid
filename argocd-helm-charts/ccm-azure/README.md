@@ -7,13 +7,13 @@ Azure cloud-controller-manager that initialises node metadata (providerID, Inter
 
 ## Why it's in KubeAid
 
-Rendered for **self-managed (CAPZ) Azure clusters** — `AzureSpecificNonSecretTemplateNames` in `kubeaid-cli`,
+Rendered for **self-managed (CAPZ) Azure clusters** — `AzureSpecificNonSecretTemplateNames` in ClusterAid,
 alongside `azuredisk-csi-driver`, `azure-workload-identity-webhook`, Crossplane, and Cluster Autoscaler. **AKS**
 clusters skip it: `AzureAKSSpecificNonSecretTemplateNames` is empty, since AKS runs the cloud controller itself.
 
 ## Key values / KubeAid-specific configuration
 
-This wrapper's own `values.yaml` is empty. `kubeaid-cli`'s values overlay sets, under `cloud-provider-azure:`:
+This wrapper's own `values.yaml` is empty. ClusterAid's values overlay sets, under `cloud-provider-azure:`:
 
 - `infra.clusterName` — the cluster's name, so CCM scopes/tags Azure resources (Load Balancers, etc.) it manages
   to this cluster.

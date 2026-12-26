@@ -8,7 +8,24 @@ Wraps the upstream Kyverno chart and ships three KubeAid policies, all written a
 | harbor-proxy-cache-mutate | MutatingPolicy | `harborProxyCache` | off |
 | replace-container-image-registries | MutatingPolicy | `pullThroughCache`, `upstreamRegistries` | off |
 | sync-secrets-\<item\> (one per item) | GeneratingPolicy | `syncSecrets` | off |
-| resourcequota-generator, limitrange-generator | GeneratingPolicy | `resourceQuotaLimitRangeGenerator` | **on** |
+| resourcequota-generator, limitrange-generator | GeneratingPolicy | `resourceQuotaLimitRangeGenerator` | off |
+
+## Failure behaviour
+
+None of these policies is a security gate, so the chart sets Kyverno to fail open and keeps
+it out of the namespaces a cluster needs to recover:
+
+| Values key | Default here | Upstream default | Why |
+| --- | --- | --- | --- |
+| `kyverno.features.forceFailurePolicyIgnore.enabled` | `true` | `false` | An unreachable Kyverno must not block writes. A fail-closed webhook on Secrets once stopped Cluster API from creating bootstrap Secrets, so no replacement control plane got a server. |
+| `kyverno.config.webhooks.namespaceSelector` | excludes `kube-system`, `cilium`, `capi-cluster` | excludes `kube-system` | Node bootstrap and pod networking never wait for Kyverno. |
+| `kyverno.admissionController.replicas` | `3` | `1` | One pod is a single point of failure; above 1 the upstream chart adds a PodDisruptionBudget. |
+
+While Kyverno is down, objects are admitted unmutated: a pod may pull from Docker Hub
+directly instead of through Harbor, and a new namespace gets its quota and pull secret when
+Kyverno is back (`generateExisting`). A cluster that sets its own
+`kyverno.config.webhooks.namespaceSelector` replaces this list, so keep these namespaces in
+it.
 
 ## harbor-proxy-cache-mutate
 
@@ -63,6 +80,40 @@ The proxy must be configured to serve those upstream paths under its prefix (an 
 pull-through cache rule, an ACR cache rule, a Harbor proxy project named after the
 upstream host).
 
+## Argo CD OutOfSync with mutating image policies
+
+`harbor-proxy-cache-mutate` and `replace-container-image-registries` rewrite container
+images at admission (for example `nginx:1.27` →
+`<proxy>/docker.io/library/nginx:1.27`). Git still has the original image; the live
+object has the rewritten one. Argo CD’s default diff compares raw desired vs live, so
+Applications stay permanently OutOfSync on the image field even though the cluster is
+correct.
+
+**Fix:** on each Argo CD Application whose workloads those policies mutate, set:
+
+```yaml
+metadata:
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
+```
+
+Put this on the **Application that owns the mutated Deployments/StatefulSets/…**, in the
+customer `kubeaid-config` templates — not on the `kyverno` Application alone, and not in
+the workload chart `values.yaml`. Prefer annotating only apps that actually ship images
+the policy rewrites (for `pullThroughCache` with `upstreamRegistries: [docker.io]`, that
+means confirmed `docker.io` / short-name images). Optional: also use
+`ServerSideApply=true` in `syncOptions`.
+
+With that annotation, Argo dry-runs the mutation webhook when computing the diff, so
+desired is already post-mutation. A real tag bump still shows as OutOfSync; the proxy
+prefix alone does not. Sync still sends the git image; Kyverno mutates the same
+admission request.
+
+Background:
+
+- [Argo CD diff strategies](https://argo-cd.readthedocs.io/en/stable/user-guide/diff-strategies/)
+- [GitOps and mutating policies (CNCF)](https://www.cncf.io/blog/2024/01/18/gitops-and-mutating-policies-the-tale-of-two-loops/)
+
 ## sync-secrets
 
 Copies a Secret from one namespace into every matching namespace and keeps the copies in
@@ -102,16 +153,18 @@ Behaviour verified on Kyverno 1.19.1:
 Generates a `default` ResourceQuota and a `default` LimitRange in every namespace, with
 per-namespace overrides and exclusions. Override values win, defaults fill the rest. With
 `defaultResourceQuotaRuleEnabled: false` only the override namespaces get a quota. This is
-**enabled by default**; set `enabled: false` if a cluster should not get quotas.
+**off by default**; set `enabled: true` in a cluster's values to get quotas and limit ranges.
+Turning it off on a cluster that had it deletes the generated quotas and limit ranges (see
+below).
 
 ```yaml
 resourceQuotaLimitRangeGenerator:
   enabled: true
   generateExisting: true
   defaultResourceQuotaRuleEnabled: true
-  excludeNamespaces:
-    resourceQuota: []
-    limitRange: []
+  excludeNamespaces:                    # default: cilium in both
+    resourceQuota: [cilium]
+    limitRange: [cilium]
   defaults: {...}                       # see values.yaml
   overrides:
     rook-ceph:
@@ -121,6 +174,11 @@ resourceQuotaLimitRangeGenerator:
 
 Deleting these policies deletes the generated quotas and limit ranges (synchronize is on,
 and they are data-generated, not cloned). Copied Secrets are retained on policy deletion.
+
+Exclude a namespace from both generators or from neither. Without the LimitRange, the
+ResourceQuota (it sets cpu and memory) rejects every pod with a container that has no
+requests or limits. `cilium` is excluded from both by default; the excluded namespaces
+lose their generated objects at the next sync.
 
 ## Testing the mutating policies locally
 
@@ -154,6 +212,16 @@ replaced by the new ones in one step, the way Argo CD syncs.
 - `sync-secrets`: the copies made by the legacy clone rule are deleted with it and
   recreated by the new policy within seconds. Pods starting in that window cannot pull
   through Harbor. Same advice. From then on the copies survive policy replacement.
+- A legacy ClusterPolicy that Argo CD does not track (applied by hand, or left behind by a
+  rename) stays in place. A generate rule with `synchronize` and the default
+  `failurePolicy: Fail` registers a fail-closed webhook on its trigger and target kinds,
+  for `sync-secrets` that is every Namespace and Secret in the cluster. List them and
+  delete the ones git no longer has:
+
+  ```bash
+  kubectl get clusterpolicies.kyverno.io -o custom-columns='NAME:.metadata.name,FAILURE:.spec.failurePolicy,TRACKED:.metadata.annotations.argocd\.argoproj\.io/tracking-id'
+  ```
+
 - Kyverno 1.19 refuses to create the legacy `sync-secrets` ClusterPolicy at all unless the
   admission controller can get and list Secrets, which this chart never granted. A cluster
   that has it running today got that permission from somewhere else.

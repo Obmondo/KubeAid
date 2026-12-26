@@ -9,11 +9,14 @@ Service helper
 {{- $rolloutZoneName := .rolloutZoneName }}
 {{- $headlessName := .headlessName }}
 {{- $name := .name }}
+{{- $componentEnabled := kindIs "bool" $component.enabled | ternary $component.enabled true }}
 {{- $serviceEnabled := kindIs "bool" .serviceEnabled | ternary .serviceEnabled true }}
 {{- $headlessServiceEnabled := kindIs "bool" .headlessServiceEnabled | ternary .headlessServiceEnabled true }}
-{{- $publishNotReadyAddresses := kindIs "bool" .publishNotReadyAddresses | ternary .publishNotReadyAddresses true }}
+{{- $publishNotReadyAddressesDefault := kindIs "bool" $ctx.Values.defaults.service.publishNotReadyAddresses | ternary $ctx.Values.defaults.service.publishNotReadyAddresses true }}
+{{- $publishNotReadyAddressesComponent := kindIs "bool" $component.service.publishNotReadyAddresses | ternary $component.service.publishNotReadyAddresses $publishNotReadyAddressesDefault }}
+{{- $publishNotReadyAddresses := kindIs "bool" .publishNotReadyAddresses | ternary .publishNotReadyAddresses $publishNotReadyAddressesComponent }}
 {{- with $ctx }}
-{{- if $serviceEnabled }}
+{{- if and $componentEnabled $serviceEnabled }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -47,14 +50,14 @@ spec:
       port: {{ .Values.loki.server.grpc_listen_port }}
       targetPort: grpc
       protocol: TCP
-      {{- with (dig "appProtocol" "grpc" $component.service.appProtocol.grpc $component) }}
+      {{- with (dig "appProtocol" "grpc" "" $component | default $component.service.appProtocol.grpc) }}
       appProtocol: {{ . }}
       {{- end }}
     - name: grpclb
       port: 9096
       targetPort: grpc
       protocol: TCP
-      {{- with (dig "appProtocol" "grpc" $component.service.appProtocol.grpc $component) }}
+      {{- with (dig "appProtocol" "grpc" "" $component | default $component.service.appProtocol.grpc) }}
       appProtocol: {{ . }}
       {{- end }}
   selector:
@@ -78,7 +81,7 @@ spec:
     {{- toYaml . | nindent 4 }}
 {{- end }}
 {{- end }}
-{{- if $headlessServiceEnabled }}
+{{- if and $componentEnabled $headlessServiceEnabled }}
 ---
 apiVersion: v1
 kind: Service
@@ -94,11 +97,11 @@ metadata:
     app.kubernetes.io/component: {{ $target | quote }}
     prometheus.io/service-monitor: "false"
     variant: headless
-    {{- with (mergeOverwrite (dict) .Values.defaults.service.labels ($component.serviceLabels | default dict) $component.service.labels) }}
+    {{- with (mergeOverwrite (dict) .Values.defaults.service.headlessService.labels $component.service.headlessService.labels) }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
   annotations:
-    {{- with (mergeOverwrite (dict) .Values.loki.serviceAnnotations .Values.defaults.service.annotations ($component.serviceAnnotations | default dict) $component.service.annotations) }}
+    {{- with (mergeOverwrite (dict) .Values.loki.service.headlessService.annotations .Values.defaults.service.headlessService.annotations $component.service.headlessService.annotations) }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
@@ -116,14 +119,14 @@ spec:
       port: {{ .Values.loki.server.grpc_listen_port }}
       targetPort: grpc
       protocol: TCP
-      {{- with (dig "appProtocol" "grpc" $component.service.appProtocol.grpc $component) }}
+      {{- with (dig "appProtocol" "grpc" "" $component | default $component.service.appProtocol.grpc) }}
       appProtocol: {{ . }}
       {{- end }}
     - name: grpclb
       port: 9096
       targetPort: grpc
       protocol: TCP
-      {{- with (dig "appProtocol" "grpc" $component.service.appProtocol.grpc $component) }}
+      {{- with (dig "appProtocol" "grpc" "" $component | default $component.service.appProtocol.grpc) }}
       appProtocol: {{ . }}
       {{- end }}
   selector:

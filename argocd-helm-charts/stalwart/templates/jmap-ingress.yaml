@@ -1,0 +1,42 @@
+{{- with .Values.jmapIngress }}
+{{- if .hosts }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "stalwart-wrapper.fullname" $ }}-jmap
+  labels:
+    {{- include "stalwart-wrapper.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .ingressClassName }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .hosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /jmap
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "stalwart-wrapper.fullname" $ }}-http
+                port:
+                  name: management
+          - path: /.well-known/jmap
+            pathType: Exact
+            backend:
+              service:
+                name: {{ include "stalwart-wrapper.fullname" $ }}-http
+                port:
+                  name: management
+    {{- end }}
+{{- end }}
+{{- end }}

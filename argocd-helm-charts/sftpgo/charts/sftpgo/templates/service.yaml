@@ -2,10 +2,11 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "sftpgo.fullname" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sftpgo.labels" . | nindent 4 }}
-    {{- if .Values.service.labels }}
-    {{ toYaml .Values.service.labels | nindent 4 }}
+    {{- with .Values.service.labels }}
+    {{- toYaml . | nindent 4 }}
     {{- end }}
   {{- with .Values.service.annotations }}
   annotations:
@@ -17,6 +18,9 @@ spec:
   externalTrafficPolicy: {{ . }}
   {{- end }}
   {{- if eq .Values.service.type "LoadBalancer" }}
+  {{- with .Values.service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
   {{- with .Values.service.loadBalancerIP }}
   loadBalancerIP: {{ . }}
   {{- end }}
@@ -36,9 +40,7 @@ spec:
       {{- end }}
       targetPort: sftp
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" .Capabilities.KubeVersion.GitVersion }}
       appProtocol: sftp-ssh
-      {{- end }}
     {{- end }}
     {{- if .Values.ftpd.enabled }}
     - name: ftp
@@ -48,9 +50,7 @@ spec:
       {{- end }}
       targetPort: ftp
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" .Capabilities.KubeVersion.GitVersion }}
       appProtocol: ftp
-      {{- end }}
     {{- $start := int .Values.service.ports.ftp.passiveRange.start }}
     {{- $end := int (add .Values.service.ports.ftp.passiveRange.end 1) }}
     {{- range $port := untilStep $start $end 1 }}
@@ -69,9 +69,7 @@ spec:
       {{- end }}
       targetPort: webdav
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" .Capabilities.KubeVersion.GitVersion }}
       appProtocol: webdav
-      {{- end }}
     {{- end }}
     {{- if .Values.httpd.enabled }}
     - name: http
@@ -81,17 +79,19 @@ spec:
       {{- end }}
       targetPort: http
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" .Capabilities.KubeVersion.GitVersion }}
       appProtocol: http
-      {{- end }}
     {{- end }}
     - name: telemetry
       port: 10000
       targetPort: telemetry
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" .Capabilities.KubeVersion.GitVersion }}
       appProtocol: http
-      {{- end }}
+    {{- range $name, $port := .Values.additionalPorts }}
+    - name: {{ $name }}
+      port: {{ $port.port | default $port.containerPort }}
+      targetPort: {{ $name }}
+      protocol: TCP
+    {{- end }}
   selector:
     {{- include "sftpgo.selectorLabels" . | nindent 4 }}
 
@@ -101,8 +101,12 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "sftpgo.componentname" (list $ $name) }}
+  namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "sftpgo.labels" $ | nindent 4 }}
+    {{- with $service.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
   {{- with $service.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -113,15 +117,18 @@ spec:
   externalTrafficPolicy: {{ . }}
   {{- end }}
   {{- if eq $service.type "LoadBalancer" }}
+  {{- with $service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
   {{- with $service.loadBalancerIP }}
   loadBalancerIP: {{ . }}
   {{- end }}
   {{- with $service.loadBalancerSourceRanges }}
   loadBalancerSourceRanges: {{ toYaml . | nindent 4 }}
   {{- end }}
+  {{- end }}
   {{- with $service.sessionAffinity }}
   sessionAffinity: {{ . }}
-  {{- end }}
   {{- end }}
   ports:
     {{- if and $.Values.sftpd.enabled $service.ports.sftp }}
@@ -132,9 +139,7 @@ spec:
       {{- end }}
       targetPort: sftp
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" $.Capabilities.KubeVersion.GitVersion }}
       appProtocol: sftp-ssh
-      {{- end }}
     {{- end }}
     {{- if and $.Values.ftpd.enabled $service.ports.ftp }}
     - name: ftp
@@ -144,9 +149,18 @@ spec:
       {{- end }}
       targetPort: ftp
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" $.Capabilities.KubeVersion.GitVersion }}
       appProtocol: ftp
-      {{- end }}
+    {{- if $service.ports.ftp.passiveRange }}
+    {{- $start := int $service.ports.ftp.passiveRange.start }}
+    {{- $end := int (add $service.ports.ftp.passiveRange.end 1) }}
+    {{- range $port := untilStep $start $end 1 }}
+    - name: ftp-passive-{{ $port }}
+      port: {{ $port }}
+      targetPort: {{ $port }}
+      protocol: TCP
+      appProtocol: ftp
+    {{- end }}
+    {{- end }}
     {{- end }}
     {{- if and $.Values.webdavd.enabled $service.ports.webdav }}
     - name: webdav
@@ -156,9 +170,7 @@ spec:
       {{- end }}
       targetPort: webdav
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" $.Capabilities.KubeVersion.GitVersion }}
       appProtocol: webdav
-      {{- end }}
     {{- end }}
     {{- if and $.Values.httpd.enabled $service.ports.http }}
     - name: http
@@ -168,9 +180,7 @@ spec:
       {{- end }}
       targetPort: http
       protocol: TCP
-      {{- if semverCompare ">=1.20-0" $.Capabilities.KubeVersion.GitVersion }}
       appProtocol: http
-      {{- end }}
     {{- end }}
   selector:
     {{- include "sftpgo.selectorLabels" $ | nindent 4 }}

@@ -19,6 +19,12 @@ remote configured for pushing to the internal Gitea mirror.
 The first step is to synchronize all managed Helm charts with their upstream sources. This script will update the charts
 and automatically switch you to a new branch for your Pull Request.
 
+The branch starts from your local copy of `origin/master`, so fetch it first:
+
+```bash
+git fetch origin
+```
+
 ### Option A: Standard (Linux/Native)
 
 ```bash
@@ -31,7 +37,7 @@ Example output:
 Branch 'Helm_Update_20260119_MjA5NDkK' set up to track remote branch 'master' from 'origin'.
 Switched to a new branch 'Helm_Update_20260119_MjA5NDkK'
 Current KubeAid version: 23.0.0
-Helm chart argo-cd is cached and on latest version 9.2.4...
+Helm chart argo-cd is already on version 9.2.4
 ```
 
 ### Option B: Docker Environment (macOS)
@@ -63,7 +69,6 @@ The script requires Linux (GNU sed). For macOS users, use the provided Docker wo
 | `--update-all` | Update all Helm charts | false |
 | `--skip-charts CHARTS` | Comma-separated list of charts to skip | none |
 | `--chart-version VERSION` | Set chart version to update to | latest |
-| `--actions` | Run in CI/CD mode (GitHub/Gitea Actions) | false |
 | `-h, --help` | Show help message | |
 
 ### Examples

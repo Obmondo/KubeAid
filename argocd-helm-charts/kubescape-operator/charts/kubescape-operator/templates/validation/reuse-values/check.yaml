@@ -1,0 +1,5 @@
+{{- /* Helm renders the deepest path first, then in reverse alphabetical order, so this runs before
+       any template that would fail on a value missing from the previous chart's defaults. */}}
+{{- if not (hasKey (.Values.chartDefaults | default dict) .Chart.AppVersion) }}
+{{- fail (printf "\n\nThis chart (%s) was rendered without its own default values. This happens with `helm upgrade --reuse-values`, which keeps the previous chart's defaults, old image tags included.\n\nKeep only your own settings instead (Helm 3.14 or later):\n  helm upgrade %s <chart> -n %s --reset-then-reuse-values\n\nWith an older Helm:\n  helm get values %s -n %s -o yaml > my-values.yaml\n  helm upgrade %s <chart> -n %s -f my-values.yaml\n" .Chart.Version .Release.Name .Release.Namespace .Release.Name .Release.Namespace .Release.Name .Release.Namespace) }}
+{{- end }}

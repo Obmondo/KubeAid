@@ -627,7 +627,7 @@ providers:
 ## Use HTTP3
 
 By default, it will use a Load balancers with mixed protocols on `websecure`
-entrypoint. They have been available since v1.20 and in beta as of Kubernetes v1.24.
+entrypoint. They are generally available since Kubernetes v1.26.
 Availability may depend on your Kubernetes provider.
 
 When using TCP and UDP with a single service, you may encounter [this issue](https://github.com/kubernetes/kubernetes/issues/47249#issuecomment-587960741) from Kubernetes.
@@ -868,13 +868,11 @@ experimental:
 
 Traefik Hub can run without a license token. In this _proxy mode_, it behaves as a Traefik Proxy:
 no commercial feature is enabled, and no external connection is made. It requires Traefik Hub
->= `v3.21.0-ea`, which is above the version this chart defaults to, so `image.tag` must be set:
+>= `v3.21.0`:
 
 ```yaml
 hub:
   enabled: true
-image:
-  tag: v3.21.0-ea.1
 ```
 
 This installs `ghcr.io/traefik/traefik-hub` instead of `docker.io/traefik`. To enable API Gateway
@@ -908,7 +906,7 @@ hub:
 image:
   registry: ghcr.io
   repository: traefik/traefik-hub
-  tag: v3.18.0
+  tag: v3.21.12
 
 experimental:
   plugins:
@@ -950,7 +948,7 @@ extraObjects:
 
 Transparency logs keep a tamper-evident record of logs and access logs. They are enabled as soon as
 a `hub.transparencyLogs.driver` is set, and require a license token and Traefik Hub
->= `v3.21.0-ea.3`: they are not supported in proxy mode.
+>= `v3.21.0`: they are not supported in proxy mode.
 
 `signerPrivateKey` and each witness `key` are file paths, so the keys have to exist in a `Secret`
 before installing the chart. Generate the log's own keypair with the `keygen` command shipped in the
@@ -959,7 +957,7 @@ Traefik Hub image:
 ```bash
 mkdir -p keys
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/keys:/keys" \
-  ghcr.io/traefik/traefik-hub:v3.21.0-ea.3 \
+  ghcr.io/traefik/traefik-hub:v3.21.16 \
   keygen --name my-log --outputDir /keys
 ```
 
@@ -977,6 +975,10 @@ kubectl create secret generic transparency-logs-keys -n traefik \
 Then mount that `Secret` in the pod. With the `posix` driver, the tree also needs a writable volume:
 
 ```yaml
+# Transparency logs require JSON logs.
+log:
+  format: json
+
 hub:
   token: traefik-hub-license
   transparencyLogs:
@@ -990,11 +992,6 @@ hub:
       witnesses:
         - url: https://witness.example.com
           key: /etc/traefik-hub/transparency-logs/witness-public.key
-
-image:
-  registry: ghcr.io
-  repository: traefik/traefik-hub
-  tag: v3.21.0-ea.3
 
 deployment:
   additionalVolumes:
@@ -1203,7 +1200,8 @@ provided as a name to service details mapping; for example you can use the follo
 service:
   additionalServices:
     internal:
-      type: ClusterIP
+      spec:
+        type: ClusterIP
       labels:
         traefik-service-label: internal
 ```
@@ -1341,7 +1339,7 @@ spec:
   values:
     # Your Traefik values here
     image:
-      tag: v3.6.12
+      tag: v3.7.19
 ```
 
 > [!NOTE]
@@ -1362,9 +1360,12 @@ tlsOptions:
   custom-options:
     labels: {}
     curvePreferences:
+      - X25519MLKEM768
       - CurveP521
       - CurveP384
 ```
+
+Since v3.7.21 and v3.8.1, Traefik warns when `curvePreferences` has no [post-quantum key exchange](https://doc.traefik.io/traefik/security/tls-algorithms/).
 
 ## Use the latest build of Traefik v3 from master
 
@@ -1375,8 +1376,8 @@ The tag does not follow semver, so it requires a _versionOverride_:
 ```yaml
 image:
   repository: traefik/traefik
-  tag: experimental-v3.4
-versionOverride: v3.4
+  tag: experimental-v3.8
+versionOverride: v3.8
 ```
 
 ## Use Prometheus Operator
@@ -1406,7 +1407,7 @@ metrics:
           targetLabel: nodename
           replacement: $1
           action: replace
-      jobLabel: traefik
+      jobLabel: app.kubernetes.io/name
       interval: 30s
       honorLabels: true
     headerLabels:
@@ -1440,8 +1441,22 @@ and deploy Gateway API CRDs:
 
 ```sh
 # Install Gateway API CRDs from the Standard channel.
-kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/standard-install.yaml
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
 ```
+
+To watch only the GatewayClass created by the chart:
+
+```yaml
+providers:
+  kubernetesGateway:
+    enabled: true
+    gatewayClass: traefik
+gatewayClass:
+  name: traefik
+```
+
+Do not combine this provider option with `providers.kubernetesGateway.labelSelector`.
+TCPRoute uses `gateway.networking.k8s.io/v1` and does not require `experimentalChannel`.
 
 <details>
 
@@ -1613,7 +1628,7 @@ Once it's applied, whoami should be accessible on https://whoami.docker.localhos
 
 ## Use Kubernetes Ingress NGINX Provider
 
-Starting with Traefik Proxy v3.6.2, one can use the Kubernetes Ingress NGINX provider by setting the following _values_:
+One can use the Kubernetes Ingress NGINX provider by setting the following _values_:
 
 ```yaml
 providers:
@@ -1759,7 +1774,7 @@ The same Ingress resource is now served by **both** NGINX and Traefik! You can v
 
 ## Use Knative Provider
 
-Starting with Traefik Proxy v3.6, one can use the Knative provider (_experimental_) by setting the following _values_:
+One can use the Knative provider (_experimental_) by setting the following _values_:
 
 ```yaml
 experimental:
@@ -1770,8 +1785,8 @@ providers:
 ```
 
 > :warning:
-> You must first have Knative deployed. With Proxy v3.6, v1.19 of Knative is supported.
-> Knative 1.19 requires Kubernetes v1.32+
+> You must first have Knative deployed. With Proxy v3.7, v1.20 of Knative is supported.
+> Knative 1.20 requires Kubernetes v1.32+
 
 > :information_source:
 > If you want to test it using k3d, you'll need to set the image accordingly, for instance: `--image rancher/k3s:v1.34.1-k3s1`
@@ -1780,9 +1795,9 @@ Finish configuring Knative:
 
 ```shell
 # 1. Install/update the Knative CRDs
-kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.19.0/serving-crds.yaml
+kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.20.0/serving-crds.yaml
 # 2. Install the Knative Serving core components
-kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.19.0/serving-core.yaml
+kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.20.0/serving-core.yaml
 # 3. Update the config-network configuration to use the Traefik ingress class
 kubectl patch configmap/config-network -n knative-serving --type merge \
   -p '{"data":{"ingress.class":"traefik.ingress.networking.knative.dev"}}'
@@ -1839,6 +1854,16 @@ pluginVersion: "v1.2.3"
 ```
 
 This configuration will mount the `plugin-volume` at `/plugins` with the `subPath` set to `v1.2.3`.
+
+`deployment.additionalVolumes` supports templating as well, for example to reference a ConfigMap named after the release:
+
+```yaml
+deployment:
+  additionalVolumes:
+    - name: plugin-volume
+      configMap:
+        name: "{{ .Release.Name }}-plugins"
+```
 
 ## Use a custom certificate for Traefik Hub webhooks
 
@@ -1980,6 +2005,68 @@ hub:
     enabled: true
     maxRequestBodySize: 10485760 # optional, default to 1MiB
 ```
+
+## Use Traefik Hub Gateway with the Traefik MCP server as a sidecar
+
+The Traefik MCP server (`traefik/mcp-server` image) gives an AI agent a read-only view of
+the running gateway. It reads the Traefik API over localhost and needs a Traefik Hub license, which it
+shares with Traefik through the `hub-token` volume.
+
+```yaml
+# The sidecar reads /api/rawdata, only served when the API is enabled.
+api:
+  insecure: true
+
+hub:
+  token: traefik-hub-license
+  mcpgateway:
+    enabled: true
+
+deployment:
+  additionalContainers:
+    - name: mcp-traefik
+      image: traefik/mcp-server:v0.8.0
+      args:
+        # Streamable HTTP, the transport spoken by the MCP Gateway.
+        - "-mcp.address=:8090"
+        - "-license.token-file=/etc/secrets/token"
+      ports:
+        - name: mcp
+          containerPort: 8090
+      volumeMounts:
+        - name: hub-token
+          mountPath: /etc/secrets
+          readOnly: true
+
+extraObjects:
+  # The chart's Service does not publish port 8090.
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: traefik-mcp
+    spec:
+      selector:
+        app.kubernetes.io/name: '{{ template "traefik.name" . }}'
+        app.kubernetes.io/instance: '{{ template "traefik.fullname" . }}-{{ .Release.Namespace }}'
+      ports:
+        - name: mcp
+          port: 8090
+          targetPort: mcp
+```
+
+> [!WARNING]
+> Do not add probes to the sidecar: a failing readiness probe would remove the whole Traefik pod from its Services.
+
+Check it locally:
+
+```bash
+kubectl port-forward -n traefik svc/traefik-mcp 8090 &
+curl -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://localhost:8090/mcp
+```
+
+To publish it, route to `traefik-mcp:8090` with JWT and MCP middlewares. See
+[MCP Gateway](https://doc.traefik.io/traefik-hub/mcp-gateway/mcp) for authentication and per-tool authorization.
 
 ## Deploy multiple Gateways with a single Traefik Deployment/DaemonSet
 
@@ -2201,7 +2288,7 @@ service:
 deployment:
   initContainers:
     - name: copy-binary
-      image: traefik:v3.6.12
+      image: traefik:v3.7.19
       command: ["cp", "/usr/local/bin/traefik", "/shared/traefik"]
       volumeMounts:
         - name: traefik-bin

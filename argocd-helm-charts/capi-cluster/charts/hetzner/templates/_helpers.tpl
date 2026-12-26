@@ -60,3 +60,21 @@ else
   fi
 fi
 {{- end -}}
+
+{{/* Maps the control-plane endpoint name to the load balancer's private IP on the node.
+     kubelet and the hostNetwork Cilium agent resolve that name through the node, never
+     through CoreDNS, which itself needs Cilium. Without the entry they depend on public DNS.
+     cloud-init rebuilds /etc/hosts from its template on every boot when manage_etc_hosts is
+     on, so the template gets the entry too.
+     Renders nothing when the endpoint already is the private IP. */}}
+{{- define "hetzner.controlPlaneEndpointHostsScript" -}}
+{{- $host := (.Values.controlPlane.endpoint).host }}
+{{- $privateIP := (.Values.controlPlane.loadBalancer).privateIP }}
+{{- if and $host $privateIP (ne $host $privateIP) -}}
+for hosts_file in /etc/hosts /etc/cloud/templates/hosts.*.tmpl; do
+  [ -f "$hosts_file" ] || continue
+  sed -i '/[[:space:]]{{ $host | replace "." "\\." }}$/d' "$hosts_file"
+  echo '{{ $privateIP }} {{ $host }}' >> "$hosts_file"
+done
+{{- end }}
+{{- end }}

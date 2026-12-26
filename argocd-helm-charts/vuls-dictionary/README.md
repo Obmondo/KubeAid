@@ -43,12 +43,24 @@ vulsServer:
 | `vuls2.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `vuls2.dbPath` | Path to the decompressed SQLite DB | `/vuls-db/vuls.db` |
 | `vuls2.minDbSizeBytes` | Minimum valid DB size before fetch/decompress is skipped | `"5368709120"` |
+| `vuls2.skipUpdate` | Keep the Vuls server from updating the database itself | `false` |
 
 When enabled, two init containers run before the vuls server starts:
 1. **fetch-vuls2-db** -- pulls the compressed database via `oras`
 2. **decompress-vuls2-db** -- decompresses with `zstd`
 
 Both init containers skip work if a valid database (>5 GB) already exists on the PVC.
+
+#### Keeping the database current
+
+The init containers download the database once. After that the Vuls server keeps it current itself (`vuls2.skipUpdate: false`, the default): it checks the database before each scan and downloads `vuls2.image` again when the data is more than 6 hours old and the last download was more than 1 hour ago. Things to know:
+
+- The download runs inside the scan request, so that scan takes as long as the download and decompression.
+- The new file is written next to the old one and then renamed over it. `vulsServer.databaseStorage.size` must hold two decompressed copies.
+- A failed download fails the scan, and the next scan tries again.
+- The server needs outbound access to the registry at scan time.
+
+With `vuls2.skipUpdate: true` nothing replaces the database after the first download, so it stays as old as the day it was downloaded.
 
 ### Vuls server
 
@@ -60,7 +72,7 @@ Both init containers skip work if a valid database (>5 GB) already exists on the
 | `vulsServer.port` | Listen port | `5515` |
 | `vulsServer.resources` | Resource requests/limits | 50m/100m CPU, 256Mi/512Mi |
 | `vulsServer.resultsDir` | Directory where Vuls writes scan results | `/vuls/results` |
-| `vulsServer.databaseStorage.size` | PVC size for the vuls2 database | `25Gi` |
+| `vulsServer.databaseStorage.size` | PVC size for the vuls2 database | `50Gi` |
 | `vulsServer.databaseStorage.accessMode` | Database PVC access mode | `ReadWriteOnce` |
 | `vulsServer.databaseStorage.storageClass` | Database storage class (empty = default) | `""` |
 | `vulsServer.resultsStorage.size` | PVC size for scan results | `15Gi` |

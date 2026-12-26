@@ -1,0 +1,40 @@
+suite: kubeaid AppProject
+templates:
+  - templates/appproject-kubeaid.yaml
+tests:
+  - it: has no roles by default
+    asserts:
+      - isKind:
+          of: AppProject
+      - notExists:
+          path: spec.roles
+  - it: renders the given roles
+    set:
+      kubeaidAppProject:
+        enabled: true
+        roles:
+          - name: kubeaid-agent
+            groups:
+              - kubeaid-agent
+            policies:
+              - p, proj:kubeaid:kubeaid-agent, applications, get, kubeaid/*, allow
+    asserts:
+      - equal:
+          path: spec.roles
+          value:
+            - name: kubeaid-agent
+              groups:
+                - kubeaid-agent
+              policies:
+                - p, proj:kubeaid:kubeaid-agent, applications, get, kubeaid/*, allow
+      - equal:
+          path: spec.sourceRepos
+          value:
+            - '*'
+  - it: renders nothing when disabled
+    set:
+      kubeaidAppProject:
+        enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

@@ -1,0 +1,13 @@
+OpenOlat is starting. The first start creates the database schema and can take several minutes.
+
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "openolat.fullname" . }} -f
+
+{{- if .Values.ingress.enabled }}
+Open: http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}/
+{{- else }}
+Open locally:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "openolat.fullname" . }} 8080:{{ .Values.service.port }}
+  http://localhost:8080/
+{{- end }}
+
+url.host, url.port and url.sslPort must match the public address, or OpenOlat builds wrong links.

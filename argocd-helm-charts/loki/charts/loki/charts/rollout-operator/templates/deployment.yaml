@@ -28,10 +28,7 @@ spec:
       {{- end }}
       namespace: {{ .Release.Namespace | quote }}
       labels:
-        {{- include "rollout-operator.selectorLabels" . | nindent 8 }}
-        {{- with .Values.podLabels }}
-          {{- toYaml . | nindent 8 }}
-        {{- end }}
+        {{- include "rollout-operator.podLabels" . | nindent 8 }}
     spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . }}
@@ -58,11 +55,11 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
           - -kubernetes.namespace={{ .Release.Namespace }}
-          - -zpdb.pod-ready-annotation-patch-timeout=5s
           {{- if .Values.webhooks.enabled }}
           - -server-tls.enabled=true
           - -server-tls.self-signed-cert.secret-name={{ .Values.webhooks.selfSignedCertSecretName }}
           - -server-tls.self-signed-cert.dns-name={{ include "rollout-operator.fullname" . }}.{{ .Release.Namespace }}.svc
+          - -replica-templates.watch-enabled=true
           {{- end }}
           {{- range .Values.extraArgs  }}
           - {{ . }}

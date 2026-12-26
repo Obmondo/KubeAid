@@ -1,0 +1,13 @@
+{{- if .Values.wazuh.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "wazuh.fullname" . }}-manager-config
+  namespace: {{ .Release.Namespace }}
+data:
+  master.conf: {{ .Values.wazuh.masterConf | default (include "wazuh.manager_config" (dict "root" . "type" "master")) | quote }}
+  worker.conf: {{ .Values.wazuh.workerConf | default (include "wazuh.manager_config" (dict "root" . "type" "worker")) | quote }}
+{{- range .Values.wazuh.agentGroupConf }}
+  {{ printf "%s-agent.conf" .name | quote }}: {{ .agent | default "" | quote }}
+{{- end }}
+{{- end }}

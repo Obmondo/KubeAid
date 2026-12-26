@@ -1,10 +1,7 @@
 {
   prometheus_scrape_namespaces+: [],
 
-  // Custom kubeaid or non kubeaid apps that need AutoSync
-  kubeaid_users_apps+: [],
   kube_prometheus_version+: 'v0.19.0',
-  kubeaid_apps+: [],
   prometheus_operator_resources: {
     limits: { memory: '80Mi' },
     requests: { cpu: '20m', memory: '80Mi' },
@@ -22,6 +19,14 @@
     requests: { cpu: '1m', memory: '50Mi' },
   },
   alertmanager_replicas: 1,
+  // PromQL matcher added to the kubernetes-mixin's app, resource and storage
+  // alerts, e.g. 'namespace!~"dev-.*"'. null alerts on every namespace.
+  alert_namespace_selector: null,
+  // Alert names dropped from every rule the build renders on this cluster.
+  excluded_alerts: [],
+  // true scrapes kube-scheduler and kube-controller-manager. Off by default: kubeadm binds
+  // both to 127.0.0.1, where Prometheus can't reach them, so the scrape only fires alerts.
+  scrape_scheduler_and_controller_manager: false,
   prometheus_resources: {
     limits: { memory: '3Gi' },
     requests: { cpu: '200m', memory: '2500Mi' },
@@ -33,7 +38,7 @@
   prometheus_adapter_additional_rules: [],
   prometheus_adapter_replicas: 1,
   grafana_resources: {
-    limits: { memory: '250Mi' },
+    limits: { memory: '350Mi' },
     requests: { cpu: '6m', memory: '200Mi' },
   },
   node_exporter_resources: {
@@ -65,6 +70,9 @@
 
   grafana_keycloak_enable: false,
   grafana_root_url: '',
+  // Compress HTTP responses in Grafana itself, see docs/grafana.md. Each compressed response holds its
+  // own gzip buffers, so a page load costs tens of MB of memory.
+  grafana_enable_gzip: false,
   grafana_keycloak_url: '',
   grafana_keycloak_realm: '',
   grafana_keycloak_client_id: 'grafana',
@@ -72,6 +80,10 @@
     name: 'kube-prometheus-stack-grafana',
     key: 'grafana-keycloak-secret',
   },
+  // URL of Grafana's default 'prometheus' data source. Point it at Mimir's query path
+  // (e.g. http://mimir-gateway.monitoring.svc/prometheus) when Prometheus is sharded or
+  // remote-writes to Mimir, so dashboards see all series and the full history.
+  grafana_prometheus_datasource_url: 'http://prometheus-k8s.monitoring.svc:9090',
   // Loki data sources in Grafana, see docs/grafana.md
   loki: {
     enable: false,
@@ -126,6 +138,7 @@
     'node-pressure': true,
     sealedsecrets: true,
     etcd: true,
+    'cilium-enterprise': true,
     velero: false,
     zfs: false,
     opensearch: false,
@@ -143,6 +156,10 @@
     opencost: false,
     'kubelet-cert-expiry': false,
     'orphan-pvc': true,
+    'constant-node-name': false,
+    keycloak: false,
+    mimir: false,
+    loki: false,
   },
   mixin_configs: {
     // Example:

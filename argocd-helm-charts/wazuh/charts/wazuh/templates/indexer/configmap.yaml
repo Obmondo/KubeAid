@@ -1,0 +1,44 @@
+{{- if .Values.indexer.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "wazuh.indexer.fullname" . }}-indexer-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ include "wazuh.indexer.fullname" . }}-indexer
+  annotations:
+    {{- toYaml .Values.indexer.annotations | nindent 4 }}
+data:
+  opensearch.yml: |
+{{- if .Values.indexer.config.opensearch }}
+{{ tpl .Values.indexer.config.opensearch . | indent 4 }}
+{{- else }}
+{{ tpl (.Files.Get "files/indexer/opensearch.yml") . | indent 4 }}
+{{- end }}
+  tenants.yml: |-
+{{- if .Values.indexer.config.tenants }}
+{{ tpl .Values.indexer.config.tenants . | indent 4 }}
+{{- else }}
+    _meta:
+      type: "tenants"
+      config_version: 2
+{{- end }}
+  nodes_dn.yml: |-
+{{- if .Values.indexer.config.nodesDn }}
+{{ tpl .Values.indexer.config.nodesDn . | indent 4 }}
+{{- else }}
+    _meta:
+      type: "nodes_dn"
+      config_version: 2
+{{- end }}
+  allowlist.yml: |-
+{{- if .Values.indexer.config.allowlist }}
+{{ tpl .Values.indexer.config.allowlist . | indent 4 }}
+{{- else }}
+{{ .Files.Get "files/indexer-security/allowlist.yml" | indent 4 }}
+{{- end }}
+{{- range $configName, $configYaml := .Values.indexer.additionalConfigs }}
+  {{ $configName }}: |
+    {{-   tpl $configYaml . | nindent 4 }}
+{{- end -}}
+{{- end }}

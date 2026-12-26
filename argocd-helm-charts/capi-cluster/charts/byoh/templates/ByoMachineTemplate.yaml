@@ -1,0 +1,35 @@
+{{- $pools := list (dict "name" (printf "%s-control-plane" .Values.global.clusterName) "pool" "control-plane" "selector" .Values.controlPlane.hostSelector) }}
+{{- range .Values.nodeGroups }}
+{{- $pools = append $pools (dict "name" (printf "%s-%s" $.Values.global.clusterName .name) "pool" .name "selector" .hostSelector) }}
+{{- end }}
+{{- range $pools }}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: ByoMachineTemplate
+metadata:
+  name: {{ .name }}
+spec:
+  template:
+    spec:
+      selector:
+        {{- include "byoh.hostSelector" (dict "selector" .selector "pool" .pool) | nindent 8 }}
+      {{- if $.Values.installKubernetes }}
+      installerRef:
+        apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+        kind: K8sInstallerConfigTemplate
+        name: {{ .name }}
+        namespace: {{ $.Release.Namespace }}
+      {{- end }}
+{{- if $.Values.installKubernetes }}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: K8sInstallerConfigTemplate
+metadata:
+  name: {{ .name }}
+spec:
+  template:
+    spec:
+      bundleRepo: {{ include "byoh.bundleRepo" $ }}
+      bundleType: k8s
+{{- end }}
+{{- end }}
