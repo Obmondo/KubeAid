@@ -74,7 +74,7 @@ on the `kubeaid` Argo CD project, stored in the `argocd-project-role-kubeaid-age
 
 - `obmondo-clientcert` Secret in the release namespace: the mTLS client certificate (`tls.crt`, `tls.key`,
   `ca.crt`) issued during Obmondo onboarding. Name overridable via `obmondoAPITLSSecretName`.
-- `argocd-project-role-kubeaid-agent` Secret in the `argocd` namespace, holding the Argo CD auth token under the
+- `argocd-project-role-kubeaid-agent` Secret in the release namespace, holding the Argo CD auth token under the
   `token` key (created automatically by ClusterAid). Name overridable via
   `appConfig.argocd.authTokenSecretName`.
 - kube-prometheus, if `serviceMonitor` stays enabled (default `true`), and for
