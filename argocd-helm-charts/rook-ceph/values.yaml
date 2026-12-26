@@ -47,6 +47,18 @@ rook-ceph-cluster:
       velero.io/csi-volumesnapshot-class: "true"
   monitoring:
     enabled: false
+    prometheusRuleOverrides:
+      # Upstream compares every interface on every node. cilium_host, cilium_net,
+      # lxc* and veth* take their MTU from the node's own NIC, so a cluster that
+      # mixes hcloud control planes (cloud network, 1450) with bare metal nodes
+      # (vSwitch, 1400) fires on them forever, though Ceph never runs there.
+      CephNodeInconsistentMTU:
+        expr: |
+          node_network_mtu_bytes * (node_network_up{device!~"lo|cilium_.*|lxc.*|veth.*"} > 0)
+          != on (cluster, device) group_left
+            quantile by (cluster, device) (
+              0.5, node_network_mtu_bytes * (node_network_up{device!~"lo|cilium_.*|lxc.*|veth.*"} > 0)
+            )
 
   toolbox:
     enabled: true
