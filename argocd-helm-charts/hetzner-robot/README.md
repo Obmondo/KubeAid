@@ -9,7 +9,7 @@ in KubeAid (not a vendored upstream wrapper).
 ## Why it's in KubeAid
 
 Hetzner bare-metal clusters built by KubeAid can use a Hetzner Failover IP as the Kubernetes API endpoint.
-`kubeaid-cli` includes this chart automatically as the `hetzner-robot` Argo CD app (namespace `kube-system`,
+ClusterAid includes this chart automatically as the `hetzner-robot` Argo CD app (namespace `kube-system`,
 sync-order 5) whenever the control plane is on Hetzner Bare Metal and the endpoint is a Failover IP, and sets
 `failoverIP` from that endpoint in the generated `values-hetzner-robot.yaml`.
 

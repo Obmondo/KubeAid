@@ -2,10 +2,10 @@
 
 Platform-level problems on a running KubeAid cluster, in symptom → cause → fix form.
 
-> **Bootstrap or provisioning failing?** Failures during `kubeaid-cli cluster bootstrap` (Hetzner capacity errors,
+> **Bootstrap or provisioning failing?** Failures during `clusteraid cluster bootstrap` (Hetzner capacity errors,
 > immutable machine templates, stuck control planes, NAT gateway issues, and more) are covered in the
-> [kubeaid-cli troubleshooting guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/troubleshooting.md) -
-> start there, not here. Bootstrap logs live in `~/.config/kubeaid-cli/<cluster>/logs/` (one timestamped file per run).
+> [ClusterAid troubleshooting guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/troubleshooting.md) -
+> start there, not here. Bootstrap logs live in `~/.config/clusteraid/<cluster>/logs/` (one timestamped file per run).
 
 ## ArgoCD application OutOfSync or stuck syncing
 
@@ -29,8 +29,8 @@ resources modified by controllers, stale repo-server cache, or an annotation exc
   kubectl annotate app <name> argocd.argoproj.io/refresh=hard --overwrite
   ```
 
-  See the kubeaid-cli troubleshooting guide's
-  [ArgoCD section](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/troubleshooting.md#argocd).
+  See the ClusterAid troubleshooting guide's
+  [ArgoCD section](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/troubleshooting.md#argocd).
 
 ## Sealed secrets fail to decrypt after cluster recreation
 
@@ -65,16 +65,16 @@ doesn't apply).
 `export KUBECONFIG=...` line is printed at the end of `cluster bootstrap`. On Linux:
 
 ```bash
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
-(On macOS the per-user root is `~/Library/Application Support/kubeaid-cli/` instead, and a local K3D
+(On macOS the per-user root is `~/Library/Application Support/clusteraid/` instead, and a local K3D
 cluster's kubeconfig is `kubeconfigs/management/host.yaml`.)
 
 For **VPN-type clusters** (`cluster.type: vpn`), the public kube-apiserver load balancer is disabled after bootstrap
 and API access moves to the NetBird mesh - follow the
-[post-bootstrap operator guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/post-bootstrap.md) instead.
+[post-bootstrap operator guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md) instead.
 
 ## kube-prometheus build errors
 

@@ -8,7 +8,7 @@ These steps are **the same for all providers**.
 ### Check Cluster Status
 
 ```bash
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 
 # Verify cluster info
 kubectl cluster-info
@@ -30,7 +30,7 @@ KubeAid deploys several web interfaces for managing and monitoring your cluster.
 
 > **VPN-type clusters** (`cluster.type: vpn`, with NetBird/Keycloak): the public kube-apiserver load balancer is
 > disabled after bootstrap and cluster access moves to the NetBird mesh. Follow the
-> [post-bootstrap operator guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/post-bootstrap.md)
+> [post-bootstrap operator guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md)
 > instead of the generic kubeconfig flow on this page.
 
 ### ArgoCD Dashboard
@@ -98,10 +98,10 @@ kubectl get pods -n sealed-secrets -l app.kubernetes.io/name=sealed-secrets
 If disaster recovery is configured, verify backup health (CNPG and Velero) as reported by backup-exporter:
 
 ```bash
-kubeaid-cli backup status
+clusteraid backup status
 ```
 
-See the [backup status guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/backup-status.md) for details.
+See the [backup status guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/backup-status.md) for details.
 
 ## Step 4: Configure DNS (If Applicable)
 
@@ -206,8 +206,8 @@ kubectl get pods -n kube-system -l app=kube2iam
 
 ### Log Locations
 
-Everything the CLI produces lives in the cluster's directory under `~/.config/kubeaid-cli/<cluster>/`
-(on macOS: `~/Library/Application Support/kubeaid-cli/<cluster>/`):
+Everything the CLI produces lives in the cluster's directory under `~/.config/clusteraid/<cluster>/`
+(on macOS: `~/Library/Application Support/clusteraid/<cluster>/`):
 
 - **Bootstrap logs:** `<cluster>/logs/` (one timestamped file per run)
 - **Kubeconfig:** `<cluster>/kubeconfigs/main.yaml`

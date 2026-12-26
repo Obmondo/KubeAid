@@ -7,7 +7,7 @@ storage.
 ## Why it's in KubeAid, and the relationship with cloudnative-pg
 
 KubeAid also ships a [`cloudnative-pg`](../cloudnative-pg/readme.md) chart (CNPG). New clusters provisioned by
-`kubeaid-cli` deploy `cloudnative-pg`, not `postgres-operator` — there is no `kubeaid-cli` template for
+ClusterAid deploy `cloudnative-pg`, not `postgres-operator` — there is no ClusterAid template for
 `postgres-operator`. This chart exists for clusters and application charts (e.g. keycloakx) that were provisioned
 before that switch, or that haven't migrated yet. See
 [Migrating Zalando PGSQL to CNPG Postgres](../keycloakx/doc/operations-maintenance.md#migrating-keycloak-from-zalando-to-cnpg)

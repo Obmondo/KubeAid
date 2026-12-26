@@ -6,7 +6,7 @@ appVersion `2.10.1`), OpenEBS's CSI driver (`zfs.csi.openebs.io`) that provision
 
 ## Why it's in KubeAid
 
-Not currently rendered automatically by `kubeaid-cli` (no entry in `pkg/constants/templates.go`) — it's an
+Not currently rendered automatically by ClusterAid (no entry in `pkg/constants/templates.go`) — it's an
 opt-in chart for **Hetzner bare-metal** clusters that allocate NVMe disks to a mirrored ZFS pool, per
 `docs/hosting/cloud-providers.md`'s bare-metal disk-layout guidance ("Allocate NVMes to a ZPool (mirror mode) for
 ContainerD, logs, and OpenEBS ZFS LocalPV"). Where it's used, it's the higher-performance NVMe-backed alternative

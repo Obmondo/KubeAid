@@ -45,7 +45,7 @@ flowchart LR
 
 ### Why the claim is named `idp_groups`, not `groups`
 
-kubeaid-cli's Keycloak reconciler **owns** a `groups` client scope on
+ClusterAid's Keycloak reconciler **owns** a `groups` client scope on
 `netbird-client` (a Group Membership mapper that emits the user's *local* realm
 groups as a `groups` claim). If you add a second mapper writing the same claim,
 the two clobber each other — a brokered user with no local groups gets
@@ -56,7 +56,7 @@ the CLI-owned mapper anyway. So the brokered groups travel in their own claim,
 ## Prerequisites
 
 * Admin access to both Keycloaks; both reachable over HTTPS.
-* The local realm was bootstrapped by kubeaid-cli, i.e. the `netbird-client`
+* The local realm was bootstrapped by ClusterAid, i.e. the `netbird-client`
   client already exists.
 * The groups you want to forward exist **as real groups with members** in the
   upstream realm (Manage → Groups). A claim is only ever as good as the
@@ -84,7 +84,7 @@ In the `acme` realm:
 5. Make the client emit the groups claim: **Client scopes** tab (on the client)
    → **Add client scope** → `groups` → add as **Default**.
    * On a KubeAid-managed upstream realm this scope already exists —
-     kubeaid-cli creates it for NetBird. On any other Keycloak, first create a
+     ClusterAid creates it for NetBird. On any other Keycloak, first create a
      client scope `groups` with a **Group Membership** mapper (Token Claim
      Name `groups`, Full group path `Off`, add to ID/access token `On`).
 6. Verify: **Clients → example-keycloak → Client scopes → Evaluate**, pick a

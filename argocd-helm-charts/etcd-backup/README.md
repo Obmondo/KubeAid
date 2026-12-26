@@ -58,7 +58,7 @@ That needs etcd snapshots, and nothing else takes them.
 
 Use this when etcd has lost quorum (for example two of three control-plane nodes are gone) and the workers and
 their disks are fine. While quorum holds, replace the failed node instead: a restore rolls the whole cluster back
-to the last snapshot. kubeaid-cli will automate these steps. Steps marked (unverified) rely on kubeadm, containerd
+to the last snapshot. ClusterAid will automate these steps. Steps marked (unverified) rely on kubeadm, containerd
 or Cluster API behaviour that hasn't been tested with this chart yet.
 
 The restore runs on one control-plane node that still has `/etc/kubernetes/pki` and the static pod manifests. A

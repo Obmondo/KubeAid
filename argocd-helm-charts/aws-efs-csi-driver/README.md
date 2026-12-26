@@ -6,7 +6,7 @@ volumes as `PersistentVolume`s.
 
 ## Why it's in KubeAid
 
-Not currently rendered by `kubeaid-cli`'s bootstrap flow — there is no `AWS*TemplateNames` entry for it in
+Not currently rendered by ClusterAid's bootstrap flow — there is no `AWS*TemplateNames` entry for it in
 `pkg/constants/templates.go`. It's an opt-in chart for AWS clusters that need shared/`ReadWriteMany` storage (EBS
 is block storage, single-attach); enable it manually as an Argo CD Application the same way other
 `argocd-helm-charts/` charts are wired in.
