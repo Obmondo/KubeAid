@@ -1,0 +1,46 @@
+{{- if .Values.aks }}
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: AzureManagedControlPlane
+metadata:
+  name: {{ .Values.global.clusterName }}-control-plane
+spec:
+  version: {{ .Values.global.kubernetes.version }}
+  location: {{ .Values.location }}
+  resourceGroupName: {{ .Values.resourceGroup }}
+  subscriptionID: {{ .Values.subscriptionID }}
+  identityRef:
+    apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+    kind: AzureClusterIdentity
+    name: {{ .Values.global.clusterName }}-cluster-identity
+  {{/* AKS nodes stay keyless — use `az aks command invoke` for node access.
+       We deliberately do NOT set sshPublicKey here (not even to ""): CAPZ's
+       admission webhook auto-generates a key on creation regardless of
+       whether the field is sent as "" or omitted, then rejects every later
+       patch as "field is immutable" because our desired manifest keeps
+       re-declaring a different value ("" vs the generated key). Omitting
+       the field entirely means our Helm-rendered manifest never claims
+       ownership of it, so ArgoCD's three-way merge leaves the
+       webhook-generated value alone instead of fighting it forever. */}}
+  {{/* Cilium is the CNI (installed by kubeaid-cli, then owned by the cilium
+       ArgoCD App) and runs with kube-proxy replacement — so AKS's own CNI is
+       disabled via BYO CNI ("none"), and kube-proxy via the ASO patch below.
+       The classic CAPZ API carries no first-class kube-proxy field, so the
+       patch reaches through to the underlying ASO ManagedCluster.
+       NOTE : AKS's kube-proxy configuration rides the
+       KubeProxyConfigurationPreview feature — register it on the
+       subscription first :
+         az feature register --namespace Microsoft.ContainerService \
+           --name KubeProxyConfigurationPreview
+       enablePreviewFeatures makes CAPZ drive the preview ASO API version the
+       patch needs. */}}
+  networkPlugin: none
+  asoManagedClusterPatches:
+    - '{"spec": {"networkProfile": {"kubeProxyConfig": {"enabled": false}}}}'
+  enablePreviewFeatures: true
+  {{/* AKS's own OIDC issuer — the foundation for workload identity on AKS
+       (replacing the storage-account OIDC provider self-managed clusters
+       host). Enabled from day one so enabling workload identity later needs
+       no control-plane update. */}}
+  oidcIssuerProfile:
+    enabled: true
+{{- end }}

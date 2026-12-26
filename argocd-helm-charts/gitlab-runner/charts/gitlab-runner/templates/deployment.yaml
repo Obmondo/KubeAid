@@ -41,9 +41,14 @@ spec:
         {{- if or .Values.runnerRegistrationToken .Values.runnerToken .Values.runners.secret }}
         checksum/secrets: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
         {{- end }}
-        {{- if .Values.metrics.enabled }}
+        {{- if and .Values.metrics.enabled .Values.metrics.prometheusAnnotations.enabled }}
+        {{- $podAnnotations := .Values.podAnnotations | default dict }}
+        {{- if not (hasKey $podAnnotations "prometheus.io/scrape") }}
         prometheus.io/scrape: 'true'
+        {{- end }}
+        {{- if not (hasKey $podAnnotations "prometheus.io/port") }}
         prometheus.io/port: {{ .Values.metrics.port | quote }}
+        {{- end }}
         {{- end }}
         {{- range $key, $value := .Values.podAnnotations }}
         {{   $key }}: {{ $value | quote }}
@@ -51,6 +56,12 @@ spec:
     spec:
       {{- if hasKey .Values "automountServiceAccountToken" }}
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- end }}
+      {{- if and (hasKey .Values "hostUsers") (not (kindIs "invalid" .Values.hostUsers)) }}
+      {{- if not (kindIs "bool" .Values.hostUsers) }}
+      {{- fail "hostUsers must be true or false" }}
+      {{- end }}
+      hostUsers: {{ .Values.hostUsers }}
       {{- end }}
       {{- if .Values.schedulerName }}
       schedulerName: {{ .Values.schedulerName }}
@@ -61,6 +72,10 @@ spec:
       priorityClassName: {{ .Values.priorityClassName | quote }}
       {{- end }}
       serviceAccountName: {{ include "gitlab-runner.serviceAccountName" . }}
+      {{- if .Values.deploymentInitContainers }}
+      initContainers:
+      {{ toYaml .Values.deploymentInitContainers | nindent 6 }}
+      {{- end }}
       containers:
       - name: {{ include "gitlab-runner.fullname" . }}
         image: {{ include "gitlab-runner.image" . }}
@@ -80,6 +95,7 @@ spec:
         {{- if .Values.extraEnvFromRefs }}
         envFrom: {{ toYaml .Values.extraEnvFromRefs | nindent 8 }}
         {{- end }}
+        {{- if or (not (hasKey .Values.livenessProbe "enabled")) .Values.livenessProbe.enabled }}
         livenessProbe:
           exec:
             command: ["/bin/bash", "/configmaps/check-live", "{{ default 4 .Values.probeTimeoutSeconds | add -1 | max 1 }}"]
@@ -91,6 +107,7 @@ spec:
           {{- if .Values.livenessProbe.terminationGracePeriodSeconds }}
           terminationGracePeriodSeconds: {{ .Values.livenessProbe.terminationGracePeriodSeconds }}
           {{- end }}
+        {{- end }}
         readinessProbe:
           exec:
             command: ["/usr/bin/pgrep","gitlab.*runner"]
@@ -99,6 +116,9 @@ spec:
           periodSeconds: {{ default 60 .Values.readinessProbe.periodSeconds }}
           successThreshold: {{ default 1 .Values.readinessProbe.successThreshold }}
           failureThreshold: {{ default 3 .Values.readinessProbe.failureThreshold }}
+        {{- with .Values.startupProbe }}
+        startupProbe: {{ toYaml . | nindent 10 }}
+        {{- end }}
         ports:
         - name: {{ .Values.metrics.portName | quote }}
           containerPort: {{ .Values.metrics.port }}
@@ -195,6 +215,16 @@ spec:
     {{- if .Values.hostAliases }}
       hostAliases:
 {{ toYaml .Values.hostAliases | indent 8 }}
+    {{- end }}
+    {{- if and (eq .Values.dnsPolicy "None") (not (and .Values.dnsConfig .Values.dnsConfig.nameservers)) }}
+    {{- fail "dnsConfig.nameservers is required when dnsPolicy is None" }}
+    {{- end }}
+    {{- if .Values.dnsPolicy }}
+      dnsPolicy: {{ .Values.dnsPolicy | quote }}
+    {{- end }}
+    {{- if .Values.dnsConfig }}
+      dnsConfig:
+{{ toYaml .Values.dnsConfig | indent 8 }}
     {{- end }}
     {{- if .Values.hostname }}
       hostname: {{ toYaml .Values.hostname }}

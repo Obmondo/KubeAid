@@ -1,12 +1,20 @@
 # Velero
 
-## Setting up Velero
+[Velero](https://velero.io) backs up and restores Kubernetes cluster resources and Persistent Volumes (via CSI
+snapshots), and can migrate resources between clusters.
 
-### Configuration
+## Why it's in KubeAid
 
-- **Plugin usage:**
-  - Azure: `velero-plugin-for-microsoft-azure`
-  - AWS: `velero-plugin-for-aws`
+Velero is KubeAid's disaster-recovery mechanism for cluster state and PVC data — separate from the logical DB dumps
+handled by postgres-operator/cloudnative-pg and the Sealed Secrets key backup. See
+[Backup & Restore overview](../../docs/operations/backup-restore.md) for how the pieces fit together.
+
+## Key values
+
+- **Plugins:** a cluster loads only the plugins its storage locations name: `velero-plugin-for-aws` for
+  `provider: aws` (any S3 store) and `velero-plugin-for-microsoft-azure` for `azure`. Any other provider stops the
+  render until its image is added under `velero.pluginImages`. Setting `velero.initContainers` in a cluster's values
+  replaces all of this, so list every plugin that cluster needs there.
 - **Snapshot mechanism:**
   - Azure: CSI snapshots via Azure Disk CSI Driver
   - AWS: EBS snapshots via AWS EBS CSI Driver
@@ -14,15 +22,13 @@
   - Azure: Azure Blob Storage
   - AWS: Amazon S3
 - **Backup naming convention:** `daily-backup-<namespace>-<timestamp>`
-
-### Scheduling
-
-- Daily full-volume backups via `velero schedule` CRDs
-- Retention policies configured using TTL settings in Velero schedules
+- **Scheduling:** Daily full-volume backups via `velero schedule` CRDs; retention via TTL settings on the schedule.
 
 Example value files can be found [here](./examples).
 
-## How to check the backup in Velero
+## Operational notes
+
+### How to check the backup in Velero
 
 - using `kubectl`
 
@@ -30,13 +36,13 @@ Example value files can be found [here](./examples).
 kubectl get backup -n velero
 ```
 
-- using `velero` 
+- using `velero`
 
 ```sh
 velero get backups
 ```
 
-## Check backup schedules
+### Check backup schedules
 
 - using `kubectl`
 
@@ -71,10 +77,6 @@ velero restore create --from-backup manual-backup
 velero get restores
 ```
 
-## Docs
-
-* https://github.com/vmware-tanzu/helm-charts/blob/main/charts/velero/README.md
-
 ## Upgrade
 
 Velero can be updated by updating the helm chart.
@@ -89,7 +91,7 @@ NOTE: Please look at the respective plugin you use in velero, before updating th
 | CSI | https://github.com/vmware-tanzu/velero-plugin-for-csi#compatibility |
 | Azure | https://github.com/vmware-tanzu/velero-plugin-for-microsoft-azure#compatibility |
 
-## Issues
+## Known issues
 
 Velero keeps a track of schedules even when they are deleted.
 https://github.com/vmware-tanzu/velero/issues/1333
@@ -126,7 +128,7 @@ of VolumeSnapshotContent as well as the Snapshot on your cloud provider.
 ## Create SealedSecret for Velero using file
 
 ```sh
-kubectl create secret generic cloud-credentials -n velero  --from-file=cloud=cloud-credentials.yaml -o yaml --dry-run=client | kubeseal --controller-namespace system --controller-name sealed-secrets --format yaml > cloud.yaml
+kubectl create secret generic cloud-credentials -n velero  --from-file=cloud=cloud-credentials.yaml -o yaml --dry-run=client | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > cloud.yaml
 ```
 
 Where, contents of file `cloud-credentials.yaml` is shown below. From cloud to cloud the variable
@@ -140,6 +142,9 @@ AZURE_CLIENT_SECRET=ekji2ieje8eje3ij3i
 AZURE_RESOURCE_GROUP=MC_k8s-prod-ddkkwji
 AZURE_CLOUD_NAME=AwsPublicCloud
 ```
+
+> NOTE: this is where ClusterAid installs the controller. Older clusters may have it in `system`, see the
+> [sealed-secrets README](../sealed-secrets/README.md#a-note-on-the-controller-namespace).
 
 ## Create SealedSecret for Velero
 
@@ -163,8 +168,9 @@ Generating a azure token with role as contributor, scope as a subscription id fo
 az ad sp create-for-rbac --role="Contributor" --scopes="/subscriptions/<subscription-id>" --years 4000 --output json
 ```
 
-## References
+## Docs
 
+* [Velero upstream chart](https://github.com/vmware-tanzu/helm-charts/blob/main/charts/velero/README.md)
 * [How Velero Works](https://velero.io/docs/v1.9/how-velero-works/)
 * [Velero Troubleshooting Guide](https://velero.io/docs/v1.3.2/troubleshooting/)
-* [Azure Resource not found](https://velero.io/docs/v1.3.2/troubleshooting/)
+* [Backup & Restore overview](../../docs/operations/backup-restore.md)

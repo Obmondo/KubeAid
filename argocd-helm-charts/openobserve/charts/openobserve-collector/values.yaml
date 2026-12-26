@@ -15,11 +15,17 @@ exporters:
 
 k8sCluster: "cluster1"
 
+# managementState for the OpenTelemetryCollector CRs (agent, gateway and ebpf).
+# "managed" (default) lets the opentelemetry-operator reconcile the collector.
+# Some operator versions require this field to be present on the v1beta1 CRD, so it
+# is always rendered. Set to "unmanaged" to have the operator stop reconciling.
+managementState: "managed"
+
 image:
   repository: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: "0.138.0"
+  tag: "0.166.0"
   imagePullSecrets: []
 
 nameOverride: ""
@@ -70,7 +76,8 @@ kube-state-metrics:
       cpu: 100m
       memory: 128Mi
 
-# If Opentelemetry operator should be installed with the chart. If you already have the operator installed, set enabled to false. Refer https://opentelemetry.io/docs/kubernetes/operator/ and https://opentelemetry.io/docs/kubernetes/helm/operator/
+# Unused: the chart has no opentelemetry-operator dependency and does not install the operator.
+# Install it separately (see README.md). Refer https://opentelemetry.io/docs/kubernetes/operator/
 opentelemetry-operator:
   enabled: false
   admissionWebhooks:
@@ -78,7 +85,6 @@ opentelemetry-operator:
       enabled: false
       autoGenerateCert: true
   manager:
-    # auto-instrumentation can be enabled for go which is disabled by default. go auto-instrumentation uses eBPF and requires privileged mode.
     featureGates: "--operator.autoinstrumentation.go=true"
 
 ## Auto-Instrumentation resource to be installed in the cluster
@@ -87,16 +93,73 @@ opentelemetry-operator:
 ##  NodeJS: instrumentation.opentelemetry.io/inject-nodejs: "true"
 ##  Python: instrumentation.opentelemetry.io/inject-python: "true"
 ##  DotNet: instrumentation.opentelemetry.io/inject-dotnet: "true"
-##  Go: instrumentation.opentelemetry.io/inject-go: "true" , instrumentation.opentelemetry.io/otel-go-auto-target-exe: "/path/to/container/executable"
+##  Go (deprecated, use ebpf below): instrumentation.opentelemetry.io/inject-go: "true" , instrumentation.opentelemetry.io/otel-go-auto-target-exe: "/path/to/container/executable"
 ##  OpenTelemetry SDK environment variables only: instrumentation.opentelemetry.io/inject-sdk: "true"
 autoinstrumentation:
   enabled: true
   # Sampling rate for traces (0.0 to 1.0). 0.1 = 10%, 1.0 = 100%
   samplingRate: "1.0"
-  # Go instrumentation image version
+  # Go instrumentation image version, used unless images.go is set.
+  # Deprecated: the Go Instrumentation (openobserve-go) will be removed in a later
+  # release; trace Go services with ebpf below instead.
   goImageVersion: "v0.23.0"
+  # Optional complete image overrides, e.g. for a private mirror. Empty values
+  # keep the operator's defaults for DotNet, Java, NodeJS, and Python; Go
+  # defaults to the GHCR image tagged goImageVersion.
+  images:
+    dotnet: ""
+    go: ""
+    java: ""
+    nodejs: ""
+    python: ""
   # Enable Python logs auto-instrumentation
   pythonLogsEnabled: false
+  # Send Java application logs over OTLP. Off by default because the collector's
+  # agent DaemonSet already collects container stdout/stderr, so enabling it can
+  # duplicate logs.
+  javaLogsEnabled: false
+
+# eBPF tracing: a separate privileged DaemonSet running the obi receiver. Traces the
+# selected processes without code changes and sends spans through the gateway (or
+# straight to OpenObserve when the gateway is disabled).
+# Requires opentelemetry-operator v0.142.0 or later, and a release namespace that
+# allows privileged pods. Don't select apps that already send their own traces.
+ebpf:
+  enabled: false
+  # What to trace. Each non-empty list is one rule; a process matching any is traced.
+  # At least one must be set, unless network.enabled. Globs may not contain ',', '{' or '}'.
+  trace:
+    ports: []        # ports and ranges, e.g. [8080, "9000-9100"]
+    exePaths: []     # executable path globs, e.g. ["/app/checkout*"]
+    cmdLines: []     # command-line globs, e.g. ["*reports.py*"]
+  # Network flow metrics (obi.network.flow.bytes): bytes between workloads, any TCP
+  # or UDP protocol, labelled with source and destination owner, namespace and node.
+  # Runs the pods on the host network. Works with or without trace selectors.
+  network:
+    enabled: false
+    # Failed TCP connection attempts between workloads with the reason
+    # (obi.stat.tcp.failed.connections). On with network flows; set false to send flows only.
+    failedConnections: true
+  # Extra environment variables for the eBPF collector pods (see agent.extraEnv).
+  extraEnv: []
+  nodeSelector: {}
+  affinity:          # the receiver is built for Linux on amd64 and arm64 only
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - {key: kubernetes.io/os, operator: In, values: [linux]}
+              - {key: kubernetes.io/arch, operator: In, values: [amd64, arm64]}
+  tolerations:
+    - operator: Exists
+  resources: {}
+  # Fixed sizes, not percentages: the host's /sys/fs/cgroup is mounted in the pod.
+  # Raise limit_mib together with any memory limit in resources. eBPF maps add
+  # about 130Mi the limiter can't see, so a memory limit should be at least 768Mi.
+  memoryLimiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
 
 agent:
   enabled: true
@@ -106,6 +169,31 @@ agent:
   labels: {}
   # Annotations added to the generated collector pods.
   podAnnotations: {}
+  # securityContext applied to the agent collector container.
+  # Required on OpenShift (and other SELinux-enforcing distros) so the filelog
+  # receiver can read host pod logs under /var/log/pods. Without this the collector
+  # logs "open .: permission denied" and no container logs are collected.
+  # Also grant the privileged SCC to the agent's service account, e.g.:
+  #   oc adm policy add-scc-to-user privileged -z <agent-sa> -n <namespace>
+  # Example:
+  #   securityContext:
+  #     privileged: true
+  #     runAsUser: 0
+  #     seLinuxOptions:
+  #       type: spc_t
+  securityContext: {}
+  # podSecurityContext applied to the agent collector pod.
+  podSecurityContext: {}
+  # Extra environment variables for the agent collector pods. Use them to keep
+  # credentials out of the collector config, e.g. read the exporter
+  # Authorization header from a Secret and reference it as ${env:OO_AUTH}:
+  #   extraEnv:
+  #     - name: OO_AUTH
+  #       valueFrom:
+  #         secretKeyRef:
+  #           name: openobserve-collector-auth
+  #           key: authorization
+  extraEnv: []
   tolerations:
     - operator: Exists
   resources: {}
@@ -193,8 +281,11 @@ agent:
       scrapers:
         cpu:
           metrics:
+            system.cpu.time:
+              attributes: [cpu, state]
             system.cpu.utilization:
               enabled: true
+              attributes: [cpu, state]
         disk: {}
         filesystem:
           exclude_mount_points:
@@ -313,6 +404,7 @@ agent:
           - k8s.namespace.name
           - k8s.node.name
           - k8s.pod.start_time
+          - k8s.pod.ip
           - k8s.container.name
       pod_association:
         - sources:
@@ -369,8 +461,30 @@ gateway:
   labels: {}
   # Annotations added to the generated collector pods.
   podAnnotations: {}
+  # securityContext applied to the gateway collector container (e.g. for OpenShift/SELinux).
+  # See agent.securityContext above for details.
+  securityContext: {}
+  # podSecurityContext applied to the gateway collector pod.
+  podSecurityContext: {}
+  # Extra environment variables for the gateway collector pods. Use them to keep
+  # credentials out of the collector config, e.g. read the exporter
+  # Authorization header from a Secret and reference it as ${env:OO_AUTH}:
+  #   extraEnv:
+  #     - name: OO_AUTH
+  #       valueFrom:
+  #         secretKeyRef:
+  #           name: openobserve-collector-auth
+  #           key: authorization
+  extraEnv: []
   # Number of replicas when autoscaler is not used
   replicas: 1
+  prometheus:
+    # Max samples per scrape (counted after metric_relabel_configs) for the cadvisor and
+    # prometheus-autodiscovery jobs. A scrape over the limit is dropped whole (the target's
+    # `up` metric reads 0), not truncated. 0 means no per-job limit (Prometheus then applies
+    # global.sample_limit, if you set one). A sample_limit set directly on either job in
+    # gateway.receivers.prometheus.config.scrape_configs takes precedence.
+    sampleLimit: 10000
   targetAllocator:
     enabled: false
     resources: {}
@@ -428,6 +542,15 @@ gateway:
       protocols:
         grpc: {}
         http: {}
+    # Node allocatable CPU and memory from the Kubernetes API, the denominators for node
+    # utilization: kubeletstats on the agent sends node usage only. Unlike kube-state-metrics'
+    # kube_node_status_allocatable (label `node`), these carry k8s_node_name like kubeletstats:
+    #   100 * max by (k8s_cluster, k8s_node_name) (k8s_node_cpu_usage)
+    #       / max by (k8s_cluster, k8s_node_name) (k8s_node_allocatable_cpu)
+    k8s_cluster:
+      auth_type: serviceAccount
+      collection_interval: 30s
+      allocatable_types_to_report: [cpu, memory]
     k8sobjects/events:
       auth_type: serviceAccount
       objects:
@@ -588,7 +711,6 @@ gateway:
         scrape_configs:
           - job_name: cadvisor
             scheme: https
-            sample_limit: 10000
             scrape_interval: 30s
             scrape_timeout: 10s
             metrics_path: /metrics/cadvisor
@@ -627,7 +749,7 @@ gateway:
             static_configs:
               - targets: ["kube-state-metrics.kube-system.svc.cluster.local:8080"]
             metric_relabel_configs:
-              # Keep the most useful kube-state-metrics for a Datadog-equivalent view
+              # Keep the most useful kube-state-metrics for workload, node and resource views
               - action: keep
                 regex: "kube_(pod_info|pod_created|pod_status_phase|pod_status_ready|pod_status_reason|pod_container_info|pod_container_status_ready|pod_container_status_restarts_total|pod_container_resource_requests|pod_container_resource_limits|pod_container_status_waiting.*|pod_container_status_terminated_reason|pod_owner|pod_spec_volumes_persistentvolumeclaims_info|pod_container_security_context_privileged|pod_container_security_context_run_as_user|pod_container_security_context_run_as_non_root|deployment_status_replicas.*|deployment_spec_replicas|deployment_created|daemonset_created|daemonset_status.*|statefulset_replicas|statefulset_created|statefulset_status.*|replicaset_status.*|replicaset_spec_replicas|replicaset_created|replicaset_owner|replicaset_annotations|service_info|service_created|service_spec_type|service_status_load_balancer_ingress|endpoint_address|node_status_condition|node_status_allocatable|node_info|node_spec_taint|node_created|namespace_status_phase|namespace_created|persistentvolumeclaim_status_phase|persistentvolumeclaim_info|persistentvolumeclaim_access_mode|persistentvolumeclaim_resource_requests_storage_bytes|persistentvolumeclaim_created|persistentvolume_info|persistentvolume_created|persistentvolume_status_phase|persistentvolume_capacity_bytes|persistentvolume_access_mode|persistentvolume_reclaim_policy|horizontalpodautoscaler_info|horizontalpodautoscaler_created|horizontalpodautoscaler_status.*|horizontalpodautoscaler_spec.*|job_info|job_created|job_status.*|job_spec.*|job_complete|job_failed|job_owner|cronjob_info|cronjob_created|cronjob_status_active|cronjob_spec_suspend|cronjob_next_schedule_time|ingress_info|ingress_created|ingress_path|ingress_tls|ingress_labels|networkpolicy_created|networkpolicy_spec_ingress_rules|networkpolicy_spec_egress_rules|resourcequota|limitrange|serviceaccount_info|serviceaccount_created)"
                 source_labels: [__name__]
@@ -746,7 +868,6 @@ gateway:
                 target_label: pod
               - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
                 target_label: service
-            sample_limit: 10000
 
   processors:
     # Strip large CRD spec/status before export.
@@ -762,6 +883,25 @@ gateway:
             - set(body["crd_stored_versions"], body["status"]["storedVersions"]) where body["kind"] == "CustomResourceDefinition"
             - delete_key(body, "spec") where body["kind"] == "CustomResourceDefinition"
             - delete_key(body, "status") where body["kind"] == "CustomResourceDefinition"
+    # Keep only the k8s_cluster receiver's allocatable metrics. Its other metrics (node
+    # conditions, pods, containers, workloads) repeat what the kube-state-metrics scrape sends.
+    filter/k8s_cluster_allocatable:
+      metric_conditions:
+        - not HasPrefix(metric.name, "k8s.node.allocatable_")
+    # The prometheus receiver sets service.name to the scrape job's name. The kube-state-metrics
+    # and cadvisor (job renamed to "kubelet") series each describe some other pod, so that label
+    # would file every workload under the exporter and break service correlation. Remove it, so
+    # those series carry no service rather than a wrong one. url.scheme is only set by the
+    # prometheus receiver, so OTLP data and the other scrape jobs are never touched.
+    transform/drop_scrape_job_service:
+      error_mode: ignore
+      metric_statements:
+        - context: resource
+          conditions:
+            - resource.attributes["url.scheme"] != nil and (resource.attributes["service.name"] == "kube-state-metrics" or resource.attributes["service.name"] == "kubelet")
+          statements:
+            - delete_key(resource.attributes, "service.name")
+            - delete_key(resource.attributes, "service.instance.id")
     memory_limiter:
       check_interval: 1s
       limit_mib: 1024
@@ -798,6 +938,7 @@ gateway:
           - k8s.pod.uid
           - k8s.node.name
           - k8s.pod.start_time
+          - k8s.pod.ip
           - k8s.deployment.name
           - k8s.replicaset.name
           - k8s.replicaset.uid
@@ -809,7 +950,7 @@ gateway:
           - k8s.cronjob.name
           - k8s.statefulset.name
           - k8s.statefulset.uid
-          - container.image.tag
+          - container.image.tags
           - container.image.name
           - k8s.cluster.uid
       pod_association:
@@ -845,6 +986,7 @@ gateway:
     #   # Memory Ballast size should be max 1/3 to 1/2 of memory. It's a large buffer that is pre-allocated in the memory to help stabilize and reduce the garbage collection (GC) pressure on the Go runtime.
     #   size_mib: 512
   connectors:
+    # Defined but unused: add servicegraph to the metrics receivers and traces exporters below to turn it on.
     servicegraph:
       latency_histogram_buckets:
         [
@@ -878,13 +1020,23 @@ gateway:
         processors:
           [memory_limiter, resourcedetection, attributes, k8sattributes, transform/strip_crd_spec, batch]
         exporters: [otlphttp/openobserve_k8s_events]
-      metrics:
-        receivers: [otlp, servicegraph, prometheus]
+      logs:
+        receivers: [otlp]
         processors:
           [memory_limiter, resourcedetection, attributes, k8sattributes, batch]
+        exporters: [otlphttp/openobserve]
+      metrics:
+        receivers: [otlp, prometheus]
+        processors:
+          [memory_limiter, resourcedetection, attributes, k8sattributes, transform/drop_scrape_job_service, batch]
+        exporters: [otlphttp/openobserve]
+      metrics/k8s_cluster:
+        receivers: [k8s_cluster]
+        processors:
+          [memory_limiter, filter/k8s_cluster_allocatable, resourcedetection, attributes, batch]
         exporters: [otlphttp/openobserve]
       traces:
         receivers: [otlp]
         processors:
           [memory_limiter, resourcedetection, attributes, k8sattributes, batch]
-        exporters: [otlphttp/openobserve, servicegraph] 
+        exporters: [otlphttp/openobserve] 

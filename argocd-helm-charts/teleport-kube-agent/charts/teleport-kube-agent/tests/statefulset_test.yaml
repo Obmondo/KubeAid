@@ -2,6 +2,10 @@ suite: StatefulSet
 templates:
   - statefulset.yaml
   - config.yaml
+# Override chart version so snapshots are stable across releases.
+chart:
+  version: "99.0.0"
+  appVersion: "99.0.0"
 tests:
   - it: creates a StatefulSet
     template: statefulset.yaml
@@ -22,7 +26,7 @@ tests:
       - ../.lint/extra-labels.yaml
     asserts:
       - equal:
-          path: metadata.labels.app\.kubernetes\.io/name
+          path: metadata.labels["app.kubernetes.io/name"]
           value: teleport-kube-agent
       - equal:
           path: metadata.labels.resource
@@ -36,7 +40,7 @@ tests:
       - ../.lint/extra-labels.yaml
     asserts:
       - equal:
-          path: spec.template.metadata.labels.app\.kubernetes\.io/name
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
           value: teleport-kube-agent
       - equal:
           path: spec.template.metadata.labels.resource
@@ -51,10 +55,10 @@ tests:
       - ../.lint/annotations.yaml
     asserts:
       - equal:
-          path: metadata.annotations.kubernetes\.io/deployment
+          path: metadata.annotations["kubernetes.io/deployment"]
           value: test-annotation
       - equal:
-          path: metadata.annotations.kubernetes\.io/deployment-different
+          path: metadata.annotations["kubernetes.io/deployment-different"]
           value: 3
 
   - it: sets Pod annotations when specified
@@ -64,10 +68,10 @@ tests:
       - ../.lint/stateful.yaml
     asserts:
       - equal:
-          path: spec.template.metadata.annotations.kubernetes\.io/pod
+          path: spec.template.metadata.annotations["kubernetes.io/pod"]
           value: test-annotation
       - equal:
-          path: spec.template.metadata.annotations.kubernetes\.io/pod-different
+          path: spec.template.metadata.annotations["kubernetes.io/pod-different"]
           value: 4
       - matchSnapshot:
           path: spec.template.spec
@@ -188,9 +192,8 @@ tests:
     set:
       disableTopologySpreadConstraints: true
     asserts:
-      - isEmpty:
+      - notExists:
           path: spec.template.spec.topologySpreadConstraints
-
   - it: removes topology spread constraints when running on antique kubernetes
     template: statefulset.yaml
     values:
@@ -199,9 +202,8 @@ tests:
       majorVersion: 1
       minorVersion: 17
     asserts:
-      - isEmpty:
+      - notExists:
           path: spec.template.spec.topologySpreadConstraints
-
   - it: uses custom topology spread constraints when set
     template: statefulset.yaml
     values:
@@ -447,6 +449,196 @@ tests:
           value: 2Gi
       - matchSnapshot:
           path: spec.template.spec
+
+  - it: should honour the resources and securityContext set on the initContainer
+    template: statefulset.yaml
+    values:
+      - ../.lint/stateful.yaml
+    set:
+      initContainers:
+        - name: "teleport-init"
+          image: "alpine"
+          args: [ "echo test" ]
+          resources:
+            requests:
+              cpu: 0.2
+              memory: 200Mi
+          securityContext:
+            runAsUser: 1000
+            runAsNonRoot: true
+      # should be ignored
+      resources:
+        limits:
+          cpu: 2
+          memory: 4Gi
+        requests:
+          cpu: 1
+          memory: 2Gi
+      # should be ignored
+      initSecurityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        runAsUser: 4242
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].args
+          content: "echo test"
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: "teleport-init"
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: "alpine"
+      - equal:
+          path: spec.template.spec.initContainers[0].resources.requests.cpu
+          value: 0.2
+      - equal:
+          path: spec.template.spec.initContainers[0].resources.requests.memory
+          value: 200Mi
+      - notExists:
+          path: spec.template.spec.initContainers[0].resources.limits
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsUser: 1000
+            runAsNonRoot: true
+
+  - it: should honour the volumeMounts set on the initContainer
+    template: statefulset.yaml
+    values:
+      - ../.lint/stateful.yaml
+    set:
+      initContainers:
+        - name: "teleport-init"
+          volumeMounts:
+            - mountPath: /etc/teleport-init
+              name: "config"
+              readOnly: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: "teleport-init"
+      - contains:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          content:
+            mountPath: /etc/teleport-init
+            name: "config"
+            readOnly: true
+      - lengthEqual:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          count: 4
+
+  - it: should mount the emptyDir data volume in initContainers when storage is disabled
+    template: statefulset.yaml
+    values:
+      - ../.lint/initcontainers.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          content:
+            mountPath: /var/lib/teleport
+            name: data
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            emptyDir: {}
+
+  - it: should honour skipDefaultVolumeMounts=true
+    template: statefulset.yaml
+    values:
+      - ../.lint/stateful.yaml
+    set:
+      initContainers:
+        - name: "teleport-init"
+          skipDefaultVolumeMounts: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers[0].volumeMounts
+      - notExists:
+          path: spec.template.spec.initContainers[0].skipDefaultVolumeMounts
+
+  - it: should honour skipDefaultVolumeMounts=false
+    template: statefulset.yaml
+    values:
+      - ../.lint/stateful.yaml
+    set:
+      initContainers:
+        - name: "teleport-init"
+          skipDefaultVolumeMounts: false
+          volumeMounts: []
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          count: 3 # Assumes the 3 defaults
+      - notExists:
+          path: spec.template.spec.initContainers[0].skipDefaultVolumeMounts
+
+  - it: should apply volumeMounts, securityContext, resources to each init container
+    template: statefulset.yaml
+    values:
+      - ../.lint/stateful.yaml
+    set:
+      initContainers:
+        - name: "one"
+          resources:
+            requests:
+              cpu: 1.1
+          securityContext:
+            runAsUser: 1111
+          volumeMounts:
+            - mountPath: /one
+              name: v1
+        - name: "two"
+          image: "alpine"
+          args: ["echo two"]
+          skipDefaultVolumeMounts: true
+          resources:
+            requests:
+              cpu: 2.2
+          securityContext:
+            runAsUser: 2222
+          volumeMounts:
+            - mountPath: /two
+              name: v2
+    asserts:
+      # initContainer 1
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: one
+      - equal:
+          path: spec.template.spec.initContainers[0].resources.requests.cpu
+          value: 1.1
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsUser: 1111
+      - contains:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          content:
+            mountPath: /one
+            name: v1
+      - lengthEqual:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          count: 4
+      # initContainer 2
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: two
+      - equal:
+          path: spec.template.spec.initContainers[1].resources.requests.cpu
+          value: 2.2
+      - equal:
+          path: spec.template.spec.initContainers[1].securityContext
+          value:
+            runAsUser: 2222
+      - equal:
+          path: spec.template.spec.initContainers[1].volumeMounts
+          value:
+            - mountPath: /two
+              name: v2
+      - notExists:
+          path: spec.template.spec.initContainers[1].skipDefaultVolumeMounts
 
   - it: should add insecureSkipProxyTLSVerify to args when set in values
     template: statefulset.yaml
@@ -830,13 +1022,10 @@ tests:
       - ../.lint/initcontainers.yaml
       - ../.lint/security-context-empty.yaml
     asserts:
-      - equal:
+      - notExists:
           path: spec.template.spec.initContainers[0].securityContext
-          value: null
-      - equal:
+      - notExists:
           path: spec.template.spec.containers[0].securityContext
-          value: null
-
   - it: should enable maintenance schedule export when updater is enabled
     template: statefulset.yaml
     values:

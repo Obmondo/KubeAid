@@ -1,0 +1,143 @@
+{{- if .Values.backend.split.signal.enabled }}
+{{- $values := .Values.backend.split.signal -}}
+{{- $name := include "netbird.componentName" (dict "root" . "component" "signal") -}}
+{{- $port := include "netbird.containerPort" (dict "root" . "values" $values "rootlessPort" 10000) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "signal") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "signal") | nindent 4 }}
+  {{- with $values.deployment.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "netbird.selectorLabels" (dict "root" . "component" "signal") | nindent 6 }}
+  template:
+    metadata:
+      {{- /* Inline enterprise credentials restart the pods when they change. */}}
+      {{- $inline := dict }}
+      {{- range include "netbird.enterprise.secretEnv" (dict "root" . "component" "signal") | fromJsonArray }}{{- if not .ref }}{{- $_ := set $inline .key .value }}{{- end }}{{- end }}
+      {{- if or $values.pod.annotations $inline }}
+      annotations:
+        {{- with $inline }}
+        checksum/credentials: {{ include "netbird.credentialsChecksum" (dict "root" $ "data" .) }}
+        {{- end }}
+        {{- with $values.pod.annotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "netbird.selectorLabels" (dict "root" . "component" "signal") | nindent 8 }}
+    spec:
+      {{- with $values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "netbird.serviceAccountName" (dict "root" . "component" "signal" "values" $values) }}
+      automountServiceAccountToken: {{ $values.serviceAccount.automountServiceAccountToken | default false }}
+      securityContext:
+        {{- include "netbird.securityContext" (dict "root" . "rootless" $values.rootless "kind" "backendPod" "securityContext" $values.pod.securityContext) | nindent 8 }}
+      containers:
+        - name: signal
+          image: {{ include "netbird.image" (dict "root" . "component" "signal" "image" $values.image) | quote }}
+          imagePullPolicy: {{ $values.image.pullPolicy }}
+          {{- with $values.container.cmd.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args:
+            - --port={{ $port }}
+            - --metrics-port={{ $values.metrics.port }}
+            - --log-level={{ $values.config.logLevel }}
+            - --log-file={{ $values.config.logFile }}
+            {{- with $values.config.letsencryptDomain }}
+            - --letsencrypt-domain={{ . }}
+            {{- end }}
+            {{- with $values.config.letsencryptEmail }}
+            - --letsencrypt-email={{ . }}
+            {{- end }}
+            {{- with $values.config.letsencryptDataDir }}
+            - --letsencrypt-data-dir={{ . }}
+            {{- end }}
+            {{- with $values.config.certFile }}
+            - --cert-file={{ . }}
+            {{- end }}
+            {{- with $values.config.certKey }}
+            - --cert-key={{ . }}
+            {{- end }}
+            {{- with $values.container.cmd.args }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- include "netbird.securityContext" (dict "root" . "rootless" $values.rootless "kind" "backendContainer" "securityContext" $values.container.securityContext) | nindent 12 }}
+          {{- $enterprise := eq (include "netbird.edition" .) "enterprise" }}
+          {{- $reserved := list }}
+          {{- if $values.config.pprofAddress }}{{- $reserved = append $reserved "NB_PPROF_ADDR" }}{{- end }}
+          {{- if $enterprise }}{{- $reserved = append $reserved "SINGLE_NODE_MODE" }}{{- end }}
+          {{- $ha := (include "netbird.enterprise" $ | fromJson).ha }}
+          {{- $secretEnv := include "netbird.enterprise.secretEnv" (dict "root" $ "component" "signal") | fromJsonArray }}
+          {{- range $secretEnv }}{{- $reserved = append $reserved .env }}{{- end }}
+          {{- if or $values.config.pprofAddress $enterprise $values.env $values.envRaw $values.envFromSecret }}
+          env:
+            {{- with $values.config.pprofAddress }}
+            - name: NB_PPROF_ADDR
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $enterprise }}
+            - name: SINGLE_NODE_MODE
+              value: {{ ternary "false" "true" $ha.enabled | quote }}
+            {{- end }}
+            {{- include "netbird.enterprise.env" (dict "root" $ "entries" $secretEnv) | nindent 12 }}
+            {{- include "netbird.env" (dict "values" $values "reserved" $reserved) | nindent 12 }}
+          {{- end }}
+          {{- with $values.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: grpc
+              containerPort: {{ $port }}
+              protocol: TCP
+            - name: metrics
+              containerPort: {{ $values.metrics.port }}
+              protocol: TCP
+          {{- with $values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          {{- with $values.volumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $values.volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "netbird.topologySpreadConstraints" (dict "root" . "component" "signal" "values" $values "spread" (gt (int $values.replicaCount) 1)) }}
+      {{- . | trim | nindent 6 }}
+      {{- end }}
+{{- end }}

@@ -9,7 +9,7 @@ watchAnyNamespace: false
 
 defaultImageRegistry: quay.io
 defaultImageRepository: strimzi
-defaultImageTag: 1.1.0
+defaultImageTag: 1.4.0
 
 image:
   registry: ""
@@ -47,10 +47,23 @@ deploymentStrategy: {}
 priorityClassName: ""
 
 hostUsers: NULL
+enableServiceLinks: NULL
 podSecurityContext: {}
-securityContext: {}
+securityContext:
+  # Specifies container security context. Defaults to a security context that matches the Restricted Kubernetes
+  # Pod Security Standard (https://kubernetes.io/docs/concepts/security/pod-security-standards/).
+  allowPrivilegeEscalation: false
+  runAsNonRoot: true
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
 rbac:
   create: yes
+  # Use Roles and RoleBindings in watched namespaces wherever cluster-scoped access is not required
+  preferNamespaced: false
 serviceAccountCreate: yes
 serviceAccount: strimzi-cluster-operator
 
@@ -66,16 +79,7 @@ podDisruptionBudget:
   #
   # Field maxUnavailable tells how many pods can be down and minAvailable tells how many pods must be running in a cluster.
 
-  # The pdb template will check values according to below order
-  #
-  #  {{- if .Values.podDisruptionBudget.minAvailable }}
-  #     minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
-  #  {{- end  }}
-  #  {{- if .Values.podDisruptionBudget.maxUnavailable }}
-  #     maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
-  #  {{- end }}
-  #
-  # If both values are set, the template will use the first one and ignore the second one. currently by default minAvailable is set to 1
+  # When maxUnavailable is set, the PDB uses it and ignores minAvailable. Otherwise it uses minAvailable, which defaults to 1.
   minAvailable: 1
   maxUnavailable:
   unhealthyPodEvictionPolicy: IfHealthyBudget
@@ -149,8 +153,14 @@ kafkaBridge:
     registry: ""
     repository:
     name: kafka-bridge
-    tag: 1.0.0
+    tag: 1.3.0
 kafkaExporter:
+  image:
+    registry: ""
+    repository: ""
+    name: kafka
+    tagPrefix: ""
+extraMetrics:
   image:
     registry: ""
     repository: ""
@@ -168,12 +178,6 @@ cruiseControl:
     repository: ""
     name: kafka
     tagPrefix: ""
-kanikoExecutor:
-  image:
-    registry: ""
-    repository: ""
-    name: kaniko-executor
-    tag: ""
 buildah:
   image:
     registry: ""

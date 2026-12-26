@@ -1,0 +1,214 @@
+{{- $components := fromYaml (include "components" .) }}
+{{- if and $components.nodeAgent.enabled (include "fenceRetirement.enabled" .) }}
+{{- $i := fromYaml (include "fenceRetirement.interface" .) }}
+{{- $n := fromYaml (include "fenceRetirement.names" .) }}
+{{- /* Pre-delete hook. Weight -10: the transient identity and its RBAC (design section 1.3 rows 1-4).
+       Weight 0: the unprivileged Job. They exist only while the uninstall hook runs. */}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $n.account }}
+  namespace: {{ $n.namespace }}
+  annotations:
+    {{- include "fenceRetirement.hookAnnotations" "-10" | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" $n.account "tier" .Values.global.namespaceTier) | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $n.clusterRole }}
+  annotations:
+    {{- include "fenceRetirement.hookAnnotations" "-10" | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" $n.account "tier" .Values.global.namespaceTier) | nindent 4 }}
+rules:
+  # RBAC cannot limit create by name.
+  - apiGroups: ["kubescape.io"]
+    resources: ["fenceretirements"]
+    verbs: ["create"]
+  - apiGroups: ["kubescape.io"]
+    resources: ["fenceretirements"]
+    resourceNames: [{{ $n.request | quote }}]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: ["kubescape.io"]
+    resources: ["fenceretirements/status"]
+    resourceNames: [{{ $n.request | quote }}]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: [{{ $n.namespace | quote }}]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $n.clusterRole }}
+  annotations:
+    {{- include "fenceRetirement.hookAnnotations" "-10" | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" $n.account "tier" .Values.global.namespaceTier) | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $n.clusterRole }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $n.account }}
+    namespace: {{ $n.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $n.role }}
+  namespace: {{ $n.namespace }}
+  annotations:
+    {{- include "fenceRetirement.hookAnnotations" "-10" | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" $n.account "tier" .Values.global.namespaceTier) | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["daemonsets"]
+    resourceNames: [{{ $n.daemonSet | quote }}]
+    verbs: ["get"]
+  # RBAC cannot restrict a list; the hook filters by the DaemonSet controller ownerReference.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $n.role }}
+  namespace: {{ $n.namespace }}
+  annotations:
+    {{- include "fenceRetirement.hookAnnotations" "-10" | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" $n.account "tier" .Values.global.namespaceTier) | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $n.role }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $n.account }}
+    namespace: {{ $n.namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $n.job }}
+  namespace: {{ $n.namespace }}
+  annotations:
+    {{- include "fenceRetirement.hookAnnotations" "0" | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" $n.account "tier" .Values.global.namespaceTier) | nindent 4 }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: {{ $n.account }}
+    spec:
+      serviceAccountName: {{ $n.account }}
+      {{- /* The API server would inject a volume with a random name (kube-api-access-xxxxx), so the
+             admitted Pod spec digest could never match an enrolled one. Project the same token,
+             CA and namespace explicitly under a fixed name instead. */}}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/os: linux
+      {{- /* Only the tolerations are inherited, with the node-agent DaemonSet's precedence
+             (node-agent.podSpec tolerations); not its nodeSelector, affinity or priorityClassName. */}}
+      {{- with (.Values.nodeAgent.tolerations | default .Values.customScheduling.tolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $i.hookUser }}
+        runAsGroup: {{ $i.hookUser }}
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if .Values.imagePullSecrets }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
+      {{- end }}
+      volumes:
+        - name: fence-hook-token
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3607
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: metadata.namespace
+      containers:
+        - name: fence-retire-hook
+          image: "{{ .Values.nodeAgent.image.repository }}:{{ .Values.nodeAgent.image.tag }}"
+          imagePullPolicy: {{ .Values.nodeAgent.image.pullPolicy }}
+          command: {{ toJson $i.hookCommand }}
+          {{- with .Values.nodeAgent.sandboxPolicy.fenceRetirement.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: fence-hook-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+          env:
+            - name: {{ $i.hookEnvRequestName }}
+              value: {{ $n.request | quote }}
+            - name: {{ $i.hookEnvReleaseName }}
+              value: {{ $n.release | quote }}
+            - name: {{ $i.hookEnvReleaseNamespace }}
+              value: {{ $n.namespace | quote }}
+            - name: {{ $i.hookEnvReleaseRevision }}
+              value: {{ .Release.Revision | quote }}
+          securityContext:
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: {{ $i.hookUser }}
+            runAsGroup: {{ $i.hookUser }}
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+{{- if .Values.global.openshift.scc.enabled }}
+---
+{{- /* OpenShift: the hook Job runs as a fixed non-root UID, like the other non-root workloads (nonroot-v2, never privileged). */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-scc" $n.account }}
+  namespace: {{ $n.namespace }}
+  annotations:
+    {{- include "fenceRetirement.hookAnnotations" "-10" | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" $n.account "tier" .Values.global.namespaceTier) | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:nonroot-v2
+subjects:
+  - kind: ServiceAccount
+    name: {{ $n.account }}
+    namespace: {{ $n.namespace }}
+{{- end }}
+{{- end }}

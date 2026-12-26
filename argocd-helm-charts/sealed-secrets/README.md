@@ -1,31 +1,35 @@
-# Why Sealed Secrets?
+# Sealed Secrets
 
-As we know Secrets are used to store sensitive data like password, keys, certificates and token
-In Secrets these values are encoded by base64.
-But the actual problem is these encoded values can be easily decoded,
-which means if hacker or normal guy get access to your Secrets then
-can easily get access to your sensitive data like passwords, token, etc.
-To know [more](https://docs.bitnami.com/tutorials/sealed-secrets)
+[Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets) lets you encrypt a Kubernetes `Secret` into a
+`SealedSecret` that is safe to commit to a public or shared git repository. The `SealedSecret` can only be decrypted
+by the controller running in the target cluster, using a private key that never leaves that cluster.
 
-## What is the Solution?
+Concept: encryption uses a `public/private` key pair. Anyone can encrypt data with the controller's public key, but
+only the controller (holding the private key) can decrypt it. So committing a `SealedSecret` to git is safe even
+though the repo (and its history) is world-readable.
 
-Concept of `private-public` keys. The Secret(or any data) will be encrypted
-using Public keys and those encrypted values can only be decrypted using
-private key only. So, neither hacker(or normal guy) is having those prvate keys.
-Therefore, it can't be decoded. So, it is safely secured.
+## Why it's in KubeAid
 
-## Sealed secrets
+KubeAid is GitOps-driven: ArgoCD applies everything from git, including secrets referenced by other charts (repo
+credentials, TLS certs, DB passwords). Sealed Secrets is what makes it safe to commit those secrets to the
+`kubeaid-config` repo instead of managing them out-of-band.
 
-Sealed Secrets is a solution to encrypt your Kubernetes Secret into a SealedSecret,
-which is safe to store – even to a public repository.
-The SealedSecret can be decrypted only by the controller running in
-the target cluster and nobody else.
-Sealed secrets are build on the top of kubernetes secrets where the
-data is encrypted using the cluster controllers `public key`, so it can
-only be read by the controller. Because the target cluster controller
-keeps the `private key` with itself. So no one else other than target
-cluster controller could have access to Secrets sesitive data.
-To know more, [refer](https://blog.knoldus.com/how-to-encrypt-kubernetes-secrets-with-sealed-secrets/#:~:text=Sealed%20Secrets%20is%20a%20solution,target%20cluster%20and%20nobody%20else)
+## Key values
+
+- `sealed-secrets.namespace` (values.yaml default: `system`) — namespace the controller Deployment runs in.
+- `backup.enabled` / `backup.schedule` / `backup.provider` — the CronJob-based key backup described below.
+
+### A note on the controller namespace
+
+ClusterAid installs the controller as `sealed-secrets-controller` in the `sealed-secrets` namespace, and the commands
+in this README use that. Older clusters that run on this chart's own `values.yaml` default have it in `system`. Check
+yours with:
+
+```sh
+kubectl get pods -A -l app.kubernetes.io/name=sealed-secrets
+```
+
+and use `--controller-namespace system` if that's where it runs.
 
 ## How to add a sealed secret
 
@@ -60,7 +64,7 @@ Using kubeseal, the secret can then be converted to a sealed secret.
 kubeseal --cert secret-certificate.pem <mysecret.json >mysealedsecret.json
 
 #for pulling public cert from service in cluster
-kubeseal --controller-namespace system --controller-name sealed-secrets < mysecret.json > mysealedsecret.json
+kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller < mysecret.json > mysealedsecret.json
 ```
 
 **mysecret.json** is your target secret file, which will generated to sealedsecret one (can be yaml format too)
@@ -74,7 +78,7 @@ You can use this f.ex to create sealed secrets for adding repos to ArgoCD.
 (If you are using a token, the scope has to include full repo privilges, and the UN can be any **non-empty** string):
 
   ```sh
-  kubectl create secret generic sample-git --namespace argocd --dry-run=client --from-literal=type='git' --from-literal=name='sample-git' --from-literal=url=https://gitlab.com/Obmondo/myreponame.git --from-literal=username='gitlab+deploy-token-20' --from-literal=password='lolpassword' --output yaml | yq eval '.metadata.labels.["argocd.argoproj.io/secret-type"]="repository"' - | yq eval '.metadata.annotations.["sealedsecrets.bitnami.com/managed"]="true"' - | yq eval '.metadata.annotations.["managed-by"]="argocd.argoproj.io"' - | kubeseal --controller-namespace system --controller-name sealed-secrets --format yaml - > argocdrepo-myreponame.yaml
+  kubectl create secret generic sample-git --namespace argocd --dry-run=client --from-literal=type='git' --from-literal=name='sample-git' --from-literal=url=https://gitlab.com/Obmondo/myreponame.git --from-literal=username='gitlab+deploy-token-20' --from-literal=password='lolpassword' --output yaml | yq eval '.metadata.labels.["argocd.argoproj.io/secret-type"]="repository"' - | yq eval '.metadata.annotations.["sealedsecrets.bitnami.com/managed"]="true"' - | yq eval '.metadata.annotations.["managed-by"]="argocd.argoproj.io"' - | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml - > argocdrepo-myreponame.yaml
   ```
 
 ### Important - verify
@@ -87,7 +91,8 @@ must add an annotation to the existing secret:
 sealedsecrets.bitnami.com/managed: "true"
 ```
 
-and then restart sealed-secrets pod in kube-system to make it do its job (it has already given up at this point).
+and then restart the sealed-secrets controller pod (in its namespace — see above) to make it do its job (it has
+already given up at this point).
 
 ## Important Considerations
 
@@ -144,8 +149,8 @@ kubectl create secret generic example\
  --from-literal=password="super_secret_pass" \
  --from-literal=access-token="0123abcDEF" -o yaml | \
  kubeseal \
- --controller-namespace system \
- --controller-name sealed-secrets \
+ --controller-namespace sealed-secrets \
+ --controller-name sealed-secrets-controller \
  --namespace test -o yaml \
  --merge-into sealedSecret.yaml
 ```
@@ -161,7 +166,7 @@ We are basically backing up all the tls.crt & tls.key files of the cluster local
 
 ```sh
 # This would get all the tls secrets in the cluster from all the name spaces.
-kubectl get secrets -n system -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
+kubectl get secrets -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
 ```
 
 This would backup the ``tls.crt`` & ``tls.key`` in a yaml file locally.
@@ -179,12 +184,12 @@ kubectl apply -f backup_key.yml
 
 Run the commands from the velero pod in the cluster .
 
-We are backing up the system namespace which contains the sealed secrets if there is no shedule backup already present.
+We are backing up the sealed-secrets namespace which contains the sealed secrets if there is no shedule backup already present.
 If there is sheduled backup already present skip this command.
 
 ```sh
-# This would create backup of the sealesecret pod in system namespace.
-velero backup create <backup-name> --include-namespaces system --include-resources pods --selector sealedsecrets.bitnami.com/sealed-secrets-key=active
+# This would back up the sealing keys in the sealed-secrets namespace.
+velero backup create <backup-name> --include-namespaces sealed-secrets --include-resources secrets --selector sealedsecrets.bitnami.com/sealed-secrets-key=active
 ```
 
 Assuming we already have scheduled backup .
@@ -197,17 +202,22 @@ velero get backups
 Restore the backup with the name that is created/exists.
 
 ```sh
-velero restore create <restore-name> --include-namespaces system --include-resources pods --selector sealedsecrets.bitnami.com/sealed-secrets-key=active --from-backup <backup-name>
+velero restore create <restore-name> --include-namespaces sealed-secrets --include-resources secrets --selector sealedsecrets.bitnami.com/sealed-secrets-key=active --from-backup <backup-name>
 ```
 
 #### CronJob
 
-Backup sealed secrets via [cronjob](./templates/cronjob.yaml)
+Backup sealed secrets via [cronjob](./templates/cronjob.yaml). Controlled by `backup.enabled` / `backup.schedule` /
+`backup.provider` in values.yaml.
 
 ### Backup Setup on aws
 
 Create the s3 bucket
 
 ```sh
-aws s3api create-bucket --bucket kbm-sealed-secrets-backups --region eu-west-1 --endpoint-url=https://s3.obmondo.com
+aws s3api create-bucket --bucket my-sealed-secrets-backups --region eu-west-1 --endpoint-url=https://s3.example.com
 ```
+
+## Docs
+
+- [Backup & Restore overview](../../docs/operations/backup-restore.md) — how this fits into the broader DR strategy.

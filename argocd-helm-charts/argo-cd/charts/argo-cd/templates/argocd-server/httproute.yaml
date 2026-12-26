@@ -1,4 +1,4 @@
-{{- if .Values.server.httproute.enabled -}}
+{{- if and (include "argo-cd.server.enabled" .) .Values.server.httproute.enabled -}}
 {{- $fullName := include "argo-cd.server.fullname" . -}}
 {{- $insecure := index .Values.configs.params "server.insecure" | toString -}}
 {{- $servicePort := eq $insecure "true" | ternary .Values.server.service.servicePortHttp .Values.server.service.servicePortHttps -}}
@@ -18,12 +18,24 @@ metadata:
   {{- end }}
 spec:
   parentRefs:
-    {{- with .Values.server.httproute.parentRefs }}
-      {{- toYaml . | nindent 4 }}
+    {{- if .Values.server.httproute.parentRefs }}
+    {{- toYaml .Values.server.httproute.parentRefs | nindent 4 }}
+    {{- else if .Values.server.listenerset.enabled }}
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: {{ $fullName }}
+      namespace: {{ include "argo-cd.namespace" . }}
+      {{- $listenerNames := list }}
+      {{- range .Values.server.listenerset.listeners }}
+      {{- $listenerNames = append $listenerNames .name }}
+      {{- end }}
+      {{- if or (not .Values.server.listenerset.listeners) (has .Values.server.listenerset.listenerName $listenerNames) }}
+      sectionName: {{ .Values.server.listenerset.listenerName }}
+      {{- end }}
     {{- end }}
-  {{- with .Values.server.httproute.hostnames }}
+  {{- if .Values.server.httproute.hostnames }}
   hostnames:
-    {{- toYaml . | nindent 4 }}
+    {{- toYaml .Values.server.httproute.hostnames | nindent 4 }}
   {{- end }}
   rules:
   {{- range .Values.server.httproute.rules }}

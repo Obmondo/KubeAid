@@ -1,0 +1,97 @@
+suite: azure kubeadm (self-managed control plane)
+templates:
+  - "*.yaml"
+release:
+  name: demo
+chart:
+  version: 1.0.0
+  appVersion: 1.0.0
+values:
+  - ../values.example.kubeadm.yaml
+set:
+  global.clusterName: demo
+  global.kubernetes.version: v1.36.0
+  global.enableClusterAutoscaler: true
+  global.additionalUsers: []
+  global.kubeaid.repo: https://github.com/Obmondo/KubeAid
+  global.kubeaid.version: ""
+tests:
+  - it: renders the control plane args as v1beta2 {name, value} lists
+    template: kubeadmControlPlane.yaml
+    asserts:
+      - equal:
+          path: apiVersion
+          value: controlplane.cluster.x-k8s.io/v1beta2
+      - contains:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer.extraArgs
+          content:
+            name: service-account-issuer
+            value: https://demooidc.blob.core.windows.net/demo
+      - contains:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.controllerManager.extraArgs
+          content:
+            name: cluster-name
+            value: demo
+      - equal:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.etcd.local.extraArgs
+          value:
+            - name: quota-backend-bytes
+              value: "8589934592"
+      - equal:
+          path: spec.kubeadmConfigSpec.initConfiguration.nodeRegistration.kubeletExtraArgs
+          value:
+            - name: anonymous-auth
+              value: "false"
+            - name: cloud-provider
+              value: external
+      - equal:
+          path: spec.kubeadmConfigSpec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          value:
+            - name: anonymous-auth
+              value: "false"
+            - name: cloud-provider
+              value: external
+
+  - it: doesn't pass kube-apiserver the cloud-provider flag Kubernetes 1.33 removed
+    template: kubeadmControlPlane.yaml
+    asserts:
+      - notContains:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer.extraArgs
+          content:
+            name: cloud-provider
+            value: external
+
+  - it: moves the 20m control-plane timeout to the v1beta2 timeouts
+    template: kubeadmControlPlane.yaml
+    asserts:
+      - equal:
+          path: spec.kubeadmConfigSpec.initConfiguration.timeouts.controlPlaneComponentHealthCheckSeconds
+          value: 1200
+      - equal:
+          path: spec.kubeadmConfigSpec.joinConfiguration.timeouts.controlPlaneComponentHealthCheckSeconds
+          value: 1200
+      - notExists:
+          path: spec.kubeadmConfigSpec.clusterConfiguration.apiServer.timeoutForControlPlane
+
+  - it: references the control-plane AzureMachineTemplate under machineTemplate.spec
+    template: kubeadmControlPlane.yaml
+    asserts:
+      - equal:
+          path: spec.machineTemplate.spec.infrastructureRef
+          value:
+            apiGroup: infrastructure.cluster.x-k8s.io
+            kind: AzureMachineTemplate
+            name: demo-control-plane
+      - notExists:
+          path: spec.machineTemplate.infrastructureRef
+
+  - it: renders worker kubelet args as a v1beta2 list
+    template: kubeadmConfigTemplate.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.joinConfiguration.nodeRegistration.kubeletExtraArgs
+          value:
+            - name: anonymous-auth
+              value: "false"
+            - name: cloud-provider
+              value: external

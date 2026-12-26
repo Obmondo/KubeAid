@@ -19,8 +19,9 @@ fullnameOverride: ""
 image:
   name: stakater/reloader
   repository: ghcr.io/stakater/reloader
-  tag: v1.4.19
+  tag: v1.4.25
   # digest: sha256:1234567
+  # repository, tag and digest are rendered with tpl, so they may reference other values.
   pullPolicy: IfNotPresent
 
 reloader:
@@ -45,8 +46,24 @@ reloader:
   logFormat: "" # json
   logLevel: info # Log level to use (trace, debug, info, warning, error, fatal and panic)
   watchGlobally: true
+  # Scoped mode: explicit list of namespaces to watch. When non-empty (and watchGlobally
+  # is false), Reloader watches exactly these namespaces and the chart creates a namespace
+  # scoped Role + RoleBinding in each one — no ClusterRole is created. The release namespace
+  # is always included automatically. Leave empty ([]) for the default single-namespace or
+  # global behavior controlled by watchGlobally.
+  # Accepts either a YAML list (e.g. ["team-a", "team-b"]) or a comma-separated string
+  # (e.g. "team-a,team-b")
+  namespaces: []
   # Set to true to enable leadership election allowing you to run multiple replicas
   enableHA: false
+  # Leader election timings, only applied when enableHA is true. Leave empty to keep the
+  # client-go defaults (leaseDuration 15s, renewDeadline 10s, retryPeriod 2s).
+  # leaseDuration must be a whole number of seconds and greater than renewDeadline, and
+  # renewDeadline must be greater than retryPeriod multiplied by the jitter factor (1.2).
+  leaderElection:
+    leaseDuration: ""
+    renewDeadline: ""
+    retryPeriod: ""
   # Set to true to enable pprof for profiling
   enablePProf: false
   enableCSIIntegration: false
@@ -135,7 +152,7 @@ reloader:
     labels:
       provider: stakater
       group: com.stakater.platform
-      version: v1.4.19
+      version: v1.4.25
     # Support for extra environment variables.
     env:
       # Open supports Key value pair as environment variables.
@@ -183,6 +200,10 @@ reloader:
     pod:
       annotations: {}
     priorityClassName: ""
+    # Set the runtimeClassName for the pod
+    runtimeClassName: ""
+    # Set the schedulerName for the pod
+    schedulerName: ""
     # imagePullSecrets:
     #   - name: myregistrykey
 
@@ -197,6 +218,11 @@ reloader:
     # labels: {}
     # annotations: {}
     # port: 9090
+    # For IPv4 and IPv6 dual stack support.
+    # Specify the IP family policy for the service. Supported values are SingleStack, PreferDualStack, and RequireDualStack.
+    # ipFamilyPolicy: "SingleStack"
+    # Specify the IP protocol family or dual-stack preference for the service. Supported values: ["IPv4"], ["IPv6"], ["IPv4","IPv6"], or ["IPv6","IPv4"].
+    # ipFamilies: ["IPv4"]
 
   rbac:
     enabled: true
@@ -334,7 +360,15 @@ reloader:
     # - podSelector:
     #     matchLabels:
     #       app.kubernetes.io/name: prometheus
+    # Deprecated: use reloader.netpol.egress with custom to blocks instead
     to: []
+    egress:
+      - ports:
+          - port: 443
+            protocol: TCP
+      #   to:
+      #     - ipBlock:
+      #         cidr: 0.0.0.0/0
 
   # Enable vertical pod autoscaler
   verticalPodAutoscaler:

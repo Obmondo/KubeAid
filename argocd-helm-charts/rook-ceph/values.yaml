@@ -9,7 +9,42 @@ rook-ceph:
       cpu: 500m
       memory: 200Mi
 
+  csi:
+    cephcsi:
+      # v3.17.0 fails every attach and snapshot against a rotated CephX key with
+      # "rados: ret=-22" (Malformed input). Drop this override once the vendored
+      # chart ships v3.17.1 or newer by default.
+      tag: v3.17.1
+
 rook-ceph-cluster:
+  # Ceph Tentacle. 34.0.1 pinned Squid (v19.2.7) for two Tentacle OSD bugs that are handled now:
+  # Rook >= 1.21.0 keeps the OSD activate `lvs` scan off krbd devices (rook/rook#18489), and
+  # v20.2.5 fixes the crash on partitions under 4 KiB (ceph/ceph#69971). That pin downgraded
+  # every cluster already on v20; Rook does not refuse a downgrade, and the older mons cannot
+  # read Tentacle's on-disk format. A cluster still on Squid sets `tag: v19.2.7` until it upgrades.
+  cephImage:
+    tag: v20.2.5
+
+  # Velero selects a snapshot class by this label plus a driver match. Without a
+  # class for a driver in use, every backup touching such a PVC errors with
+  # "failed to get VolumeSnapshotClass for provisioner ...", leaving the backup
+  # PartiallyFailed - which backup-exporter does not count, so VeleroBackupMissing
+  # never clears. isDefault stays false so an existing default class is not
+  # displaced; clusters that want one can override it.
+  cephBlockPoolsVolumeSnapshotClass:
+    enabled: true
+    name: velero-snapshot-rbd
+    isDefault: false
+    deletionPolicy: Retain
+    labels:
+      velero.io/csi-volumesnapshot-class: "true"
+  cephFileSystemVolumeSnapshotClass:
+    enabled: true
+    name: velero-snapshot-cephfs
+    isDefault: false
+    deletionPolicy: Retain
+    labels:
+      velero.io/csi-volumesnapshot-class: "true"
   monitoring:
     enabled: false
 
@@ -31,23 +66,28 @@ rook-ceph-cluster:
         requests:
           cpu: "1000m"
           memory: "512Mi"
+      # No cpu limit on purpose: the mon idles around 50m but bursts on map
+      # updates, and a 200m limit kept it throttled 20-30% of the time.
+      # Upstream rook sets no mon cpu limit either.
+      # Memory as upstream rook: Ceph autotunes the mon's caches towards
+      # mon_memory_target (2 GiB by default; rook does not set it), so a lower
+      # limit ends in an OOM kill. At 512Mi all three mons were killed together.
       mon:
         limits:
-          cpu: "200m"
-          memory: "512Mi"
+          memory: "2Gi"
         requests:
           cpu: "200m"
-          memory: "200Mi"
+          memory: "1Gi"
       osd:
         limits:
           memory: "1500Mi"
         requests:
           cpu: "500m"
           memory: "1500Mi"
-      prepareosod:
-        limits:
-          cpu: "100m"
-          memory: "50Mi"
+      # No limits here on purpose: the OSD prepare job is a one-time memory burst
+      # that must not be OOM-killed, and upstream suggests 1200Mi-2Gi if a
+      # LimitRange forces you to set one. cf. rook/rook#11103
+      prepareosd:
         requests:
           cpu: "100m"
           memory: "50Mi"
@@ -88,6 +128,56 @@ rook-ceph-cluster:
       # block eviction of OSDs by default and unblock them safely when drains are detected.
       managePodBudgets: false
 
+    # CephX key rotation strands live kernel mounts: krbd and kcephfs hold the key
+    # they mapped with, so dropping the prior key makes every existing mount fail
+    # authentication and hang in uninterruptible D state, recoverable only by
+    # rebooting the node. Keep the prior key and keep rotation opt-in.
+    #
+    # keepPriorKeyCountMax exists only on csi in the CephCluster CRD -- daemon and
+    # rbdMirrorPeer accept keyGeneration, keyRotationPolicy and keyType only. That
+    # is fine: only the csi keys are consumed by in-kernel clients, so only they can
+    # strand a mount. Rook restarts the daemons it re-keys.
+    #
+    # aes256k replaces the aes cipher that Ceph 20.2.4 flags as insecure. With
+    # keyRotationPolicy Disabled a keyType change never re-keys anything (Rook
+    # ShouldRotateCephxKeys returns early), so pinning it is documentation of the
+    # desired cipher, not a safety net.
+    #
+    # csi.keyType is the one with a node requirement: those keys are consumed by
+    # the kernel clients, so aes256k needs kernel 7.0+, i.e. Ubuntu 26.04 or newer,
+    # on every node. Override it to aes on clusters with older nodes. daemon and
+    # rbdMirrorPeer keys are used only by userspace Ceph daemons and have no such
+    # requirement.
+    #
+    # daemon.keyType stays UNSET on purpose. Rook 1.20.7 (pkg/operator/ceph/
+    # cluster/mon/spec.go:403) passes --mon-auth-emergency-allowed-ciphers to
+    # every mon whenever daemon.keyType is set, whatever allowedCiphers says, and
+    # Ceph 20.2.4 answers with AUTH_EMERGENCY_CIPHERS_SET (HEALTH_WARN, ArgoCD
+    # Degraded). csi.keyType and rbdMirrorPeer.keyType do not trigger the flag.
+    # Helm cannot null a subchart default from a values override, so do not add
+    # a daemon.keyType default here; clusters that need one set it themselves.
+    #
+    # allowedCiphers restricts what the mons accept (auth_allowed_ciphers). With
+    # daemon.keyType unset, Rook sets it via CLI after the mons are running.
+    #
+    # It pairs with csi.keyType: a cluster that overrides that to aes MUST widen this
+    # to [aes, aes256k] as well, or it locks out its own CSI keys. Before adopting
+    # this on an existing cluster, verify no entity still holds an aes key -- see
+    # README.md, an excluded cipher locks out mon. and client.admin with no way back.
+    security:
+      cephx:
+        allowedCiphers:
+          - aes256k
+        csi:
+          keyRotationPolicy: Disabled
+          keepPriorKeyCountMax: 1
+          keyType: aes256k
+        daemon:
+          keyRotationPolicy: Disabled
+        rbdMirrorPeer:
+          keyRotationPolicy: Disabled
+          keyType: aes256k
+
   # NOTE copied from rook-ceph-cluster/values.yaml file
   # Since we cannot really overwrite the resource usage
   cephFileSystems:
@@ -106,12 +196,22 @@ rook-ceph-cluster:
         metadataServer:
           activeCount: 1
           activeStandby: true
+          # The MDS is sized against mds_cache_memory_limit, which Ceph defaults
+          # to 4Gi. The cache limit is a soft target the daemon routinely
+          # overshoots, so the container needs headroom above it - Ceph's own
+          # guidance is to keep the cache well under the container limit. At the
+          # 700Mi this used to be, the MDS reached up:active and was then
+          # OOMKilled within seconds, taking CephFS provisioning down with it
+          # (ProvisioningFailed / DeadlineExceeded on every new PVC) and leaving
+          # the filesystem with no standby.
+          #
+          # Lower this only together with mds_cache_memory_limit.
           resources:
             limits:
-              memory: "700Mi"
+              memory: "4Gi"
             requests:
               cpu: "200m"
-              memory: "500Mi"
+              memory: "2Gi"
           priorityClassName: system-cluster-critical
       storageClass:
         enabled: true
@@ -199,6 +299,11 @@ ceph-csi-drivers:
     # from rook-ceph-cluster point at <operatorNamespace>.<driver>.csi.ceph.com.
     rbd:
       name: rook-ceph.rbd.csi.ceph.com
+      # The subchart defaults RBD to "none", which leaves the csi-snapshotter
+      # sidecar out of the RBD controller. VolumeSnapshots of RBD PVCs then never
+      # get a snapshot handle, and Velero's CSI backups wait on them until they
+      # time out. cephfs already defaults to volumeSnapshot.
+      snapshotPolicy: volumeSnapshot
     cephfs:
       name: rook-ceph.cephfs.csi.ceph.com
     nfs:

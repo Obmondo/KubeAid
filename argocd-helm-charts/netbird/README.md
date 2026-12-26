@@ -16,9 +16,9 @@ the same Keycloak realm via OIDC. The realm needs a specific set of clients,
 one client scope, an audience mapper, and one service-account role grant
 before NetBird Mgmt and `kubelogin` will work.
 
-When `kubeaid-cli` is run with `cluster.keycloak.mode: managed`, it creates
+When ClusterAid is run with `cluster.keycloak.mode: managed`, it creates
 all of this automatically through the Keycloak admin API. **In `mode: external`
-(or when not using `kubeaid-cli` at all) the realm has to be configured by
+(or when not using ClusterAid at all) the realm has to be configured by
 hand** — replicate the resources below in your existing Keycloak.
 
 NetBird's own [Keycloak IdP guide](https://docs.netbird.io/selfhosted/identity-providers#keycloak)
@@ -37,6 +37,8 @@ docs don't include.
 For `netbird-client`:
 
 - **Valid Redirect URIs**: `https://<netbird-mgmt-host>/*` (e.g. `https://vpn.example.com/*`)
+  and `http://localhost:53000` (the PKCE callback the NetBird mobile and desktop
+  apps listen on; it must match `pkceAuthorizationFlow.providerConfig.redirectURLs`)
 - **Web Origins**: `https://<netbird-mgmt-host>`
 
 For `netbird-backend`:
@@ -45,8 +47,8 @@ For `netbird-backend`:
 - **Direct Access Grants Enabled**: off
 - **Service Accounts Enabled**: on (required — its auto-created
   service-account user is what gets the `view-users` role below)
-- Copy the generated **Client Secret** into the NetBird Mgmt values
-  (`netbird.management.idpManagerConfig.clientSecret`).
+- Copy the generated **Client Secret** into the `idpClientMgmtSecret` key of the
+  `netbird` Secret.
 
 For `kubernetes-<cluster-name>`:
 
@@ -90,30 +92,126 @@ can resolve user identities through Keycloak's admin API:
 Without this grant NetBird Mgmt logs `unable to get keycloak token,
 statusCode 401` (see Troubleshooting below).
 
-### Set Up Ingress for Netbird Services
+### Set up the management config
 
-This will use gRPC protocol.
+The chart builds `management.json` from `netbird.backend.split.management.config`.
+KubeAid sets what is the same on all clusters. A cluster sets only its own host
+and Keycloak realm:
 
 ```yaml
 netbird:
-  <service-name>:
-    service:
-      port: <service-port>
-    ingress:
-      enabled: true
-      annotations:
-        traefik.ingress.kubernetes.io/service.serversscheme: h2c
-      className: traefik-cert-manager
-      tls:
-        - hosts:
-            - vpn.example.com
-          secretName: vpn.example.com
-      hosts:
-        - host: vpn.example.com
-          paths:
-            - path: <ingress-path>
-              pathType: ImplementationSpecific
+  backend:
+    split:
+      management:
+        config:
+          relay:
+            addresses:
+              - rels://vpn.example.com:443/relay
+          signal:
+            uri: vpn.example.com:443
+          httpConfig:
+            oidcConfigEndpoint: https://keycloak.example.com/auth/realms/netbird/.well-known/openid-configuration
+          idpManagerConfig:
+            clientConfig:
+              tokenEndpoint: https://keycloak.example.com/auth/realms/netbird/protocol/openid-connect/token
+            extraConfig:
+              AdminEndpoint: https://keycloak.example.com/auth/admin/realms/netbird
 ```
+
+NetBird reads the other Keycloak URLs from `oidcConfigEndpoint` when it starts.
+
+A missing or mistyped key gives no error, and keeps the `example.com` value.
+Render the chart with your values and search the output for `example.com`. It
+must not be there.
+
+### Set Up Ingress for Netbird Services
+
+Management and signal use gRPC, so Traefik needs the `h2c` annotation on their
+gRPC Services. The chart sets it. A cluster sets its own class, TLS and hosts:
+
+```yaml
+netbird:
+  backend:
+    split:
+      management:
+        ingress:
+          grpc:
+            className: traefik-cert-manager
+            tls:
+              - hosts:
+                  - vpn.example.com
+                secretName: vpn.example.com
+            hosts:
+              - host: vpn.example.com
+                paths:
+                  - path: /management
+                    pathType: ImplementationSpecific
+```
+
+Set the same keys on `management.ingress.http` (path `/api`),
+`signal.ingress.grpc` (path `/signalexchange`), `relay.ingress` (path `/relay`)
+and `netbird.dashboard.ingress` (path `/`).
+
+### STUN/TURN (coturn) networking
+
+coturn is deployed as a DaemonSet on the host network, so every node serves
+UDP `3478` (STUN/TURN), UDP/TCP `5349` (TLS) and the relay range `61000-63000`
+on its own public IP. This is not a preference: a TURN allocation is a
+dynamically chosen UDP port, and no Service type can publish a port range.
+Fronting coturn with a NodePort Service instead leaves nothing listening on
+3478, and every peer falls back to the relay with `Connection type: Relayed`.
+
+What has to be true for it to work:
+
+- The `stun.`/`turn.` DNS records resolve to the public IPs of nodes that run a
+  coturn pod. The URIs themselves come from the `stunServer`/`turnServer` keys
+  of the `netbird` secret (`netbird.backend.split.management.envFromSecret`) and
+  are substituted into `netbird.backend.split.management.config`.
+- UDP `3478`, `5349` and `61000-63000` are open to those IPs in the provider
+  firewall, and in the cluster host firewall policy if one is enforced.
+- If those nodes are tainted — control planes usually are — set
+  `coturn.deployment.tolerations`. A DaemonSet with no matching toleration
+  schedules nowhere and STUN/TURN stops answering entirely.
+- If a node reaches the internet through a floating or NAT'd address, add
+  `external-ip=<public-ip>/<private-ip>` to
+  `coturn.coturn.extraTurnserverConfiguration`; coturn otherwise advertises the
+  address it is bound to.
+
+The chart ships a `denied-peer-ip` deny list and `no-tcp-relay`, because
+`turnConfig.timeBasedCredentials` is `false` and every enrolled peer therefore
+holds the same static TURN credentials. Add the cluster's own node public IPs
+to that list per cluster — the chart cannot know them.
+
+### Upgrade from chart 1.x
+
+Chart 2.x moved the server values. Move the values of a cluster as follows:
+
+| Chart 1.x, under `netbird` | Chart 2.x, under `netbird.backend.split` |
+|---|---|
+| `management.configmap` (JSON) | `management.config`, see [Set up the management config](#set-up-the-management-config) |
+| `management.podCommand.args`, `--single-account-mode-domain` | `management.server.singleAccountModeDomain` |
+| `management.podCommand.args`, `--dns-domain` | `management.server.dnsDomain` |
+| `management.podCommand.args`, `--log-level` | `management.log.level` |
+| `management.ingressGrpc` | `management.ingress.grpc` |
+| `management.ingress` | `management.ingress.http` |
+| `signal.ingress` | `signal.ingress.grpc` |
+| `relay.env.NB_EXPOSED_ADDRESS` | `relay.config.exposedAddress` |
+| `relay.ingress` | `relay.ingress` |
+
+`netbird.dashboard` and `coturn` do not change. For keys that are not in the
+table, see the [upstream upgrade guide](https://github.com/netbirdio/helms/blob/netbird-v2.0.1/charts/netbird/README.md#upgrade-from-1x).
+
+Do not copy the JSON block. If a cluster changed other fields in it, set the same
+fields under `management.config`. The `netbird` Secret does not need the keys
+`idpServiceAccountUser` and `idpServiceAccountPassword` any more.
+
+**Change the values and the KubeAid version of the `netbird` Application in the
+same commit. Sync the root Application first, then `netbird`.** Chart 2.x does
+not render with the old keys. Chart 1.x ignores the new keys without an error,
+and moves the server to `vpn.example.com`.
+
+The `netbird-management-grpc` Service moves from port 33073 to port 80, and
+management no longer listens on 33073. Update your own routes, if you have any.
 
 ## Setup Netbird Client
 
@@ -200,10 +298,10 @@ unable to get keycloak token, statusCode 401
 
 **Solution:**
 
-- Set the log level to Debug for the netbird-management pod with `--log-level=debug` as the container arg
+- Set the log level of the netbird-management pod to debug with `netbird.backend.split.management.log.level: debug`
 - Check the pod logs about token not found
 - Check if the service account `netbird-backend` has the permission to `view-users` in Keycloak
-- Check if the `AdminEndpoint` in the IdPManagerConfig is correct `https://keycloak.example.com/auth/admin/realms/netbird`
+- Check if `idpManagerConfig.extraConfig.AdminEndpoint` is correct `https://keycloak.example.com/auth/admin/realms/netbird`
 
 Once this is correct, Netbird pod should be able to warm up the cache and fetch user IDs.
 
@@ -215,19 +313,19 @@ Show routing network with only netbird interface.
 
 ```sh
 $ ip route show table netbird   
-10.230.56.31 dev enableit-in 
-10.230.56.33 dev enableit-in 
-10.230.56.43 dev enableit-in 
-10.230.56.45 dev enableit-in 
-10.230.56.60 dev enableit-in 
-10.230.56.62 dev enableit-in 
+10.0.0.31 dev example-in 
+10.0.0.33 dev example-in 
+10.0.0.43 dev example-in 
+10.0.0.45 dev example-in 
+10.0.0.60 dev example-in 
+10.0.0.62 dev example-in 
 ```
 
 #### Check which IP will route to which interface
 
 ```sh
-$ ip route get 10.230.56.60
-10.230.56.60 dev enableit-in table netbird src 100.108.22.129 uid 1000 
+$ ip route get 10.0.0.60
+10.0.0.60 dev example-in table netbird src 100.64.0.10 uid 1000 
     cache 
 ```
 
@@ -239,17 +337,17 @@ $ ip route get 10.230.56.60
     $ tcpdump -i wt0
     tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
     listening on wt0, link-type RAW (Raw IP), snapshot length 262144 bytes
-    09:25:55.471331 IP sidharth-jawale.netbird.example.52214 > 10.230.56.60.25: Flags [S], seq 4130107208, win 64480, options [mss 1240,sackOK,TS val 1588962935 ecr 0,nop,wscale 7], length 0
-    09:25:55.477104 IP 10.230.56.60.25 > sidharth-jawale.netbird.example.52214: Flags [S.], seq 1275207684, ack 4130107209, win 8192, options [mss 1240,nop,wscale 8,sackOK,TS val 942730381 ecr 1588962935], length 0
-    09:25:55.705020 IP sidharth-jawale.netbird.example.52214 > 10.230.56.60.25: Flags [.], ack 1, win 504, options [nop,nop,TS val 1588963212 ecr 942730381], length 0
-    09:25:55.710578 IP 10.230.56.60.25 > sidharth-jawale.netbird.example.52214: Flags [P.], seq 1:118, ack 1, win 1026, options [nop,nop,TS val 942730613 ecr 1588963212], length 117: SMTP: 220 example-web01 Microsoft ESMTP MAIL Service, Version: 10.0.14393.4169 ready at  Mon, 22 Dec 2025 09:25:55 +0100 
-    09:25:55.964251 IP sidharth-jawale.netbird.example.52214 > 10.230.56.60.25: Flags [.], ack 118, win 504, options [nop,nop,TS val 1588963463 ecr 942730613], length 0
-    09:26:04.354941 IP sidharth-jawale.netbird.example.52214 > 10.230.56.60.25: Flags [P.], seq 1:7, ack 118, win 504, options [nop,nop,TS val 1588971809 ecr 942730613], length 6: SMTP: quit
-    09:26:04.360327 IP 10.230.56.60.25 > sidharth-jawale.netbird.example.52214: Flags [P.], seq 118:180, ack 7, win 1026, options [nop,nop,TS val 942739253 ecr 1588971809], length 62: SMTP: 221 2.0.0 example-web01 Service closing transmission channel
-    09:26:04.360341 IP 10.230.56.60.25 > sidharth-jawale.netbird.example.52214: Flags [F.], seq 180, ack 7, win 1026, options [nop,nop,TS val 942739253 ecr 1588971809], length 0
-    09:26:04.674374 IP sidharth-jawale.netbird.example.52214 > 10.230.56.60.25: Flags [.], ack 180, win 504, options [nop,nop,TS val 1588972168 ecr 942739253], length 0
-    09:26:04.675017 IP sidharth-jawale.netbird.example.52214 > 10.230.56.60.25: Flags [F.], seq 7, ack 181, win 504, options [nop,nop,TS val 1588972168 ecr 942739253], length 0
-    09:26:04.680312 IP 10.230.56.60.25 > sidharth-jawale.netbird.example.52214: Flags [.], ack 8, win 1026, options [nop,nop,TS val 942739584 ecr 1588972168], length 0
+    09:25:55.471331 IP my-laptop.netbird.example.52214 > 10.0.0.60.25: Flags [S], seq 4130107208, win 64480, options [mss 1240,sackOK,TS val 1588962935 ecr 0,nop,wscale 7], length 0
+    09:25:55.477104 IP 10.0.0.60.25 > my-laptop.netbird.example.52214: Flags [S.], seq 1275207684, ack 4130107209, win 8192, options [mss 1240,nop,wscale 8,sackOK,TS val 942730381 ecr 1588962935], length 0
+    09:25:55.705020 IP my-laptop.netbird.example.52214 > 10.0.0.60.25: Flags [.], ack 1, win 504, options [nop,nop,TS val 1588963212 ecr 942730381], length 0
+    09:25:55.710578 IP 10.0.0.60.25 > my-laptop.netbird.example.52214: Flags [P.], seq 1:118, ack 1, win 1026, options [nop,nop,TS val 942730613 ecr 1588963212], length 117: SMTP: 220 example-web01 Microsoft ESMTP MAIL Service, Version: 10.0.14393.4169 ready at  Mon, 22 Dec 2025 09:25:55 +0100 
+    09:25:55.964251 IP my-laptop.netbird.example.52214 > 10.0.0.60.25: Flags [.], ack 118, win 504, options [nop,nop,TS val 1588963463 ecr 942730613], length 0
+    09:26:04.354941 IP my-laptop.netbird.example.52214 > 10.0.0.60.25: Flags [P.], seq 1:7, ack 118, win 504, options [nop,nop,TS val 1588971809 ecr 942730613], length 6: SMTP: quit
+    09:26:04.360327 IP 10.0.0.60.25 > my-laptop.netbird.example.52214: Flags [P.], seq 118:180, ack 7, win 1026, options [nop,nop,TS val 942739253 ecr 1588971809], length 62: SMTP: 221 2.0.0 example-web01 Service closing transmission channel
+    09:26:04.360341 IP 10.0.0.60.25 > my-laptop.netbird.example.52214: Flags [F.], seq 180, ack 7, win 1026, options [nop,nop,TS val 942739253 ecr 1588971809], length 0
+    09:26:04.674374 IP my-laptop.netbird.example.52214 > 10.0.0.60.25: Flags [.], ack 180, win 504, options [nop,nop,TS val 1588972168 ecr 942739253], length 0
+    09:26:04.675017 IP my-laptop.netbird.example.52214 > 10.0.0.60.25: Flags [F.], seq 7, ack 181, win 504, options [nop,nop,TS val 1588972168 ecr 942739253], length 0
+    09:26:04.680312 IP 10.0.0.60.25 > my-laptop.netbird.example.52214: Flags [.], ack 8, win 1026, options [nop,nop,TS val 942739584 ecr 1588972168], length 0
     ^C
     11 packets captured
     11 packets received by filter
@@ -261,9 +359,9 @@ $ ip route get 10.230.56.60
     > Ensure the masquerade toggle is enabled to allow netbird to update the nftables accordingly.
 
     ```sh
-    $ telnet 10.230.56.60 25
-    Trying 10.230.56.60...
-    Connected to 10.230.56.60.
+    $ telnet 10.0.0.60 25
+    Trying 10.0.0.60...
+    Connected to 10.0.0.60.
     Escape character is '^]'.
     220 example-web01 Microsoft ESMTP MAIL Service, Version: 10.0.14393.4169 ready at  Mon, 22 Dec 2025 09:25:55 +0100 
     quit
@@ -281,25 +379,25 @@ table ip netbird {
  set nb0000722 {
   type ipv4_addr
   flags dynamic
-  elements = { 100.108.22.129, 100.108.200.32 }
+  elements = { 100.64.0.10, 100.64.0.11 }
  }
 
  set nb0000757 {
   type ipv4_addr
   flags dynamic
-  elements = { 100.108.22.129, 100.108.200.32 }
+  elements = { 100.64.0.10, 100.64.0.11 }
  }
 
  set nb0000886 {
   type ipv4_addr
   flags dynamic
-  elements = { 100.108.22.129, 100.108.200.32 }
+  elements = { 100.64.0.10, 100.64.0.11 }
  }
 
  set nb-dccc54ad {
   type ipv4_addr
   flags interval
-  elements = { 100.108.22.129, 100.108.200.32 }
+  elements = { 100.64.0.10, 100.64.0.11 }
  }
 
  chain netbird-rt-fwd {
@@ -307,9 +405,9 @@ table ip netbird {
   ip saddr @nb-dccc54ad ip daddr 192.168.4.0/24 tcp dport 25 counter packets 0 bytes 0 accept
   ip saddr @nb-dccc54ad ip daddr 192.168.4.0/24 tcp dport 8089 counter packets 0 bytes 0 accept
   ip saddr @nb-dccc54ad ip daddr 192.168.4.0/24 tcp dport 53 counter packets 0 bytes 0 accept
-  ip saddr @nb-dccc54ad ip daddr 10.230.56.33 tcp dport 25 counter packets 7 bytes 420 accept
-  ip saddr @nb-dccc54ad ip daddr 10.230.56.33 tcp dport 8089 counter packets 0 bytes 0 accept
-  ip saddr @nb-dccc54ad ip daddr 10.230.56.33 tcp dport 53 counter packets 0 bytes 0 accept
+  ip saddr @nb-dccc54ad ip daddr 10.0.0.33 tcp dport 25 counter packets 7 bytes 420 accept
+  ip saddr @nb-dccc54ad ip daddr 10.0.0.33 tcp dport 8089 counter packets 0 bytes 0 accept
+  ip saddr @nb-dccc54ad ip daddr 10.0.0.33 tcp dport 53 counter packets 0 bytes 0 accept
  }
 
  chain netbird-rt-postrouting {
@@ -329,8 +427,8 @@ table ip netbird {
 
  chain netbird-mangle-prerouting {
   type filter hook prerouting priority mangle; policy accept;
-  iifname != "wt0" ct state new ip saddr 10.230.56.33 meta mark set 0x0001bd22
-  iifname "wt0" ct state new ip daddr 10.230.56.33 meta mark set 0x0001bd21
+  iifname != "wt0" ct state new ip saddr 10.0.0.33 meta mark set 0x0001bd22
+  iifname "wt0" ct state new ip daddr 10.0.0.33 meta mark set 0x0001bd21
   iifname != "wt0" ct state new ip saddr 192.168.4.0/24 meta mark set 0x0001bd22
   iifname "wt0" ct state new ip daddr 192.168.4.0/24 meta mark set 0x0001bd21
   iifname "wt0" ct state new ct mark set 0x0001bd10

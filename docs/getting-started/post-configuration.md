@@ -8,7 +8,7 @@ These steps are **the same for all providers**.
 ### Check Cluster Status
 
 ```bash
-export KUBECONFIG=./outputs/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 
 # Verify cluster info
 kubectl cluster-info
@@ -28,6 +28,11 @@ All nodes should show `Ready` status and all pods should be `Running` or `Comple
 
 KubeAid deploys several web interfaces for managing and monitoring your cluster.
 
+> **VPN-type clusters** (`cluster.type: vpn`, with NetBird/Keycloak): the public kube-apiserver load balancer is
+> disabled after bootstrap and cluster access moves to the NetBird mesh. Follow the
+> [post-bootstrap operator guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md)
+> instead of the generic kubeconfig flow on this page.
+
 ### ArgoCD Dashboard
 
 ArgoCD provides GitOps-based application management.
@@ -36,14 +41,14 @@ ArgoCD provides GitOps-based application management.
 # Get ArgoCD URL
 kubectl get ingress -n argocd
 
-# Get admin password (if not set in secrets.yaml)
+# Get admin password
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
 ```
 
 **Default credentials:**
 
 - Username: `admin`
-- Password: Set in your `secrets.yaml` or retrieve from the secret above
+- Password: retrieved from the `argocd-initial-admin-secret` Kubernetes secret, as shown above
 
 ### Grafana Dashboard
 
@@ -85,16 +90,26 @@ kubectl -n kube-system exec -it ds/cilium -- cilium status
 ### Check Sealed Secrets Controller
 
 ```bash
-kubectl get pods -n kube-system -l name=sealed-secrets-controller
+kubectl get pods -n sealed-secrets -l app.kubernetes.io/name=sealed-secrets
 ```
+
+### Check Backup Health
+
+If disaster recovery is configured, verify backup health (CNPG and Velero) as reported by backup-exporter:
+
+```bash
+clusteraid backup status
+```
+
+See the [backup status guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/backup-status.md) for details.
 
 ## Step 4: Configure DNS (If Applicable)
 
 If you're using custom domains for your cluster services, configure DNS records to point to your ingress load balancer:
 
 ```bash
-# Get the external IP/hostname of your ingress
-kubectl get svc -n ingress-nginx
+# Get the external IP/hostname of your ingress (KubeAid deploys Traefik by default)
+kubectl get svc -n traefik
 ```
 
 Create DNS records (A or CNAME) for:
@@ -111,16 +126,18 @@ KubeAid uses Sealed Secrets for secure secret management. Secrets are encrypted 
 
 ```bash
 # Create a regular secret
-kubectl create secret generic my-secret \
+kubectl create secret generic my-secret --namespace my-app \
   --from-literal=username=myuser \
   --from-literal=password=mypassword \
   --dry-run=client -o yaml > my-secret.yaml
 
-# Seal the secret
-kubeseal --format yaml < my-secret.yaml > my-sealed-secret.yaml
+# Seal it into your kubeaid-config repository
+mkdir -p k8s/<cluster-name>/sealed-secrets/my-app
+kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+  --format yaml < my-secret.yaml > k8s/<cluster-name>/sealed-secrets/my-app/my-secret.yaml
+rm my-secret.yaml
 
-# Apply the sealed secret
-kubectl apply -f my-sealed-secret.yaml
+# Commit and push; the secrets ArgoCD app applies it
 ```
 
 ### Where Secrets Are Stored
@@ -128,28 +145,30 @@ kubectl apply -f my-sealed-secret.yaml
 Sealed secrets should be committed to your `kubeaid-config` repository:
 
 ```text
-k8s/<cluster-name>/sealed-secrets/<namespace>/<secret-name>.json
+k8s/<cluster-name>/sealed-secrets/<namespace>/<secret-name>.yaml
 ```
 
 ## Step 6: Configure Updates
 
-To receive feature and security updates for KubeAid:
+Obmondo publishes KubeAid feature and security updates as
+[release tags](https://github.com/Obmondo/KubeAid/releases). How they reach you depends on which repository your
+ArgoCD Applications point at:
 
-### Option A: Automatic Updates (Recommended)
+- **The Obmondo repository directly** (the default): nothing to configure - new release tags are available as soon
+  as they are published.
+- **Your own fork**: pull upstream releases into it yourself:
 
-Grant write access to your repositories to the GitHub user `obmondo-pushupdate-user`.
+  ```bash
+  cd /path/to/your/kubeaid-fork
+  git remote add upstream https://github.com/Obmondo/KubeAid.git
+  git fetch upstream --tags
+  git merge upstream/master
+  git push origin master --tags
+  ```
 
-### Option B: Manual Updates
-
-Pull updates manually from the upstream KubeAid repository:
-
-```bash
-cd /path/to/your/kubeaid-fork
-git remote add upstream https://github.com/Obmondo/KubeAid.git
-git fetch upstream
-git merge upstream/main
-git push origin main
-```
+Either way, a new release tag changes nothing on the cluster by itself - your ArgoCD Applications pin the KubeAid
+repository to a release tag. To roll an update out, bump that pinned tag; see
+[Update KubeAid ArgoCD Apps](../operations/update-kubeaid-argocd-apps.md).
 
 ## Provider-Specific Notes
 
@@ -187,6 +206,9 @@ kubectl get pods -n kube-system -l app=kube2iam
 
 ### Log Locations
 
-- **Bootstrap logs:** `outputs/.log`
-- **Kubeconfig:** `outputs/kubeconfigs/clusters/main.yaml`
-- **Configuration files:** `outputs/configs/`
+Everything the CLI produces lives in the cluster's directory under `~/.config/clusteraid/<cluster>/`
+(on macOS: `~/Library/Application Support/clusteraid/<cluster>/`):
+
+- **Bootstrap logs:** `<cluster>/logs/` (one timestamped file per run)
+- **Kubeconfig:** `<cluster>/kubeconfigs/main.yaml`
+- **Configuration files:** `<cluster>/configs/`

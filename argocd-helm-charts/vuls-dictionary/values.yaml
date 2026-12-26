@@ -51,7 +51,7 @@ vulsExporter:
   enabled: false
   image:
     repository: ghcr.io/obmondo/vuls-exporter
-    tag: 1.2.0
+    tag: 1.3.4
     pullPolicy: IfNotPresent
   obmondo:
     url: ""
@@ -66,7 +66,6 @@ vulsExporter:
       cpu: 20m
       memory: 32Mi
     limits:
-      cpu: 50m
       memory: 64Mi
 
 # vuls2 unified database.
@@ -76,12 +75,18 @@ vuls2:
     repository: ghcr.io/vulsio/vuls-nightly-db
     tag: "0"
     pullPolicy: IfNotPresent
+  dbPath: /vuls-db/vuls.db
+  minDbSizeBytes: "5368709120"
+  # false lets the Vuls server download a newer database itself before a scan.
+  # The new file is written next to the old one, so the database volume must
+  # hold two copies.
+  skipUpdate: false
 
 vulsServer:
   enabled: true
   image:
     repository: vuls/vuls
-    tag: "v0.38.6"
+    tag: "v0.41.0"
     pullPolicy: IfNotPresent
   port: 5515
   resources:
@@ -89,9 +94,22 @@ vulsServer:
       cpu: 50m
       memory: 256Mi
     limits:
-      cpu: 100m
+      # we don't set CPU limits because usage spike often times stays unpredictable
+      # as observed in one of our customers
       memory: 512Mi
+  resultsDir: /vuls/results
+  databaseStorage:
+    storageClass: ""
+    size: 50Gi
+    accessMode: ReadWriteOnce
   resultsStorage:
     storageClass: ""
     size: 15Gi
     accessMode: ReadWriteOnce
+  resultRetention:
+    enabled: true
+    maxAgeDays: 7
+    # How often the vuls-exporter sidecar re-runs the prune. The init container
+    # only cleans at pod start; the sidecar enforces this policy periodically so
+    # results do not accumulate between restarts.
+    exporterInterval: "6h"

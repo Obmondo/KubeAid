@@ -89,10 +89,16 @@ replicaCount: 1   # used only for Deployment mode
 ## ref: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#min-ready-seconds
 minReadySeconds: 0
 
+## revisionHistoryLimit setting of Deployment or DaemonSet
+## Number of old ReplicaSets (Deployment) or ControllerRevisions (DaemonSet) kept for rollback.
+## Leave unset to use the Kubernetes default (10).
+## ref: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#clean-up-policy
+revisionHistoryLimit: null
+
 ## Command line arguments to pass to HAProxy
 args:
   enabled: true    # EE images require disabling this due to S6-overlay
-  # ref: http://cbonte.github.io/haproxy-dconv/2.6/management.html#3
+  # ref: https://docs.haproxy.org/3.4/management.html#3
   defaults: ["-f", "/usr/local/etc/haproxy/haproxy.cfg"]
   extraArgs: []    # EE images require disabling this due to S6-overlay
 
@@ -189,13 +195,20 @@ rawContainerPorts: []
 #   name: custom-http
 #   protocol: TCP
 
-## Deployment strategy definition
+## *Deployment* strategy definition
 ## ref: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
 strategy: {}
 #  rollingUpdate:
 #    maxSurge: 25%
 #    maxUnavailable: 25%
 #  type: RollingUpdate
+
+## *DaemonSet* update strategy definition
+## ref: https://kubernetes.io/docs/reference/kubernetes-api/apps/daemon-set-v1/#DaemonSetUpdateStrategy
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 1
 
 ## Pod PriorityClass
 ## ref: https://kubernetes.io/docs/concepts/configuration/pod-priority-preemption/#priorityclass
@@ -245,7 +258,7 @@ extraVolumes: []
 #   emptyDir: {}
 
 ## HAProxy daemon configuration
-# ref: https://www.haproxy.org/download/2.6/doc/configuration.txt
+# ref: https://docs.haproxy.org/3.4/configuration.html
 config: |
   global
     log stdout format raw local0
@@ -270,8 +283,8 @@ configMount:
   subPath: ""                                       # EE images use hapee-lb.cfg
 
 ## Basic features : Maps
-# ref: http://cbonte.github.io/haproxy-dconv/2.6/configuration.html#7.3.1-map
-# ref: http://cbonte.github.io/haproxy-dconv/2.6/intro.html#3.3.8
+# ref: https://docs.haproxy.org/3.4/configuration.html#7-map
+# ref: https://docs.haproxy.org/3.4/intro.html#3.4.2
 includes:
   # routes.map: |
   #   www.example.com/v1     www.example2.com/v2
@@ -485,6 +498,13 @@ PodDisruptionBudget:
 ## Service configuration
 ## ref: https://kubernetes.io/docs/concepts/services-networking/service/
 service:
+  ## Service name override
+  ## Defaults to the chart fullname, ie. "<release>-haproxy"
+  ## NOTE: renaming the Service of an existing release replaces it, so the
+  ## ClusterIP changes and, with type LoadBalancer, the cloud provider tears down
+  ## the old load balancer and provisions a new one with a new external address
+  name: ""
+
   type: ClusterIP   # can be 'ClusterIP', 'NodePort', 'LoadBalancer'
 
   ## Service ClusterIP
@@ -498,6 +518,12 @@ service:
   ## Source IP ranges permitted to access Network Load Balancer
   # ref: https://kubernetes.io/docs/tasks/access-application-cluster/configure-cloud-provider-firewall/
   loadBalancerSourceRanges: []
+
+  ## Class of load balancer implementation, rendered only when type is
+  ## LoadBalancer and Kubernetes is >= 1.21 (GA in 1.24). Immutable while the
+  ## Service stays type LoadBalancer, so helm upgrade cannot change it in place
+  # ref: https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-class
+  loadBalancerClass: null
 
   ## Service ExternalIPs
   # ref: https://kubernetes.io/docs/concepts/services-networking/service/#external-ips
@@ -524,6 +550,11 @@ service:
   ## Service internalTrafficPolicy
   ## ref: https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/
   # internalTrafficPolicy: Cluster
+
+  ## Traffic distribution policy for the Service
+  ## ref: https://kubernetes.io/docs/reference/networking/virtual-ips/#traffic-distribution
+  ## Supported values depend on Kubernetes version; examples: "PreferSameZone", "PreferSameNode"
+  # trafficDistribution: ""
 
   ## Additional Service ports to use(e.g. port of side container haproxy exporter)
   ## ref: https://kubernetes.io/docs/concepts/services-networking/service/

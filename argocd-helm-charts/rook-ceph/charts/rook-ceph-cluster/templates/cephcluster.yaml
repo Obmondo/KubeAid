@@ -16,6 +16,9 @@ spec:
   {{- with .Values.monitoring }}
   monitoring:
     enabled: {{ .enabled | default false }}
+    {{- with .metricsDisabled }}
+    metricsDisabled: {{ . }}
+    {{- end }}
     {{- with .exporter }}
     exporter:
     {{- . | toYaml | nindent 6 }}
@@ -30,7 +33,29 @@ spec:
     {{- with .interval }}
     interval: {{ . }}
     {{- end }}
+    {{- with .scrapeTimeoutSeconds }}
+    scrapeTimeoutSeconds: {{ . }}
+    {{- end }}
+    {{- with .relabelings }}
+    relabelings:
+    {{- . | toYaml | nindent 6 }}
+    {{- end }}
+    {{- with .metricRelabelings }}
+    metricRelabelings:
+    {{- . | toYaml | nindent 6 }}
+    {{- end }}
+    {{- with .scrapeClass }}
+    scrapeClass: {{ . | quote }}
+    {{- end }}
+    {{- with .metricsTLS }}
+    metricsTLS:
+    {{- . | toYaml | nindent 6 }}
+    {{- end }}
   {{- end }}
+  {{- /* cephClusterSpec is dumped below, so rendering its cephVersion and cephImage would duplicate the key */}}
+  {{- $clusterSpec := .Values.cephClusterSpec }}
+  {{- if not $clusterSpec.cephVersion }}
+  {{- $clusterSpec = omit $clusterSpec "cephVersion" }}
   {{- with .Values.cephImage }}
   cephVersion:
     image: "{{ .repository }}:{{ .tag }}"
@@ -39,5 +64,6 @@ spec:
     imagePullPolicy: {{ . }}
     {{- end }}
   {{- end }}
+  {{- end }}
 
-  {{- .Values.cephClusterSpec | toYaml | nindent 2 }}
+  {{- $clusterSpec | toYaml | nindent 2 }}

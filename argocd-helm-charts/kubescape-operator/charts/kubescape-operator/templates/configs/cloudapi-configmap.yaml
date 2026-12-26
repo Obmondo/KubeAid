@@ -1,5 +1,17 @@
 {{- $components := fromYaml (include "components" .)  }}
 {{- $configurations := fromYaml (include "configurations" .)  }}
+{{- $cveMatchingModeRaw := .Values.kubevuln.config.cveMatchingMode }}
+{{- $cveMatchingMode := "" }}
+{{- if kindIs "bool" $cveMatchingModeRaw }}
+  {{- /* Unquoted off/on/yes/no/true/false in YAML are parsed as booleans (the "Norway problem"); normalize back to the intended mode instead of silently misreading it. */}}
+  {{- $cveMatchingMode = ternary "on" "off" $cveMatchingModeRaw }}
+{{- else if $cveMatchingModeRaw }}
+  {{- $cveMatchingMode = $cveMatchingModeRaw }}
+{{- end }}
+{{- if not $cveMatchingMode }}{{- $cveMatchingMode = ternary "off" "adaptive" .Values.kubevuln.config.useDefaultMatchers }}{{- end }}
+{{- if not (has $cveMatchingMode (list "off" "on" "adaptive")) }}{{- fail (printf "kubevuln.config.cveMatchingMode must be one of off|on|adaptive, got %q" $cveMatchingMode) }}{{- end }}
+{{- $matchUpstreamKernelHeaders := .Values.kubevuln.config.matchUpstreamKernelHeaders }}
+{{- if not (or (kindIs "invalid" $matchUpstreamKernelHeaders) (kindIs "bool" $matchUpstreamKernelHeaders)) }}{{- fail (printf "kubevuln.config.matchUpstreamKernelHeaders must be true or false, got %v (%s)" $matchUpstreamKernelHeaders (kindOf $matchUpstreamKernelHeaders)) }}{{- end }}
 kind: ConfigMap
 apiVersion: v1
 metadata:
@@ -24,15 +36,21 @@ data:
       "namespace": "{{ .Values.ksNamespace }}",
       "imageVulnerabilitiesScanningEnabled": {{ $components.kubevuln.enabled }},
       "postureScanEnabled": {{ $components.kubescape.enabled }},
-      "otelCollector": {{ $components.otelCollector.enabled }},
       "nodeAgent": "{{ $components.nodeAgent.enabled }}",
       "maxImageSize": {{ .Values.kubevuln.config.maxImageSize }},
       "maxSBOMSize": {{ .Values.kubevuln.config.maxSBOMSize }},
-      "keepLocal": {{ not $components.serviceDiscovery.enabled }},
+      "keepLocal": {{ or (eq .Values.capabilities.kubescapeOffline "enable") (not $components.serviceDiscovery.enabled) }},
       "scanTimeout": "{{ .Values.kubevuln.config.scanTimeout }}",
       "scanEmbeddedSBOMs": {{ eq .Values.capabilities.scanEmbeddedSBOMs "enable" }},
       "vexGeneration": {{ eq .Values.capabilities.vexGeneration "enable" }},
-      "useDefaultMatchers": {{ .Values.kubevuln.config.useDefaultMatchers }},
+      "cveMatchingMode": "{{ $cveMatchingMode }}",
+      "useDefaultMatchers": {{ eq $cveMatchingMode "off" }},
+{{- if .Values.kubevuln.config.trustedVendors }}
+      "trustedVendors": {{ .Values.kubevuln.config.trustedVendors | toJson }},
+{{- end }}
+{{- if $matchUpstreamKernelHeaders }}
+      "matchUpstreamKernelHeaders": true,
+{{- end }}
       "storeFilteredSbom": {{ or .Values.kubevuln.config.storeFilteredSboms (eq .Values.capabilities.syncSBOM "enable") }},
       "continuousPostureScan": {{ $configurations.continuousScan }},
 {{- if not (empty .Values.kubevuln.config.grypeDbListingURL) }}
@@ -43,4 +61,25 @@ data:
 {{- end }}
       "relevantImageVulnerabilitiesConfiguration": "{{ .Values.capabilities.relevancy }}",
       "riskAcceptance": {{ eq .Values.capabilities.riskAcceptance "enable" }}
+{{- if not (kindIs "invalid" .Values.defaultFrameworks) }}
+{{- if not (kindIs "slice" .Values.defaultFrameworks) }}
+{{- fail (printf "defaultFrameworks must be a list of framework names, got %s (use --set 'defaultFrameworks={nsa,mitre}')" (kindOf .Values.defaultFrameworks)) }}
+{{- end }}
+{{- $frameworks := list }}
+{{- range .Values.defaultFrameworks }}
+{{- if not (kindIs "string" .) }}
+{{- fail (printf "defaultFrameworks entries must be strings, got %s" (kindOf .)) }}
+{{- end }}
+{{- $name := trim . }}
+{{- if ne $name "" }}
+{{- $frameworks = append $frameworks $name }}
+{{- end }}
+{{- end }}
+{{- if $frameworks }},
+      "defaultFrameworks": {{ $frameworks | toJson }}
+{{- end }}
+{{- end }}
+      {{- if .Values.kubevuln.config.proxyRegistryMap }},
+      "proxyRegistryMap": {{ toJson .Values.kubevuln.config.proxyRegistryMap }}
+      {{- end }}
     }

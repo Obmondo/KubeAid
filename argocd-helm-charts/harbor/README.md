@@ -1,7 +1,19 @@
 # Harbor
 
-Harbor needs to have a storage-class defined in its values - that gives it a PV with ReadWriteMany support.
-This ensures High Availability, scaling, failover and drainage of k8s nodes (for regular maintenance) works.
+[Harbor](https://goharbor.io) is an open-source OCI container registry: image storage, vulnerability scanning
+(Trivy), RBAC per project, and OIDC login.
+
+## Why it's in KubeAid
+
+Obmondo runs Harbor as its own central registry for build artifacts and CI/CD, instead of depending on a paid
+third-party registry (see [Host your own central registry with KubeAid](../../docs/guides/harbor-registry.md)).
+The chart wraps upstream Harbor plus `kubeaid-addons` (see `Chart.yaml` dependencies).
+
+## Key values
+
+Harbor needs a storage-class defined in its values that gives it a PV with `ReadWriteMany` support (see
+`accessMode: ReadWriteMany` in values.yaml). This ensures High Availability, scaling, failover and drainage of k8s
+nodes (for regular maintenance) works.
 
 ## Accessing Harbor via CLI
 
@@ -77,8 +89,8 @@ These are required for Harbor to run the core and jobservice successfully.
       --from-literal=REGISTRY_PASSWD=harbor_registry_password \
       --from-literal=oidc-config='{"auth_mode":"oidc_auth","oidc_name":"Obmondo Keycloak","oidc_endpoint":"https://keycloak.example.com/auth/realms/harbor","oidc_client_id":"harbor","oidc_client_secret":"{oidc client secret}","oidc_scope":"openid,profile,email,offline_access","oidc_verify_cert":"true","oidc_auto_onboard":"true","oidc_user_claim":"email","oidc_admin_group":"harborAdmins"}'\
       -o yaml | \
-      kubeseal --controller-namespace system \
-      --controller-name sealed-secrets \
+      kubeseal --controller-namespace sealed-secrets \
+      --controller-name sealed-secrets-controller \
       --format yaml > harbor-core-custom.yaml
     ```
 
@@ -137,7 +149,7 @@ Here is a link that elaborately explains what roles gives what permission to a p
 Sometimes, when the changes related to your OIDC provider is done in Harbor, it starts throwing errors which goes like
 
 ```bash
-failed to create user record: user Sanskar_Bhushan or email sanskar@obmondo.com already exists
+failed to create user record: user <username> or email <email> already exists
 ```
 
 To fix this issue you should log into the KBM cluster and run the following commands to find Harbor Postgres database
@@ -363,10 +375,8 @@ spec:
       namespace: harbor
       jsonPointers:
         - /data
-See [example ArgoCD Application with ignoreDifferences](examples/argocd-application-ignore-drift.yaml).
-
   sources:
-    - repoURL: https://gitea.obmondo.com/EnableIT/KubeAid
+    - repoURL: https://github.com/Obmondo/KubeAid.git
       path: argocd-helm-charts/harbor
       targetRevision: HEAD
       helm:
@@ -376,3 +386,27 @@ See [example ArgoCD Application with ignoreDifferences](examples/argocd-applicat
       targetRevision: HEAD
       ref: values
 ```
+
+See [example ArgoCD Application with ignoreDifferences](examples/argocd-application-ignore-drift.yaml).
+
+## Image CVEs
+
+Trivy (and the `ClusterVulnerabilityBacklog` alert) can report critical CVEs in the `goharbor/*` images even on the newest Harbor release. These usually come from OS packages in goharbor's shared Photon base image (`goharbor/photon`), not from Harbor itself.
+
+- goharbor rebuilds that base image when Photon ships a fix, but the release images are only rebuilt on a new Harbor release. A fix in Photon therefore reaches us only with the next goharbor patch release.
+- Upstream does not accept Dockerfile patches that update packages on top of the base image (for example `tdnf update`), since the base image is meant to be the single refresh point. A PR to goharbor will not clear these CVEs.
+- We don't patch or rebuild the goharbor images ourselves. Once goharbor publishes the patch release and its helm chart, bump the `harbor` dependency in [Chart.yaml](Chart.yaml) and clusters pick it up with their next KubeAid upgrade.
+
+To check where the CVEs come from, scan the image and look at the package names. If they are OS packages (curl, krb5, zlib, ...) and the newest goharbor release shows the same ones, wait for the next upstream release:
+
+```sh
+trivy image --severity CRITICAL --ignore-unfixed goharbor/harbor-core:<tag>
+kubectl --context <cluster> -n harbor get vulnerabilityreports -o wide
+```
+
+Example: [goharbor/harbor#24545](https://github.com/goharbor/harbor/issues/24545) asks for patch releases that pick up curl 8.23.0 from the rebuilt Photon base.
+
+## Docs
+
+- [Host your own central registry with KubeAid](../../docs/guides/harbor-registry.md) — deploying Harbor with KubeAid.
+- [Harbor upstream docs](https://goharbor.io/docs/2.0.0/administration/garbage-collection/)

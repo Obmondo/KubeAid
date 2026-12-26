@@ -5,11 +5,7 @@ metadata:
   name: {{ include "cainjector.fullname" . }}
   namespace: {{ include "cert-manager.namespace" . }}
   labels:
-    app: {{ include "cainjector.name" . }}
-    app.kubernetes.io/name: {{ include "cainjector.name" . }}
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: "cainjector"
-    {{- include "labels" . | nindent 4 }}
+    {{- include "cainjector.componentLabels" . | nindent 4 }}
   {{- with .Values.cainjector.deploymentAnnotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -32,14 +28,14 @@ spec:
   template:
     metadata:
       labels:
-        app: {{ include "cainjector.name" . }}
-        app.kubernetes.io/name: {{ include "cainjector.name" . }}
-        app.kubernetes.io/instance: {{ .Release.Name }}
-        app.kubernetes.io/component: "cainjector"
-        {{- include "labels" . | nindent 8 }}
-        {{- with .Values.cainjector.podLabels }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
+        {{- $podLabels := mergeOverwrite
+              (include "cainjector.componentLabels" . | fromYaml)
+              (.Values.cainjector.podLabels | default dict)
+              (dict "app.kubernetes.io/name" (include "cainjector.name" .)
+                    "app.kubernetes.io/instance" .Release.Name
+                    "app.kubernetes.io/component" "cainjector")
+        -}}
+        {{- toYaml $podLabels | nindent 8 }}
       {{- with .Values.cainjector.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -76,7 +72,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ .Chart.Name }}-cainjector
-          image: "{{ template "image" (tuple .Values.cainjector.image .Values.imageRegistry .Values.imageNamespace (printf ":%s" .Chart.AppVersion)) }}"
+          image: "{{ template "cert-manager.image" (tuple .Values.cainjector.image .Values.imageRegistry .Values.imageNamespace (printf ":%s" .Chart.AppVersion)) }}"
           imagePullPolicy: {{ .Values.cainjector.image.pullPolicy }}
           args:
           {{- /* The if statement below is equivalent to {{- if $value }} but will also return true for 0. */ -}}
@@ -150,6 +146,11 @@ spec:
       {{- with .Values.cainjector.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.cainjector.runtimeClassName }}
+      runtimeClassName: {{ .Values.cainjector.runtimeClassName | quote }}
+      {{- else if .Values.global.runtimeClassName }}
+      runtimeClassName: {{ .Values.global.runtimeClassName | quote }}
       {{- end }}
       {{- with .Values.cainjector.tolerations }}
       tolerations:

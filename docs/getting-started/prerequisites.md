@@ -43,7 +43,7 @@ KubeAid runs on the following CPU architectures:
 
 ## Supported Operating Systems
 
-### For Your Local Machine (running KubeAid CLI)
+### For Your Local Machine (running ClusterAid)
 
 - **Linux** - Ubuntu, Debian, Fedora, RHEL, etc.
 - **macOS** - Intel and Apple Silicon
@@ -63,13 +63,14 @@ Before setting up any KubeAid cluster, ensure you have the following tools and r
   
 The following packages must be installed on your local machine:  
   
-- [`kubectl`](https://kubernetes.io/docs/tasks/tools/) - Kubernetes command-line tool  
+- [`kubectl`](https://kubernetes.io/docs/tasks/tools/) - Kubernetes command-line tool (for operating the cluster)  
 - [`jq`](https://jqlang.org/download/) - JSON processor  
-- [`terragrunt`](https://terragrunt.gruntwork.io/docs/getting-started/install/) - Terraform wrapper  
-- [`terraform`](https://developer.hashicorp.com/terraform/install) - Infrastructure as Code tool  
-- [`bcrypt`](https://www.npmjs.com/package/bcrypt) - Password hashing utility  
+- [`yq`](https://github.com/mikefarah/yq) - YAML processor  
+- [`cilium-cli`](https://github.com/cilium/cilium-cli) - only required for `clusteraid cluster test`  
 - [`wireguard`](https://www.wireguard.com/install/) - VPN software (optional, for private cluster access)  
-- [`yq`](https://github.com/mikefarah/yq) - YAML processor
+
+> **Note:** ClusterAid bundles the rest of its tooling (K3D, Helm, clusterctl, KubeOne) as Go libraries -
+> you do **not** need to install Terraform, Terragrunt or similar infrastructure tools.
   
 ### Docker  
   
@@ -78,15 +79,17 @@ Docker Desktop is recommended for Linux, macOS, and Windows users for ease of us
   
 ### Git Repositories  
   
-You need to set up two Git repositories:  
+You need one Git repository of your own:  
   
-1. **KubeAid Repository**: Fork or mirror the [KubeAid repository](https://github.com/Obmondo/KubeAid) from Obmondo.
+**KubeAid Config Repository**: Create your own repository from the
+[kubeaid-config sample template](https://github.com/Obmondo/kubeaid-config). It will contain all your
+cluster-specific configuration — this is the repository ArgoCD syncs from, and the only one you edit.
 
-  **Important**: Never make changes on the master/main branch of your mirror of the KubeAid repository,
-  as this branch is used to deliver updates. All customizations should happen in your `kubeaid-config` repository.
-  
-1. **KubeAid Config Repository**: Fork the [KubeAid Config repository](https://github.com/Obmondo/kubeaid-config),
-   which will contain your cluster-specific configurations.
+The KubeAid platform repository itself is consumed directly from
+[upstream](https://github.com/Obmondo/KubeAid) by default. Mirroring it into your own Git platform is optional
+but recommended for production, so you keep full control even if access to upstream is ever lost. If you do
+mirror it, never commit to your mirror's master/main branch — that branch delivers updates, and all your
+customisations live in `kubeaid-config` anyway.
 
 #### Repository Structure Overview
 
@@ -130,22 +133,18 @@ flowchart LR
 > **Key Concept:** The KubeAid repo contains Helm charts and templates.
 > Your KubeAid Config repo contains values files and ArgoCD Application manifests that reference those charts.
   
-### Git Provider Credentials  
+### Git Access (SSH-only)  
   
-Keep your Git provider credentials ready. These will be used by ArgoCD for GitOps operations.  
+ClusterAid and ArgoCD access your Git repositories over **SSH only** - Personal Access Tokens (PATs) are not
+used by ClusterAid itself. Keep ready:  
   
-#### GitHub  
+- an SSH keypair whose public key is registered with your Git provider (or added as a deploy key on your forks), or  
+- a running `ssh-agent` with that key loaded (use the agent for passphrase-protected or hardware-backed keys).  
   
-Create a [Personal Access Token (PAT)](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
-with permission to write to your KubeAid Config fork. This PAT will be used as the password.
+In `general.yaml` you point ClusterAid at this key via `git.privateKeyFilePath` **or** `git.useSSHAgent`
+(exactly one of the two), and give ArgoCD its own deploy keys under `cluster.argoCD.deployKeys`.  
   
-**Best Practice**: Create a separate user called `obmondo-<service>-user`
-and use its Personal Access Token instead of your personal account token.
-  
-#### GitLab  
-  
-For GitLab, you can create a Project Access Token (available in self-hosted and enterprise GitLab)
-or create a separate user called `obmondo-<service>-user` and provide its Personal Access Token.
+**Best Practice**: Create dedicated deploy keys per repository instead of reusing your personal SSH key.
   
 ## Provider-Specific Prerequisites  
   
@@ -160,24 +159,36 @@ or create a separate user called `obmondo-<service>-user` and provide its Person
   
 - **Service Principal**: [Register an application (Service Principal) in Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app).
   
-- **SSH Keypairs**:
-  - An OpenSSH type SSH keypair (private key for SSH access to VMs). You can generate this using:
+- **SSH Keypairs** (self-managed clusters only — AKS clusters need neither):
+  - An **RSA** SSH keypair (public key provisioned onto the VMs for SSH
+    access). Azure's ARM API rejects non-RSA keys at VM creation, so ed25519
+    keys cannot be used here. Generate with:
 
     ```bash
-    ssh-keygen -t ed25519 -f azure-ssh-key -C "azure-cluster-key"
+    ssh-keygen -t rsa -b 4096 -f azure-ssh-key -C "azure-cluster-key"
     ```
 
-  - A key pair in PEM format (required for [Azure Workload Identity setup](https://learn.microsoft.com/en-us/azure/aks/workload-identity-deploy-cluster)).
-    You can generate this using:
+  - An **RSA** keypair for the workload-identity OIDC provider (it signs the
+    cluster's ServiceAccount tokens; Microsoft Entra ID verifies them with
+    RS256, so ed25519 cannot be used here either). Generate with:
 
     ```bash
-    openssl genpkey -algorithm ed25519 -out jwt-signing-key.pem
-    openssl pkey -in jwt-signing-key.pem -pubout -out jwt-signing-pub.pem
+    ssh-keygen -t rsa -b 4096 -f ~/.ssh/azure-oidc-issuer -N ""
     ```
 
-  > **Note:** ed25519 keys are shorter and more secure than RSA keys, though not quantum-safe.
-  > If RSA is preferred by you or your organization, use `ssh-keygen -t rsa -b 4096`
-  > and `openssl genrsa -out jwt-signing-key.pem 4096` instead.
+  > **Tip:** if your kubeaid-config deploy key happens to be RSA, ClusterAid
+  > reuses its public half as the VM SSH key automatically and skips the
+  > question.
+
+- **AKS clusters** (`cloud.azure.aks: true`): register the kube-proxy
+  configuration preview feature on the subscription before bootstrapping —
+  KubeAid disables AKS's kube-proxy and runs Cilium with kube-proxy
+  replacement:
+
+  ```bash
+  az feature register --namespace Microsoft.ContainerService --name KubeProxyConfigurationPreview
+  az provider register --namespace Microsoft.ContainerService
+  ```
   
 ### Bare Metal  
   

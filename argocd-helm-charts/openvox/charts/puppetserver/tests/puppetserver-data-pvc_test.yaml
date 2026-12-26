@@ -16,7 +16,13 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
-  - it: should create the volume by default
+  - it: should not create the volume by default
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: should create the volume if "puppetserver.persistence.data.enabled" is true
+    set:
+      puppetserver.persistence.data.enabled: true
     asserts:
       - isKind:
           of: PersistentVolumeClaim

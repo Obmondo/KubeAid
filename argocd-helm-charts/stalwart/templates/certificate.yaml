@@ -1,0 +1,21 @@
+{{- if .Values.tls.enabled }}
+{{- $hosts := list .Values.hostname }}
+{{- if .Values.stalwart.ingress.enabled }}
+{{- range .Values.stalwart.ingress.hosts }}{{- $hosts = append $hosts .host }}{{- end }}
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "stalwart-wrapper.fullname" . }}
+  labels:
+    {{- include "stalwart-wrapper.labels" . | nindent 4 }}
+spec:
+  secretName: {{ .Values.tls.secretName }}
+  issuerRef:
+    kind: {{ .Values.tls.issuerRef.kind }}
+    name: {{ .Values.tls.issuerRef.name }}
+  dnsNames:
+    {{- range (concat $hosts .Values.tls.extraDnsNames | uniq) }}
+    - {{ . | quote }}
+    {{- end }}
+{{- end }}

@@ -8,16 +8,18 @@
 # cluster name: staging, jsonnet file: staging-vars.jsonnet).
 # The manifests will be put in the cluster folder in a kube-prometheus subdir.
 # And it must be run from the root of the argocd-apps repo. Example:
-# ./build/kube-prometheus/build.sh ../kubernetes-config-enableit/k8s/kam.obmondo.com
+# ./build/kube-prometheus/build.sh ../kubeaid-config/k8s/<cluster-name>
 
 set -euo pipefail
 
 declare -i debug=0 \
   commit=0 \
-  show_versions=0 \
-  ignore_pinned_version=0
+  show_versions=0
 
-declare cluster_dir=''
+declare cluster_dir='' \
+  kubeaid_repo='' \
+  kubeaid_repo_root='' \
+  build_worktree=''
 
 function realpath() {
   [[ $1 = /* ]] && echo "$1" || echo "$PWD/${1#./}"
@@ -26,8 +28,12 @@ function realpath() {
 basedir="$(dirname "$(realpath "${0}")")"
 
 function _exit() {
+  if [ -n "${build_worktree}" ] && [ -d "${build_worktree}" ]; then
+    git -C "${kubeaid_repo_root}" worktree remove --force "${build_worktree}" 2>/dev/null ||
+      { rm -rf "${build_worktree}" && git -C "${kubeaid_repo_root}" worktree prune; }
+  fi
   if ! ((debug)); then
-    if [ -v tmpdir ] && [ -d "${tmpdir}" ]; then
+    if [ -n "${tmpdir+x}" ] && [ -d "${tmpdir}" ]; then
       rm -rf "${tmpdir}"
     fi
   fi
@@ -37,21 +43,26 @@ trap _exit EXIT
 
 function usage() {
   cat <<EOF
-${0} [-d|--debug] [--versions] <CLUSTER>
+${0} [-d|--debug] [--commit] [--kubeaid-repo <path>] [--versions] <CLUSTER>
 
 Compile kube-prometheus manifests from jsonnet template.
+
+The manifests are built from a temporary git worktree at the kubeaid
+version named by the kubeaid.io/version label on the cluster's
+kube-prometheus ArgoCD Application. Without that label (or Application)
+the current commit of this checkout is used, with a warning. This
+checkout is left untouched either way.
 
 Arguments:
   -d|--debug
     Leave temporary output folder when exiting.
   --commit
     Commit the generated manifests in the kubeaid-config repo.
+  --kubeaid-repo <path>
+    Build from this local kubeaid checkout as-is, skipping the label lookup.
+    For testing.
   --versions
     Show the kube-prometheus / Kubernetes compatibility table and exit.
-  --ignore-pinned-version
-    Do not re-exec build from the kubeaid version pinned in the cluster's
-    kube-prometheus ArgoCD Application (kubeaid.io/version label). Use the
-    current kubeaid checkout as-is.
 EOF
 }
 
@@ -60,15 +71,53 @@ function show_compatibility_table() {
   echo "Kubernetes Compatibility Matrix"
   echo ""
   {
-    echo "kube-prometheus|k8s 1.26|k8s 1.27|k8s 1.28|k8s 1.32|k8s 1.33|k8s 1.34|k8s 1.35"
-    echo "──────────────|───────|───────|───────|───────|───────|───────|───────"
-    echo "v0.13.0|✓|✓|✓|✗|✗|✗|✗"
-    echo "v0.16.0|✗|✗|✗|✓|✓|✓|✗"
-    echo "v0.17.0|✗|✗|✗|✗|✓|✓|✓"
-    echo "v0.18.0|✗|✗|✗|✗|✓|✓|✓"
+    echo "kube-prometheus|k8s 1.26|k8s 1.27|k8s 1.28|k8s 1.32|k8s 1.33|k8s 1.34|k8s 1.35|k8s 1.36|k8s 1.37"
+    echo "──────────────|───────|───────|───────|───────|───────|───────|───────|───────|───────"
+    echo "v0.13.0|✓|✓|✓|✗|✗|✗|✗|✗|✗"
+    echo "v0.16.0|✗|✗|✗|✓|✓|✓|✗|✗|✗"
+    echo "v0.17.0|✗|✗|✗|✗|✓|✓|✓|✗|✗"
+    echo "v0.18.0|✗|✗|✗|✗|✓|✓|✓|✓|✗"
+    echo "v0.19.0|✗|✗|✗|✗|✗|✗|✓|✓|✓"
   } | column -t -s '|'
   echo ""
   echo "Note: In CI we test only the last two releases on a regular basis."
+}
+
+# Resolve the kubeaid commit a cluster's manifests are built from.
+#
+# The kubeaid.io/version label on the cluster's kube-prometheus ArgoCD
+# Application (written by kubeaid-cli from forkURLs.kubeaid.version) names the
+# tag or branch to build from. spec.source.targetRevision is deliberately not
+# consulted: it points ArgoCD at the kubeaid-config repo, which is never
+# tagged, so it is always HEAD. Without an Application or label the current
+# commit of the checkout is used, with a warning on stderr.
+#
+# $1: kubeaid checkout, $2: path to the Application file.
+# Prints "<sha> <label>" (or "<sha> HEAD" for the fallback) on stdout.
+function kubeaid_build_commit() {
+  local repo_root="${1}" app_file="${2}" label='' sha=''
+
+  if [[ -f "${app_file}" ]]; then
+    label=$(gojsontoyaml -yamltojson <"${app_file}" 2>/dev/null |
+      jq -r '.metadata.labels["kubeaid.io/version"] // "" | tostring' 2>/dev/null || true)
+  fi
+
+  if [[ -z "${label}" ]]; then
+    sha=$(git -C "${repo_root}" rev-parse --verify 'HEAD^{commit}')
+    if [[ -f "${app_file}" ]]; then
+      echo "WARNING: no kubeaid.io/version label on ${app_file}; building from the current commit of ${repo_root} (${sha:0:8})" >&2
+    else
+      echo "WARNING: no kube-prometheus Application at ${app_file}; building from the current commit of ${repo_root} (${sha:0:8})" >&2
+    fi
+    echo "${sha} HEAD"
+    return 0
+  fi
+
+  if ! sha=$(git -C "${repo_root}" rev-parse --verify "${label}^{commit}" 2>/dev/null); then
+    echo "ERROR: kubeaid ref '${label}' (kubeaid.io/version label in ${app_file}) not found in ${repo_root}; run 'git -C ${repo_root} fetch --tags origin'" >&2
+    return 2
+  fi
+  echo "${sha} ${label}"
 }
 
 while (($# > 0)); do
@@ -82,8 +131,13 @@ while (($# > 0)); do
   --versions)
     show_versions=1
     ;;
-  --ignore-pinned-version)
-    ignore_pinned_version=1
+  --kubeaid-repo)
+    if ! [ -d "${2:-}" ]; then
+      echo "--kubeaid-repo needs a path to a kubeaid checkout"
+      exit 2
+    fi
+    kubeaid_repo="${2}"
+    shift
     ;;
   -h | --help)
     usage
@@ -109,7 +163,6 @@ if ! [[ "${cluster_dir}" ]]; then
   echo "Missing argument cluster_dir"
   exit 2
 fi
-
 
 # Find the vars.jsonnet file in the cluster directory
 # With CAPI, folder name can differ from cluster name
@@ -137,62 +190,43 @@ if ((_version < 18000)); then
   exit 2
 fi
 
-# Honor the kubeaid.io/version label on the cluster's kube-prometheus ArgoCD
-# Application — re-exec from a git worktree at that ref when it's pinned.
-if ! ((ignore_pinned_version)); then
-  argocd_app_file="${cluster_dir%/}/argocd-apps/templates/kube-prometheus.yaml"
-  pinned_version=''
-  if [[ -f "${argocd_app_file}" ]]; then
-    pinned_version=$(gojsontoyaml -yamltojson <"${argocd_app_file}" 2>/dev/null \
-      | jq -r '.metadata.labels["kubeaid.io/version"] // ""' 2>/dev/null || echo '')
+# Pick the kubeaid checkout to build from. With --kubeaid-repo that checkout
+# is used as-is; otherwise a temporary worktree at the commit named by the
+# kubeaid.io/version label on the cluster's kube-prometheus ArgoCD Application
+# (see kubeaid_build_commit), so this checkout and any local changes in it are
+# left alone.
+if [[ -n "${kubeaid_repo}" ]]; then
+  basedir="$(realpath "${kubeaid_repo%/}")/build/kube-prometheus"
+  if ! [[ -f "${basedir}/common-template.jsonnet" ]]; then
+    echo "ERROR: ${kubeaid_repo} is not a kubeaid checkout (no build/kube-prometheus/common-template.jsonnet)"
+    exit 2
   fi
+  echo "Building from kubeaid checkout ${kubeaid_repo} as-is"
+else
+  kubeaid_repo_root=$(cd "${basedir}/../.." && pwd)
+  argocd_app_file="${cluster_dir%/}/argocd-apps/templates/kube-prometheus.yaml"
+  if ! build_commit=$(kubeaid_build_commit "${kubeaid_repo_root}" "${argocd_app_file}"); then
+    exit 2
+  fi
+  pinned_sha="${build_commit%% *}"
+  pinned_version="${build_commit#* }"
 
-  case "${pinned_version}" in
-  '' | HEAD | main | master | null)
-    : # use current kubeaid checkout
-    ;;
-  *)
-    kubeaid_repo_root=$(realpath "${basedir}/../..")
-    if ! pinned_sha=$(git -C "${kubeaid_repo_root}" rev-parse --verify "${pinned_version}^{commit}" 2>/dev/null); then
-      echo "ERROR: Pinned kubeaid version '${pinned_version}' not found locally."
-      echo "Run 'git -C ${kubeaid_repo_root} fetch --tags origin' and retry,"
-      echo "fix the 'kubeaid.io/version' label in ${argocd_app_file},"
-      echo "or pass --ignore-pinned-version to build with the current checkout."
-      exit 2
-    fi
-    current_sha=$(git -C "${kubeaid_repo_root}" rev-parse HEAD)
-    if [[ "${current_sha}" == "${pinned_sha}" ]]; then
-      echo "kubeaid already at pinned version ${pinned_version} (${pinned_sha:0:8})"
-    else
-      worktree_dir="${basedir}/.worktrees/${pinned_version}"
-      if [[ ! -d "${worktree_dir}" ]]; then
-        mkdir -p "$(dirname "${worktree_dir}")"
-        echo "Creating worktree at ${worktree_dir} for kubeaid ${pinned_version}..."
-        git -C "${kubeaid_repo_root}" worktree add -f "${worktree_dir}" "${pinned_version}"
-      fi
-
-      abs_cluster_dir=$(realpath "${cluster_dir}")
-
-      reexec_args=()
-      ((debug)) && reexec_args+=(--debug)
-      ((commit)) && reexec_args+=(--commit)
-      reexec_args+=("${abs_cluster_dir}")
-
-      echo "Re-executing build from kubeaid ${pinned_version} (${pinned_sha:0:8})..."
-      exec "${worktree_dir}/build/kube-prometheus/build.sh" "${reexec_args[@]}"
-    fi
-    ;;
-  esac
+  build_worktree=$(mktemp -d -t kubeaid-build.XXXXXX)
+  git -C "${kubeaid_repo_root}" worktree add -q --detach "${build_worktree}" "${pinned_sha}"
+  basedir="${build_worktree}/build/kube-prometheus"
+  echo "Building from kubeaid ${pinned_version} (${pinned_sha:0:8}) in a temporary worktree"
 fi
 
 # Make sure to use project tooling
 outdir="${cluster_dir%/}/kube-prometheus"
 
-# NOTE: If 'kube_prometheus_version' isn't specified in the customer values file ($cluster_jsonnet),
-# then we're setting 'main' as the default tag for it.
-# You can always specify it to get the specific version/tag build by specifying `kube_prometheus_version`
-# in the customer values file.
-kube_prometheus_release=$(jsonnet "${cluster_jsonnet}" | jq -e -r '.kube_prometheus_version // "main"')
+# A customer values file ($cluster_jsonnet) can pin 'kube_prometheus_version' to build a specific
+# version. When it doesn't, fall back to the default declared in lib/default_vars.libsonnet, so the
+# documented default and the version actually built cannot drift apart. (The previous fallback was
+# 'main', for which no vendored library exists, so an unpinned cluster failed instead of defaulting.)
+kube_prometheus_default=$(jsonnet -S -e "(import '${basedir}/lib/default_vars.libsonnet').kube_prometheus_version")
+kube_prometheus_release=$(jsonnet "${cluster_jsonnet}" |
+  jq -e -r --arg default "${kube_prometheus_default}" '.kube_prometheus_version // $default')
 if [[ -z "${kube_prometheus_release}" ]]; then
   echo "Unable to parse kube-prometheus version, please verify '${cluster_jsonnet}'"
   exit 3

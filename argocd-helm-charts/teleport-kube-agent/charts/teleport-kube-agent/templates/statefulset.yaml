@@ -38,6 +38,7 @@ spec:
   {{- toYaml .Values.extraLabels.pod | nindent 8 }}
 {{- end }}
     spec:
+      automountServiceAccountToken: true
       {{- if .Values.dnsConfig }}
       dnsConfig: {{- toYaml .Values.dnsConfig | nindent 8 }}
       {{- end }}
@@ -113,34 +114,19 @@ spec:
   {{- toYaml .Values.imagePullSecrets | nindent 6 }}
 {{- end }}
 {{- if .Values.initContainers }}
-      initContainers: {{- toYaml .Values.initContainers | nindent 6 }}
-  {{- if .Values.resources }}
-        resources: {{- toYaml .Values.resources | nindent 10 }}
-  {{- end }}
-  {{- if .Values.initSecurityContext }}
-        securityContext: {{- toYaml .Values.initSecurityContext | nindent 10 }}
-  {{- end }}
-        volumeMounts:
-        - mountPath: /etc/teleport
-          name: "config"
-          readOnly: true
-        - mountPath: /etc/teleport-secrets
-          name: "auth-token"
-          readOnly: true
-        - mountPath: /var/lib/teleport
-          name: "{{ .Release.Name }}-teleport-data"
-          {{- if .Values.tls.existingCASecretName }}
-        - mountPath: /etc/teleport-tls-ca
-          name: "teleport-tls-ca"
-          readOnly: true
-          {{- end }}
-          {{- if contains "jamf" (.Values.roles | toString) }}
-        - mountPath: /etc/teleport-jamf-api-credentials
-          name: "jamf-api-credentials"
-          readOnly: true
-          {{- end }}
-  {{- if .Values.extraVolumeMounts }}
-    {{- toYaml .Values.extraVolumeMounts | nindent 8 }}
+      initContainers:
+  {{- $ctx := . }}
+  {{- range $initContainer := .Values.initContainers }}
+    {{- if and (not $initContainer.resources) $ctx.Values.resources }}
+      {{- $_ := set $initContainer "resources" $ctx.Values.resources }}
+    {{- end }}
+    {{- if and (not $initContainer.securityContext) $ctx.Values.initSecurityContext }}
+      {{- $_ := set $initContainer "securityContext" $ctx.Values.initSecurityContext }}
+    {{- end }}
+    {{- if not $initContainer.skipDefaultVolumeMounts }}
+      {{- $_ := set $initContainer "volumeMounts" (concat ($initContainer.volumeMounts | default list) (include "teleport-kube-agent.volumeMounts" $ctx | fromYamlArray)) }}
+    {{- end }}
+    {{- list (omit $initContainer "skipDefaultVolumeMounts") | toYaml | nindent 8 }}
   {{- end }}
 {{- end }}
 {{- if .Values.priorityClassName }}
@@ -237,43 +223,7 @@ spec:
         resources:
   {{- toYaml .Values.resources | nindent 10 }}
 {{- end }}
-        volumeMounts:
-        - mountPath: /etc/teleport
-          name: "config"
-          readOnly: true
-        - mountPath: /etc/teleport-secrets
-          name: "auth-token"
-          readOnly: true
-{{- if .Values.teleportClusterName }}
-        - mountPath: /var/run/secrets/tokens
-          name: join-sa-token
-          readOnly: true
-{{- end }}
-{{- if .Values.storage.enabled }}
-        - mountPath: /var/lib/teleport
-          name: "{{ .Release.Name }}-teleport-data"
-{{- else }}
-        - mountPath: /var/lib/teleport
-          name: "data"
-{{- end }}
-{{- if .Values.tls.existingCASecretName }}
-        - mountPath: /etc/teleport-tls-ca
-          name: "teleport-tls-ca"
-          readOnly: true
-{{- end }}
-{{- if contains "jamf" (.Values.roles | toString) }}
-        - mountPath: /etc/teleport-jamf-api-credentials
-          name: "jamf-api-credentials"
-          readOnly: true
-{{- end }}
-{{- if .Values.updater.enabled }}
-        - mountPath: /etc/updater-config
-          name: "updater-config"
-          readOnly: true
-{{- end }}
-{{- if .Values.extraVolumeMounts }}
-  {{- toYaml .Values.extraVolumeMounts | nindent 8 }}
-{{- end }}
+        volumeMounts: {{- include "teleport-kube-agent.volumeMounts" . | nindent 10 }}
 {{- if .Values.extraContainers }}
   {{- toYaml .Values.extraContainers | nindent 6 }}
 {{- end }}

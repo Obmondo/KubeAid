@@ -28,19 +28,13 @@ spec:
         {{- with .Values.prometheusExporter.podLabels }}{{- toYaml . | nindent 8 }}{{- end }}
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       securityContext:
         seccompProfile:
           type: RuntimeDefault
         runAsUser: 65532
+        runAsGroup: 65532
         fsGroup: 65532
       containers:
         - name: {{ .Values.prometheusExporter.name }}
@@ -50,26 +44,28 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
           ports:
           - name: metrics
-            containerPort: {{ .Values.prometheusExporter.service.port }}
+            containerPort: {{ .Values.prometheusExporter.service.targetPort }}
             protocol: TCP
           livenessProbe:
             tcpSocket:
-              port: {{ .Values.prometheusExporter.service.port }}
+              port: {{ .Values.prometheusExporter.service.targetPort }}
             initialDelaySeconds: 3
             periodSeconds: 3
           readinessProbe:
             tcpSocket:
-              port: {{ .Values.prometheusExporter.service.port }}
+              port: {{ .Values.prometheusExporter.service.targetPort }}
           resources:
 {{ toYaml .Values.prometheusExporter.resources | indent 12 }}
           env:
+            {{- if .Values.prometheusExporter.resources.limits.memory }}
             - name: GOMEMLIMIT
-              valueFrom:
-                resourceFieldRef:
-                  resource: limits.memory
-                  divisor: '1'
+              value: {{ include "kubescape-operator.gomemlimit" (dict "memory" .Values.prometheusExporter.resources.limits.memory "percentage" .Values.prometheusExporter.gomemlimitPercentage) | quote }}
+            {{- end }}
             - name: KS_LOGGER_LEVEL
               value: "{{ .Values.logger.level }}"
             - name: KS_LOGGER_NAME

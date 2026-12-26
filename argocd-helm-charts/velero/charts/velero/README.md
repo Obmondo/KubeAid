@@ -1,3 +1,8 @@
+> [!CAUTION]
+> # The Velero Helm chart has migrated to [velero-io/helm-chart](https://github.com/velero-io/helm-chart)
+>
+> **Please visit that repository to report issues and submit pull requests.**
+
 # Velero
 
 Velero is an open source tool to safely backup and restore, perform disaster recovery, and migrate Kubernetes cluster resources and persistent volumes.
@@ -16,7 +21,7 @@ Kubernetes v1.16+, because this helm chart uses CustomResourceDefinition `apiext
 
 ### Velero version
 
-This helm chart installs Velero version v1.16 https://velero.io/docs/v1.16/. See the [#Upgrading](#upgrading) section for information on how to upgrade from other versions.
+This helm chart installs Velero version v1.18 https://velero.io/docs/v1.18/. See the [#Upgrading](#upgrading) section for information on how to upgrade from other versions.
 
 ### Provider credentials
 
@@ -24,7 +29,7 @@ When installing using the Helm chart, the provider's credential information will
 
 ### Azure resources
 
-When using the Azure plug-in, requests and limits must be set. See https://github.com/vmware-tanzu/velero/issues/3234 and https://github.com/vmware-tanzu/helm-charts/issues/469 for details.
+When using the Azure plug-in, requests and limits must be set. See https://github.com/velero-io/velero/issues/3234 and https://github.com/vmware-tanzu/helm-charts/issues/469 for details.
 
 ### Installing
 
@@ -204,6 +209,14 @@ Note: The legacy parameters (`--maintenance-job-cpu-request`, `--maintenance-job
 For more information, see the [Velero Repository Maintenance documentation](https://velero.io/docs/main/repository-maintenance/).
 
 ## Upgrading Velero
+
+### Upgrading to v1.18
+
+The [instructions found here](https://velero.io/docs/v1.18/upgrade-to-1.18/) will assist you in upgrading from version v1.17.x to v1.18.
+
+### Upgrading to v1.17
+
+The [instructions found here](https://velero.io/docs/v1.17/upgrade-to-1.17/) will assist you in upgrading from version v1.16.x to v1.17.
 
 ### Upgrading to v1.16
 

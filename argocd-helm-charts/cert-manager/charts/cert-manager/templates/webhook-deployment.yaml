@@ -4,11 +4,7 @@ metadata:
   name: {{ include "webhook.fullname" . }}
   namespace: {{ include "cert-manager.namespace" . }}
   labels:
-    app: {{ include "webhook.name" . }}
-    app.kubernetes.io/name: {{ include "webhook.name" . }}
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: "webhook"
-    {{- include "labels" . | nindent 4 }}
+    {{- include "webhook.componentLabels" . | nindent 4 }}
   {{- with .Values.webhook.deploymentAnnotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -31,14 +27,14 @@ spec:
   template:
     metadata:
       labels:
-        app: {{ include "webhook.name" . }}
-        app.kubernetes.io/name: {{ include "webhook.name" . }}
-        app.kubernetes.io/instance: {{ .Release.Name }}
-        app.kubernetes.io/component: "webhook"
-        {{- include "labels" . | nindent 8 }}
-        {{- with .Values.webhook.podLabels }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
+        {{- $podLabels := mergeOverwrite
+              (include "webhook.componentLabels" . | fromYaml)
+              (.Values.webhook.podLabels | default dict)
+              (dict "app.kubernetes.io/name" (include "webhook.name" .)
+                    "app.kubernetes.io/instance" .Release.Name
+                    "app.kubernetes.io/component" "webhook")
+        -}}
+        {{- toYaml $podLabels | nindent 8 }}
       {{- with .Values.webhook.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -81,7 +77,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ .Chart.Name }}-webhook
-          image: "{{ template "image" (tuple .Values.webhook.image .Values.imageRegistry .Values.imageNamespace (printf ":%s" .Chart.AppVersion)) }}"
+          image: "{{ template "cert-manager.image" (tuple .Values.webhook.image .Values.imageRegistry .Values.imageNamespace (printf ":%s" .Chart.AppVersion)) }}"
           imagePullPolicy: {{ .Values.webhook.image.pullPolicy }}
           args:
           {{- /* The if statement below is equivalent to {{- if $value }} but will also return true for 0. */ -}}
@@ -203,6 +199,11 @@ spec:
       {{- with .Values.webhook.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.webhook.runtimeClassName }}
+      runtimeClassName: {{ .Values.webhook.runtimeClassName | quote }}
+      {{- else if .Values.global.runtimeClassName }}
+      runtimeClassName: {{ .Values.global.runtimeClassName | quote }}
       {{- end }}
       {{- with .Values.webhook.tolerations }}
       tolerations:

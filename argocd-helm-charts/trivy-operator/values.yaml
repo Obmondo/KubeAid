@@ -17,6 +17,18 @@ trivy-operator:
     metricsConfigAuditInfo: true
     builtInTrivyServer: true
     scannerReportTTL: "24h"
+    # SBOMReports are the single largest thing this operator writes to etcd —
+    # one per container image, tens to hundreds of KB each, and they are
+    # regenerated on every scan cycle. On a cluster with ~900 images that is
+    # ~95MB of JSON living in etcd permanently, which shows up as multi-second
+    # LIST/count latency across *every* resource type and, downstream, as
+    # apiserver handler timeouts.
+    #
+    # Nothing in this chart reads them: the alerts below key off
+    # trivy_image_vulnerabilities, which comes from VulnerabilityReport.
+    # Turn this back on only if you actually consume ClusterVulnerabilityReports,
+    # and budget the etcd space before you do.
+    sbomGenerationEnabled: false
 
   trivy:
     # Skip CVEs with no fix available — cuts a lot of noise on base images.
@@ -25,6 +37,14 @@ trivy-operator:
     severity: "CRITICAL,HIGH"
     # Use the operator-managed Trivy server pod (instead of one Trivy job per scan).
     storageClassEnabled: false
+
+  # An open-source collector that gathers Node information (file system and process data) from
+  # Kubernetes nodes and outputs it in a JSON format.
+  nodeCollector:
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
 
   # Resource limits for the operator + scanner pods.
   resources:
@@ -39,10 +59,40 @@ trivy-operator:
 kubeaid:
   prometheusRule:
     enabled: true
-    # Namespaces considered production for the critical-CVE alert.
-    productionNamespaceRegex: "^(production|prod|prd)$"
-    # How long a critical CVE must persist before the alert fires.
-    for: "30m"
-    severity: critical
+
+    # -- How long the scanner must report nothing before TrivyOperatorMetricsMissing
+    # fires. Rides out a restart or a missed scrape.
+    blindFor: "1h"
+
+    # -- CVSS score bands. ClusterVulnerabilityBacklogCritical and
+    # ClusterVulnerabilityBacklogWarning each fire once per cluster while any
+    # image has a finding in their band, and list them;
+    # an image in the critical band is left out of the warning one. `scores` is
+    # a regex over the vuln_score label, which holds the score as text ("9.8",
+    # "10"), so PromQL cannot compare it as a number. Write the dot as [.]: no
+    # backslashes, as the regex also ends up inside the alert text. `unscored`
+    # is a regex over Trivy's severity label, with the same rules: the band also
+    # counts findings that have no CVSS score yet, often the newest CVEs, when
+    # their severity matches. Empty counts none. `text` is the band as the alert
+    # summary states it. Whether these are all fixable follows
+    # trivy.ignoreUnfixed.
+    scoreBands:
+      critical:
+        scores: "9([.][0-9])?|10"
+        unscored: "Critical"
+        text: "of 9 or higher"
+      warning:
+        scores: "7[.][5-9]|8([.][0-9])?"
+        unscored: ""
+        text: "from 7.5 to below 9"
+    # -- How long an image must stay behind before the alert fires. Keep it
+    # longer than scannerReportTTL: after a rollout the superseded ReplicaSet
+    # keeps its report, and its older image's CVEs, until the TTL removes it.
+    backlogFor: "25h"
+    # -- Regex of namespaces left out, e.g. "dev-.*" for developer environments.
+    # Empty counts every scanned namespace. No quotes or backslashes: it ends up
+    # inside PromQL and inside the alert text.
+    backlogExcludeNamespaces: ""
+
     additionalLabels: {}
     additionalAnnotations: {}

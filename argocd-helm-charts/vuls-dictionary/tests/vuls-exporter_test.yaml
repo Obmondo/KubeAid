@@ -1,0 +1,83 @@
+suite: vuls-exporter sidecar
+release:
+  name: test
+templates:
+  - templates/deployment-vuls-server.yaml
+  - templates/configmap-vuls-exporter.yaml
+
+tests:
+  - it: adds no sidecar and no config by default
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: vuls-server
+        template: templates/deployment-vuls-server.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-vuls-exporter.yaml
+
+  - it: adds the sidecar and its config when enabled
+    set:
+      vulsExporter.enabled: true
+      vulsExporter.obmondo.url: https://api.example.com
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 2
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: vuls-exporter
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "vuls-exporter-config")].configMap.name
+          value: test-vuls-dictionary-vuls-exporter-config
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: metadata.name
+          value: test-vuls-dictionary-vuls-exporter-config
+        template: templates/configmap-vuls-exporter.yaml
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'url: "https://api.example.com"'
+        template: templates/configmap-vuls-exporter.yaml
+
+  - it: mounts the client certificate and names its files in the config
+    set:
+      vulsExporter.enabled: true
+      vulsExporter.obmondo.url: https://api.example.com
+      vulsExporter.tls.secretName: vuls-exporter-tls
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "vuls-exporter-tls")].secret.secretName
+          value: vuls-exporter-tls
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "vuls-exporter")].volumeMounts[?(@.name == "vuls-exporter-tls")].mountPath
+          value: /etc/ssl/vuls-exporter
+        template: templates/deployment-vuls-server.yaml
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'cert_file: "/etc/ssl/vuls-exporter/tls.crt"'
+        template: templates/configmap-vuls-exporter.yaml
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'key_file: "/etc/ssl/vuls-exporter/tls.key"'
+        template: templates/configmap-vuls-exporter.yaml
+
+  - it: leaves out the certificate volume and config keys without a secret name
+    set:
+      vulsExporter.enabled: true
+      vulsExporter.obmondo.url: https://api.example.com
+    asserts:
+      - notExists:
+          path: spec.template.spec.volumes[?(@.name == "vuls-exporter-tls")]
+        template: templates/deployment-vuls-server.yaml
+      - notMatchRegex:
+          path: data["config.yaml"]
+          pattern: cert_file
+        template: templates/configmap-vuls-exporter.yaml

@@ -1,0 +1,11 @@
+{{- if and ((.Values.global).redis).enabled ((.Values.global).redis).additionalConfig }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.global.redis.instanceName }}-redis-config
+data:
+  redis-additional.conf: |
+    {{- range $key, $value := .Values.global.redis.additionalConfig }}
+    {{ $key }} {{ $value }}
+    {{- end }}
+{{- end }}

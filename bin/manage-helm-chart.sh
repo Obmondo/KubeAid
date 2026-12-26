@@ -18,26 +18,13 @@ if [[ -z "$BASH_VERSION" ]]; then
   exit 1
 fi
 
-for program in helm tar yq git; do
-  if ! command -v "$program" >/dev/null; then
-    echo "Error: Required program '$program' is not installed or not in PATH"
-    echo "Please install $program and try again"
-    exit 1
-  fi
-done
-
-helm_version_full=$(helm version --template="{{.Version}}" | sed 's/^v//')
-helm_version=$(echo "$helm_version_full" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')
-
-if [ "$helm_version" -lt "30800" ] ; then
-  echo "Error: Helm version must be >= 3.8.0 (found: $helm_version_full)"
-  exit 1
-fi
+# All paths below are relative to the repo root, so work from any directory
+cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
 
 # Generate by claude to make it better readable
 function ARGFAIL() {
   cat << 'EOF'
-Usage: ./manage-helm-chart.sh.sh [OPTIONS]
+Usage: ./bin/manage-helm-chart.sh [OPTIONS]
 
 OPTIONS:
   --add-helm-chart NAME REPO_URL CHART_VERSION
@@ -50,38 +37,32 @@ OPTIONS:
   --update-all                 Update all Helm charts
                                Default: false
 
-  --actions                    Run in CI/CD mode (GitHub/Gitea Actions)
-                               Default: false
-                               Note: Only use this flag in CI environments
-                               [Not Tested]
-
-  --skip-charts CHARTS         Comma-separated list of charts to skip
+  --skip-charts CHARTS         Comma-separated list of charts to skip,
+                               with --update-all
                                Default: none
                                Example: 'chart1,chart2,chart3'
 
-  --chart-version VERSION      Specify Helm chart version to update to
+  --chart-version VERSION      Specify Helm chart version to update to,
+                               with --update-helm-chart
                                Default: latest
 
   -h, --help                   Display this help message
 
 EXAMPLES:
   # Add a new Helm chart
-  ./manage-helm-chart.sh --add-helm-chart my-chart https://example.com/charts 1.2.3
+  ./bin/manage-helm-chart.sh --add-helm-chart my-chart https://example.com/charts 1.2.3
 
   # Update a single chart
-  ./manage-helm-chart.sh --update-helm-chart traefik
+  ./bin/manage-helm-chart.sh --update-helm-chart traefik
 
   # Update a specific chart to a specific version
-  ./manage-helm-chart.sh --update-helm-chart traefik --chart-version 25.0.0
+  ./bin/manage-helm-chart.sh --update-helm-chart traefik --chart-version 25.0.0
 
   # Update all charts
-  ./manage-helm-chart.sh --update-all
+  ./bin/manage-helm-chart.sh --update-all
 
   # Update all charts except specific ones
-  ./manage-helm-chart.sh --update-all --skip-charts 'aws-efs-csi-driver,capi-cluster,grafana-operator,strimzi-kafka-operator'
-
-  # Run in CI/CD mode
-  ./manage-helm-chart.sh --update-all --actions
+  ./bin/manage-helm-chart.sh --update-all --skip-charts 'aws-efs-csi-driver,capi-cluster,grafana-operator,strimzi-kafka-operator'
 
 EOF
 }
@@ -93,6 +74,12 @@ declare ARGOCD_CHART_PATH="argocd-helm-charts"
 declare HELM_VERSION_LAST_UPDATE_FILE="./.helm_version_last_update"
 declare CHART_VERSION=
 declare NEW_CHART=false
+
+# State for cleanup and the closing summary
+declare WORK_DIR=
+declare HELM_CHART_DEP_PATH=
+declare -a CHANGES=()
+declare -a FAILURES=()
 
 # Arrays to track updates
 declare -a MINOR_UPDATES
@@ -139,12 +126,8 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
 
-      UPDATE_HELM_CHART=$1
-
-      if ! test -d "$ARGOCD_CHART_PATH/$UPDATE_HELM_CHART"; then
-        echo "Chart ${UPDATE_HELM_CHART} under $ARGOCD_CHART_PATH dir does not exist, please make sure directory exists."
-        exit 1
-      fi
+      # Accept a path as well as a name
+      UPDATE_HELM_CHART=$(basename "$1")
 
       shift
       ;;
@@ -179,6 +162,39 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+MODES=0
+if $UPDATE_ALL; then MODES=$((MODES + 1)); fi
+if $NEW_CHART; then MODES=$((MODES + 1)); fi
+if [ -n "$UPDATE_HELM_CHART" ]; then MODES=$((MODES + 1)); fi
+if [ "$MODES" -ne 1 ]; then
+  echo "Error: use exactly one of --add-helm-chart, --update-helm-chart or --update-all"
+  exit 1
+fi
+if [ -n "$SKIP_CHARTS" ] && ! $UPDATE_ALL; then
+  echo "Error: --skip-charts only works with --update-all"
+  exit 1
+fi
+if [ -n "$CHART_VERSION" ] && $UPDATE_ALL; then
+  echo "Error: --chart-version only works with --update-helm-chart"
+  exit 1
+fi
+
+for program in helm tar yq git; do
+  if ! command -v "$program" >/dev/null; then
+    echo "Error: Required program '$program' is not installed or not in PATH"
+    echo "Please install $program and try again"
+    exit 1
+  fi
+done
+
+helm_version_full=$(helm version --template="{{.Version}}" | sed 's/^v//')
+helm_version=$(echo "$helm_version_full" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')
+
+if [ "$helm_version" -lt "30800" ] ; then
+  echo "Error: Helm version must be >= 3.8.0 (found: $helm_version_full)"
+  exit 1
+fi
+
 # Build an array based on the input (safe for empty values)
 if [ -n "$SKIP_CHARTS" ]; then
   IFS=',' read -ra SKIP_HELM_CHARTS <<< "$SKIP_CHARTS"
@@ -198,6 +214,21 @@ dependencies:
     version: $CHART_VERSION
     repository: $CHART_URL
 EOF
+  touch "$ARGOCD_CHART_PATH/$CHART_NAME/values.yaml"
+}
+
+# Function to report a failure now and again in the closing summary
+function record_failure() {
+  echo "Error: $1" >&2
+  FAILURES+=("$1")
+}
+
+# Function to remove our temp files and the tarballs helm downloaded
+function cleanup() {
+  rm -rf "$WORK_DIR"
+  if [ -n "$HELM_CHART_DEP_PATH" ]; then
+    rm -f "$HELM_CHART_DEP_PATH"/*.tgz
+  fi
 }
 
 # Function to determine update type
@@ -301,9 +332,9 @@ function compare_version() {
 # so we dont have to helm repo search, since it was update today locally
 # on the node, so next re-run is faster
 function get_repo_last_update_date() {
-  # Note: we only need to check if chart is present or not, if someone add duplicate entry
-  # it should not fail
-  UPDATE_DATE=$(grep "$HELM_CHART_NAME$" "$HELM_VERSION_LAST_UPDATE_FILE" | uniq | awk '{print $1}' || true)
+  # Only a line for the pinned version counts, the same key the cache lookup uses,
+  # so a blank version still gets its repo. A duplicate entry should not fail
+  UPDATE_DATE=$(grep " $HELM_CHART_CURRENT_VERSION $HELM_CHART_NAME$" "$HELM_VERSION_LAST_UPDATE_FILE" | uniq | awk '{print $1}' || true)
 
   if [ -z "$UPDATE_DATE" ]; then
     date -d "1 day ago" '+%Y-%m-%d'
@@ -322,17 +353,37 @@ function get_helm_latest_version_from_cache() {
   # in the cache file
   HELM_CHART_NEW_VERSION_FROM_CACHE=$(grep "$_NEW_VERSION" "$HELM_VERSION_LAST_UPDATE_FILE" | uniq | cut -d ' ' -f2 || true )
   if [ -z "$HELM_CHART_NEW_VERSION_FROM_CACHE" ]; then
-    if [ "$HELM_REPOSITORY_URL" = "null" ] || [[ "$HELM_REPOSITORY_URL" =~ ^oci:// ]]; then
-      # helm4 with OCI support does not support search in helm repo
-      # so lets stick to current version, one has to manually change the chart.yaml
-      # to get it updated.
+    if [ "$HELM_REPOSITORY_URL" = "null" ]; then
       HELM_CHART_NEW_VERSION=$HELM_CHART_CURRENT_VERSION
+    elif [[ "$HELM_REPOSITORY_URL" =~ ^oci:// ]]; then
+      # helm search does not work against OCI registries (not even on helm 4),
+      # but helm show chart without --version resolves the highest semver tag,
+      # skipping pre-releases and v-prefixed tags.
+      HELM_CHART_NEW_VERSION=$(helm show chart "$HELM_REPOSITORY_URL/$HELM_CHART_NAME" 2>"$WORK_DIR/helm.err" | yq eval '.version' - || true)
+      if [ -z "$HELM_CHART_NEW_VERSION" ] || [ "$HELM_CHART_NEW_VERSION" = "null" ]; then
+        cat "$WORK_DIR/helm.err" >&2
+        record_failure "could not look up the latest $HELM_CHART_NAME version in $HELM_REPOSITORY_URL, keeping $HELM_CHART_CURRENT_VERSION"
+        LOOKUP_FAILED=true
+        HELM_CHART_NEW_VERSION=$HELM_CHART_CURRENT_VERSION
+      elif [ "$(get_update_type "$HELM_CHART_CURRENT_VERSION" "$HELM_CHART_NEW_VERSION")" = "none" ]; then
+        # Only move forward: the pinned version can be a v-prefixed tag helm
+        # ignores, or a release upstream has since deleted.
+        if [ "${HELM_CHART_NEW_VERSION#v}" != "${HELM_CHART_CURRENT_VERSION#v}" ]; then
+          echo "Latest $HELM_CHART_NAME in $HELM_REPOSITORY_URL is $HELM_CHART_NEW_VERSION, older than $HELM_CHART_CURRENT_VERSION, not downgrading"
+        fi
+        HELM_CHART_NEW_VERSION=$HELM_CHART_CURRENT_VERSION
+      fi
     else
       if [ -n "$HELM_REPOSITORY_URL" ]; then
         # FIX: Use standard search and filter strictly with yq for exact name match
         # This avoids regex issues and correctly distinguishes 'traefik/traefik' from 'traefik/traefikee'
         SEARCH_QUERY="${HELM_CHART_NAME}/${HELM_CHART_NAME}"
         HELM_CHART_NEW_VERSION=$(helm search repo "$SEARCH_QUERY" --output yaml | yq eval ".[] | select(.name == \"$SEARCH_QUERY\") | .version" -)
+        if [ -z "$HELM_CHART_NEW_VERSION" ]; then
+          record_failure "could not look up the latest $HELM_CHART_NAME version in $HELM_REPOSITORY_URL, keeping $HELM_CHART_DEP_CURRENT_VERSION"
+          LOOKUP_FAILED=true
+          HELM_CHART_NEW_VERSION=$HELM_CHART_DEP_CURRENT_VERSION
+        fi
       else
         HELM_CHART_NEW_VERSION="$HELM_CHART_DEP_CURRENT_VERSION"
       fi
@@ -350,8 +401,57 @@ function add_last_update_date() {
     echo "$HELM_CHART_LINE" >> "$HELM_VERSION_LAST_UPDATE_FILE"
   else
     # Remove duplicate line if its present for any reason
-    sed -i "/$HELM_CHART_NAME/d" "$HELM_VERSION_LAST_UPDATE_FILE"
+    sed -i "/ $HELM_CHART_NAME\$/d" "$HELM_VERSION_LAST_UPDATE_FILE"
     echo "$HELM_CHART_LINE" >> "$HELM_VERSION_LAST_UPDATE_FILE"
+  fi
+}
+
+# Function to delete paths listed in a chart's .helm-prune file.
+#
+# `helm dependency update` unpacks whatever the upstream tarball happens to
+# contain, including subcharts we deliberately do not ship (a conditional
+# dependency left disabled, for example). Deleting those by hand does not
+# survive, because the next version bump untars them again. Listing them in
+# .helm-prune makes the removal stick.
+function prune_vendored_paths() {
+  local chart_path="$1"
+  local prune_file="$chart_path/.helm-prune"
+  local target
+
+  test -f "$prune_file" || return 0
+
+  while read -r target; do
+    # Never let an entry escape the chart directory.
+    if [[ "$target" = /* || "$target" == *..* ]]; then
+      echo "Refusing to prune '$target', path must stay inside $chart_path"
+      continue
+    fi
+
+    if test -e "$chart_path/$target"; then
+      echo "Pruning $chart_path/$target"
+      rm -rf "${chart_path:?}/${target:?}"
+    fi
+  done < <(sed 's/#.*//' "$prune_file" | awk 'NF {print $1}')
+}
+
+# Function to move linuxaid-agents to the latest LinuxAid release, which the
+# chart pins in values.yaml rather than as a chart dependency
+function update_linuxaid_agents() {
+  local values="$1/values.yaml"
+  local current latest
+
+  current=$(yq eval '.controlRepo.ref' "$values")
+  latest=$(gh api repos/Obmondo/linuxaid/releases/latest --jq .tag_name 2>/dev/null || true)
+
+  if [ -z "$latest" ]; then
+    record_failure "could not look up the latest LinuxAid release, keeping linuxaid-agents on $current"
+  elif [ "$latest" != "$current" ]; then
+    echo "Updating linuxaid-agents from LinuxAid $current to $latest"
+    sed -i "s/^  ref: ${current}\$/  ref: ${latest}/" "$values"
+    UPDATE_LINE="Updated linuxaid-agents LinuxAid from version $current to $latest"
+    PATCH_UPDATES+=("$UPDATE_LINE")
+    HAS_PATCH=true
+    CHANGES+=("linuxaid-agents $current -> $latest")
   fi
 }
 
@@ -359,12 +459,16 @@ function update_helm_chart {
 
   HELM_CHART_PATH="$1"
   HELM_CHART_YAML="$HELM_CHART_PATH/Chart.yaml"
-  HELM_CHART_NEW_VERSION="${2:-}"
+  REQUESTED_VERSION="${2:-}"
 
   # Exit if no chart.yaml is present
   if ! test -f "$HELM_CHART_YAML"; then
-    echo "No $HELM_CHART_YAML present, please fix it"
+    record_failure "no $HELM_CHART_YAML present, please fix it"
     return
+  fi
+
+  if [ "$(basename "$HELM_CHART_PATH")" = "linuxaid-agents" ]; then
+    update_linuxaid_agents "$HELM_CHART_PATH"
   fi
 
   HELM_CHART_DEP_PRESENT=$(yq eval '.dependencies | length' "$HELM_CHART_YAML")
@@ -372,6 +476,10 @@ function update_helm_chart {
 
   # This chart does not have any dependencies, so lets not do helm dep up
   if [ "$HELM_CHART_DEP_PRESENT" -ne 0 ]; then
+    # With several dependencies a requested version is meant for the one named
+    # after the chart, or for all of them if there is none (kserve)
+    MAIN_DEP_PRESENT=$(NAME=$(basename "$HELM_CHART_PATH") yq eval '[.dependencies[] | select(.name == strenv(NAME))] | length' "$HELM_CHART_YAML")
+
     # It support helm chart updation for multiple dependencies
     # Iterate over each dependency and extract the desired values
     for ((i = 0; i < "$HELM_CHART_DEP_PRESENT"; i++)); do
@@ -379,8 +487,10 @@ function update_helm_chart {
       HELM_REPOSITORY_URL=$(yq eval ".dependencies[$i].repository" "$HELM_CHART_YAML")
       HELM_CHART_CURRENT_VERSION=$(yq eval ".dependencies[$i].version" "$HELM_CHART_YAML")
 
-      # skip if the helm chart is locally available and not on a repo
-      if [[ "$HELM_REPOSITORY_URL" =~ ^file:// ]]; then
+      # skip if the helm chart is locally available and not on a repo:
+      # file://, an empty repository, or none at all (yq prints null)
+      if [[ -z "$HELM_REPOSITORY_URL" || "$HELM_REPOSITORY_URL" = "null" \
+        || "$HELM_REPOSITORY_URL" =~ ^file:// ]]; then
         continue
       fi
 
@@ -395,26 +505,29 @@ function update_helm_chart {
       CURRENT_DATE="$(date '+%Y-%m-%d')"
       HELM_LAST_UPDATE_DATE="$(get_repo_last_update_date "$HELM_CHART_NAME")"
 
-      # OCI support from 3.8 helm, we will default to v4 now
-      if [[ ! "$HELM_REPOSITORY_URL" =~ ^oci:// ]]; then
-        # Compare the dates first, if date is not matching current date, update the cache file
-        # Add the repo
-        if ! compare_dates; then
-          if ! helm repo list -o yaml | yq eval -e '.[].name'| grep "$HELM_CHART_NAME" >/dev/null 2>&1; then
-            echo "Adding Helm repository $HELM_REPOSITORY_URL"
-            helm repo add "$HELM_CHART_NAME" "$HELM_REPOSITORY_URL" >/dev/null || {
-              echo "Failed to add repository $HELM_REPOSITORY_URL for chart $HELM_CHART_NAME. Skipping."
-              continue
-            }
-          fi
+      LOOKUP_FAILED=false
+      if [ -n "$REQUESTED_VERSION" ]; then
+        if [ "$MAIN_DEP_PRESENT" -eq 0 ] || [ "$HELM_CHART_NAME" = "$(basename "$HELM_CHART_PATH")" ]; then
+          HELM_CHART_NEW_VERSION="$REQUESTED_VERSION"
+        else
+          HELM_CHART_NEW_VERSION="$HELM_CHART_CURRENT_VERSION"
+        fi
+      else
+        # OCI support from 3.8 helm, we will default to v4 now
+        # Add the repo, unless the chart was already looked up today
+        if [[ ! "$HELM_REPOSITORY_URL" =~ ^oci:// ]] && ! compare_dates; then
+          echo "Adding Helm repository $HELM_REPOSITORY_URL"
+          helm repo add --force-update "$HELM_CHART_NAME" "$HELM_REPOSITORY_URL" >/dev/null || {
+            record_failure "failed to add repository $HELM_REPOSITORY_URL for chart $HELM_CHART_NAME"
+            continue
+          }
+        fi
+
+        get_helm_latest_version_from_cache
+        if ! $LOOKUP_FAILED; then
+          add_last_update_date
         fi
       fi
-
-      get_helm_latest_version_from_cache
-      add_last_update_date
-
-      # Compare the dates first, if date is not matching current date, update the cache file
-      # Add the repo
 
       # Compare the version of upstream chart and our local chart
       # if there is difference, run helm dep up or else skip
@@ -425,8 +538,9 @@ function update_helm_chart {
         yq eval -i ".dependencies[$i].version = \"$HELM_CHART_NEW_VERSION\"" "$HELM_CHART_YAML"
 
         # Go to helm chart, 1st layer
-        helm dependencies update "$HELM_CHART_PATH" >/dev/null 2>&1 || {
-          echo "Failed to update dependencies for $HELM_CHART_NAME"
+        helm dependencies update "$HELM_CHART_PATH" >"$WORK_DIR/helm.err" 2>&1 || {
+          cat "$WORK_DIR/helm.err" >&2
+          record_failure "failed to update dependencies for $HELM_CHART_NAME to $HELM_CHART_NEW_VERSION"
 
           # revert the chart.yaml, since helm dep failed
           yq eval -i ".dependencies[$i].version = \"$HELM_CHART_CURRENT_VERSION\"" "$HELM_CHART_YAML"
@@ -438,14 +552,14 @@ function update_helm_chart {
         # If repository URL is missing or wrong, helm dep up can silently skip the download
         # and we'd end up deleting the existing chart with nothing to replace it
         if ! find "$HELM_CHART_DEP_PATH" -maxdepth 1 -type f -name "${HELM_CHART_NAME}-*.tgz" -print -quit | grep -q .; then
-          echo "No tgz found for $HELM_CHART_NAME — download likely failed. Skipping to avoid wiping existing chart."
+          record_failure "no tgz found for $HELM_CHART_NAME, download likely failed. Skipping to avoid wiping existing chart"
           yq eval -i ".dependencies[$i].version = \"$HELM_CHART_CURRENT_VERSION\"" "$HELM_CHART_YAML"
           continue
         fi
 
         # Deleting old helm before untar
         rm -rf "${HELM_CHART_DEP_PATH:?}/${HELM_CHART_NAME}" || {
-          echo "Failed to remove the $HELM_CHART_NAME tar. Skipping."
+          record_failure "failed to remove the old $HELM_CHART_NAME chart"
           continue
         }
 
@@ -472,12 +586,17 @@ function update_helm_chart {
 
         # Untar the tgz file
         tar -C "$HELM_CHART_DEP_PATH" -xvf "$expected_tar_file" >/dev/null || {
-          echo "Failed to extract $expected_tar_file. Skipping."
+          record_failure "failed to extract $expected_tar_file"
           continue
         }
-      else
-        echo "Helm chart $HELM_CHART_NAME is cached and on latest version $HELM_CHART_CURRENT_VERSION, locally on the filesystem"
+        CHANGES+=("$HELM_CHART_NAME ${HELM_CHART_DEP_CURRENT_VERSION:-(new)} -> $HELM_CHART_NEW_VERSION")
+      elif ! $LOOKUP_FAILED; then
+        echo "Helm chart $HELM_CHART_NAME is already on version $HELM_CHART_NEW_VERSION"
       fi
+
+      # Runs whether or not we just untarred, so a stray subchart cannot
+      # survive by arriving through some other route.
+      prune_vendored_paths "$HELM_CHART_PATH"
 
       UPDATE_TYPE=""
       # Check if the file is present in the old tag, this could be when a new helm chart was added.
@@ -519,6 +638,9 @@ function update_helm_chart {
       esac
 
     done
+
+    # Only the tarballs helm just downloaded, the charts are already unpacked
+    rm -f "$HELM_CHART_DEP_PATH"/*.tgz
   fi
 }
 
@@ -526,10 +648,44 @@ function main (){
 
   # Generate a unique branch name
   GIT_BRANCH_NAME="Helm_Update"_$(date +"%Y%m%d")_$(echo $RANDOM | base64)
-  COMMIT_MSG_FILE=$(mktemp)
+  WORK_DIR=$(mktemp -d)
+  COMMIT_MSG_FILE="$WORK_DIR/commit-msg"
+  trap cleanup EXIT
+
+  # Own helm repo config: the index is always fresh, and the user's helm repos
+  # are neither used nor changed
+  export HELM_REPOSITORY_CONFIG="$WORK_DIR/repositories.yaml"
+  export HELM_REPOSITORY_CACHE="$WORK_DIR/repository"
+
+  # Only a lookup cache, older versions of this script left it modified
+  git checkout -q HEAD -- "$HELM_VERSION_LAST_UPDATE_FILE"
+
+  # Untracked files elsewhere in the repo are never touched or committed
+  DIRTY=$(git status --porcelain --untracked-files=no; git status --porcelain -- "$ARGOCD_CHART_PATH" | grep '^??' || true)
+  if [ -n "$DIRTY" ]; then
+    echo "Error: you have uncommitted changes, please commit or stash them first (git stash -u):"
+    echo "$DIRTY"
+    exit 1
+  fi
+
+  if [ -n "$UPDATE_HELM_CHART" ] && ! git cat-file -e "origin/master:$ARGOCD_CHART_PATH/$UPDATE_HELM_CHART/Chart.yaml" 2>/dev/null; then
+    echo "Error: $ARGOCD_CHART_PATH/$UPDATE_HELM_CHART/Chart.yaml does not exist on origin/master, run 'git fetch origin' and try again"
+    exit 1
+  fi
+  if $NEW_CHART && git cat-file -e "origin/master:$ARGOCD_CHART_PATH/$CHART_NAME" 2>/dev/null; then
+    echo "Error: $CHART_NAME already exists on origin/master, use --update-helm-chart $CHART_NAME --chart-version $CHART_VERSION"
+    exit 1
+  fi
+
   CURRENT_VERSION=$(get_current_kubeaid_version)
 
   git switch -c "$GIT_BRANCH_NAME" --track origin/master
+
+  # Always look up a single chart, and leave the tracked cache file alone
+  if ! $UPDATE_ALL; then
+    HELM_VERSION_LAST_UPDATE_FILE="$WORK_DIR/last_update"
+    touch "$HELM_VERSION_LAST_UPDATE_FILE"
+  fi
 
   if $NEW_CHART; then
     create_new_chart "$CHART_NAME $CHART_URL $CHART_VERSION"
@@ -543,6 +699,7 @@ function main (){
 
   if [ -n "$UPDATE_HELM_CHART" ]; then
     update_helm_chart "$ARGOCD_CHART_PATH/$UPDATE_HELM_CHART" "$CHART_VERSION"
+    BUMP_TYPE=""
     if [ "$HAS_MAJOR" = true ]; then
       BUMP_TYPE="major"
     elif [ "$HAS_MINOR" = true ]; then
@@ -552,39 +709,32 @@ function main (){
     fi
 
     {
-      echo "chore($BUMP_TYPE update): $UPDATE_LINE"
+      # No update type is recorded for a chart that is not in the latest
+      # release tag, or whose version matches it
+      if [ -n "$BUMP_TYPE" ]; then
+        echo "chore($BUMP_TYPE update): $UPDATE_LINE"
+      else
+        echo "chore(update): Updated helm chart $UPDATE_HELM_CHART"
+      fi
     } > "$COMMIT_MSG_FILE"
   fi
 
   if "$UPDATE_ALL"; then
-
- # Update kubeaid_apps list at build/kube-prometheus/lib/default_kubeaid_apps_vars.libsonnet
-
-  DEFAULT_KUBEAID_APPS_VARS="./build/kube-prometheus/lib/default_kubeaid_apps_vars.yaml"
-
-  kubeaid_apps=$(find "$ARGOCD_CHART_PATH" -mindepth 1 -maxdepth 1 -type d -exec basename {} \;)
-  export kubeaid_apps
-  yq -n '.kubeaid_apps = (strenv(kubeaid_apps) | split("\n"))' > "${DEFAULT_KUBEAID_APPS_VARS}"
-
-  echo "Updated kubeaid_apps in ${DEFAULT_KUBEAID_APPS_VARS}"
-
     # Determine KubeAid version bump
     echo "Current KubeAid version: $CURRENT_VERSION"
-
-    echo "Removing all the existing helm repo"
-    helm repo list | awk 'NR>1 {print $1}' | xargs -I {} helm repo remove {}
 
     while read -r HELM_CHART_NAME; do
       for SKIP_HELM_CHART in "${SKIP_HELM_CHARTS[@]}"; do
         if [ "$HELM_CHART_NAME" == "$SKIP_HELM_CHART" ]; then
           echo "Skipping $SKIP_HELM_CHART"
-          break
+          continue 2
         fi
       done
 
       update_helm_chart "$ARGOCD_CHART_PATH/$HELM_CHART_NAME"
     done < <(find ./"$ARGOCD_CHART_PATH" -maxdepth 1 -mindepth 1 -type d -exec basename {} \; | sort)
 
+    BUMP_TYPE=""
     if [ "$HAS_MAJOR" = true ]; then
       BUMP_TYPE="major"
     elif [ "$HAS_MINOR" = true ]; then
@@ -624,14 +774,33 @@ function main (){
     git add VERSION .helm_version_last_update
   fi
 
-  if [[ -n "$(git status --porcelain)" ]]; then
-    git add -A "$ARGOCD_CHART_PATH"
-    git commit -F "$COMMIT_MSG_FILE"
+  # One failed chart should not hold back the others in --update-all, but a
+  # single chart is not committed
+  if [ ${#FAILURES[@]} -gt 0 ] && ! $UPDATE_ALL; then
+    exit 1
   fi
 
-  rm -f "$COMMIT_MSG_FILE"
+  git add -A "$ARGOCD_CHART_PATH"
+  # .helm_version_last_update changes on every run, so commit only when
+  # something else is staged
+  if ! git diff --cached --quiet -- . ":!.helm_version_last_update"; then
+    git commit -q -F "$COMMIT_MSG_FILE" || {
+      echo "Error: git commit failed, see the message above" >&2
+      exit 1
+    }
+  fi
 
-  find . -name '*.tgz' -delete
+  echo
+  if [ ${#CHANGES[@]} -gt 0 ]; then
+    echo "Updated:"
+    printf '  %s\n' "${CHANGES[@]}"
+  else
+    echo "Already up to date"
+  fi
+  if [ ${#FAILURES[@]} -gt 0 ]; then
+    echo "Failed:"
+    printf '  %s\n' "${FAILURES[@]}"
+  fi
 }
 
 # Run main function

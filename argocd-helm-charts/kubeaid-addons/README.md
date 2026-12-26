@@ -5,18 +5,47 @@ database instances, message brokers, and any other shared infrastructure primiti
 simple: anything that is "common infrastructure" (CNPG, RabbitMQ, MariaDB, MongoDB, etc.) lives
 here rather than being scattered across individual application charts.
 
+## How it fits together
+
+<!-- markdownlint-disable MD033 -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/kubeaid-addons-overview-dark.svg">
+  <img alt="kubeaid-addons overview. The kubeaid-addons chart in the KubeAid repo holds a default-deny template and the
+    per-app network policy templates. Inside the Kubernetes cluster, in namespace argocd, two kinds of Argo CD app pull
+    the chart over git. The standalone kubeaid-addons app renders one default-deny policy in each namespace listed in
+    defaultDeny.namespaces: once per namespace, never per app. Each application's own Argo CD app includes
+    kubeaid-addons as a subchart through the charts/kubeaid-addons symlink and renders only its own targeted
+    CiliumNetworkPolicy, when global.netpol.enabled and the component's own netpol flag are set. Namespaces team-a and
+    team-b each get one default-deny, and every app gets its own policy."
+    src="./docs/images/kubeaid-addons-overview.svg">
+</picture>
+<!-- markdownlint-enable MD033 -->
+
+`kubeaid-addons` renders two kinds of network policy, and they are deliberately kept apart:
+
+- **Network policies** - one targeted `CiliumNetworkPolicy` per app (arrows labelled "renders its own policy").
+  Each app only gets the rules it needs.
+- **Default-deny** - rendered **exactly once per namespace, never per app** (arrows labelled "renders default-deny"),
+  by the standalone `kubeaid-addons` Argo CD app (see [Setup](#1-standalone-argocd-app-default-deny)).
+
+Keeping default-deny in one place avoids the pile-up of overlapping per-team policies in a shared namespace, where
+nobody can tell which rule dropped a packet.
+
 ## What does this chart do?
 
-| Feature | Kind | Guard |
-|---|---|---|
-| Namespace-wide default-deny network policy | `CiliumNetworkPolicy` | `defaultDeny.enabled` |
-| Per-component Cilium network policies | `CiliumNetworkPolicy` | `global.netpol.enabled` + component flag |
-| CNPG PostgreSQL cluster + scheduled backup | `Cluster`, `ScheduledBackup` | `global.postgresql.enabled` |
-| MongoDB replica set + logical backup | `MongoDBCommunity`, `CronJob` | `global.mongodb.enabled` |
-| RabbitMQ cluster (via Cluster Operator) | `RabbitmqCluster` | `global.rabbitmq.enabled` |
-| Argo CD baseline policy | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.argocd.netpol` |
-| Harbor network policies | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.harbor.netpol` |
-| SonarQube network policy | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.sonarqube.netpol` |
+| Feature | Kind | Guard | Docs |
+|---|---|---|---|
+| Namespace-wide default-deny network policy | `CiliumNetworkPolicy` | `defaultDeny.enabled` | [Setup §1](#1-standalone-argocd-app-default-deny) |
+| Per-component Cilium network policies | `CiliumNetworkPolicy` | `global.netpol.enabled` + component flag | [network-policies](charts/network-policies/README.md) |
+| CNPG PostgreSQL cluster + scheduled backup | `Cluster`, `ScheduledBackup` | `global.postgresql.enabled` | [Setup §2](#2-as-a-subchart-dependency-component-netpols--infra) |
+| MongoDB replica set + logical backup | `MongoDBCommunity`, `CronJob` | `global.mongodb.enabled` | [mongodb](charts/mongodb/README.md) |
+| MariaDB instance, databases, users + logical backup | `MariaDB`, `Database`, `User`, `Grant`, `Backup`, `PhysicalBackup` | `global.mariadb.enabled` (`Backup`: `global.mariadb.backup.enabled`) | [mariadb](charts/mariadb/README.md) |
+| RabbitMQ cluster (via Cluster Operator) | `RabbitmqCluster` | `global.rabbitmq.enabled` | [values.yaml](values.yaml) |
+| Redis primary with replicas, watched by Sentinel (via redis-operator) | `RedisReplication`, `RedisSentinel` | `global.redis.enabled` | [redis](docs/redis.md) |
+| Argo CD baseline policy | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.argocd.netpol` | [network-policies](charts/network-policies/README.md) |
+| Harbor network policies | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.harbor.netpol` | [network-policies](charts/network-policies/README.md) |
+| SonarQube network policy | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.sonarqube.netpol` | [network-policies](charts/network-policies/README.md) |
+| OpenObserve network policy | `CiliumNetworkPolicy` | `global.netpol.enabled` + `global.openobserve` | [network-policies](charts/network-policies/README.md) |
 
 Everything is **nil-safe** - if a key is missing from values, the template renders nothing rather
 than panicking. New operator types (MariaDB, MongoDB, etc.) can be added by dropping a new
@@ -88,9 +117,12 @@ dependencies:
     repository: https://charts.example.com
 
   - name: kubeaid-addons
-    version: 0.1.0
+    version: ">=1.0.0"
     repository: file://../kubeaid-addons
 ```
+
+Keep the range. Helm takes `kubeaid-addons` from this repository, and with an exact version it refuses to
+update your chart as soon as the `kubeaid-addons` version changes.
 
 **Create a symlink** from the chart's `charts/` directory to the `kubeaid-addons` source:
 ```bash
@@ -99,6 +131,7 @@ git add argocd-helm-charts/my-app/charts/kubeaid-addons
 ```
 
 ArgoCD resolves the symlink directly, so any changes to `kubeaid-addons` templates are picked up without re-packaging.
+Without the symlink, ArgoCD builds the dependency from `Chart.lock`, which holds an exact version.
 
 **`values.yaml`** (chart-level defaults):
 ```yaml
@@ -130,100 +163,48 @@ global:
       - labels:
           app.kubernetes.io/instance: my-app
           app.kubernetes.io/component: backend
-
-  mongodb:
-    enabled: false
-    instanceName: my-app-mongodb
-    passwordSecretName: my-app-mongodb-user-password
 ```
 
-## Enabling network policies
+Set `global.postgresql.imageName` to pin the PostgreSQL image. If it is left empty, the CNPG operator picks its default image once, when the `Cluster` is created, and operator upgrades never change it, so minor upgrades are done by bumping `imageName`. See [PostgreSQL image and minor version upgrades](../cloudnative-pg/readme.md#postgresql-image-and-minor-version-upgrades).
 
-### Master switch
+The other features have their own pages, linked from the table above.
 
+### 3. From outside this repository (OCI)
+
+`kubeaid-addons` is also published as an OCI artifact on every release: `ghcr.io/obmondo/charts`
+from GitHub, and an internal Harbor mirror from Gitea. Use it wherever the symlink above is not
+available, typically from a chart in another repository. Both routes are supported and neither is
+preferred - pick whichever suits the consumer.
+
+**`Chart.yaml`**:
 ```yaml
-global:
-  netpol:
-    enabled: true
-    releaseName: <helm-release-name>
-    traefik:
-      namespace: traefik
-      labels:
-        app.kubernetes.io/name: traefik
-        app.kubernetes.io/instance: traefik
+dependencies:
+  - name: kubeaid-addons
+    version: "1.2.0"
+    repository: oci://ghcr.io/obmondo/charts
 ```
 
-### Per-component flags
+Run `helm dependency update`, then commit the resulting `charts/*.tgz` and `Chart.lock`. Vendoring
+keeps the ArgoCD render hermetic: the repo-server needs no registry credentials, and a registry
+outage cannot break a sync.
 
-```yaml
-global:
-  rabbitmq:
-    netpol: true
-  redis:
-    netpol: true
-  grafana:
-    netpol: true
-  engine:
-    netpol: true
-  celery:
-    netpol: true
-  whoami:
-    netpol: true
-  postgresql:
-    netpol: true
-  argocd:
-    netpol: true
-  harbor:
-    netpol: true  
-  sonarqube:
-    netpol: true  
-```
+Values behave exactly as they do for an in-repo subchart. Everything consumable lives under
+`global:`, which Helm propagates from parent to subchart, so the examples above apply unchanged.
+`defaultDeny` deliberately sits outside `global:` so a parent chart can never render a
+namespace-wide deny by accident.
 
-Argo CD baseline policy is configured under **`global.argocd`** plus shared **`global.netpol.traefik`** / **`global.netpol.prometheus`** (same pattern as whoami/oncall). Render it via a parent chart (for example `argo-cd`) that includes `kubeaid-addons` as a dependency; Helm only passes `global` into subcharts.
-
-```yaml
-global:
-  netpol:
-    enabled: true
-    traefik:
-      namespace: traefik
-      labels:
-        "k8s:app.kubernetes.io/name": traefik
-        "k8s:app.kubernetes.io/instance": traefik
-    prometheus:
-      namespace: monitoring
-      labels:
-        "k8s:app.kubernetes.io/name": prometheus
-  argocd:
-    netpol: true
-    namespace: argocd
-    endpointSelectorLabels:
-      app.kubernetes.io/part-of: argocd
-    kubeaidAgent:
-      namespace: monitoring
-      labels:
-        "k8s:app.kubernetes.io/name": kubeaid-agent
-    # Optional: allow kube-prometheus blackbox-exporter probes to Argo (off unless you use that).
-    blackboxExporter:
-      enabled: false
-      namespace: monitoring
-      labels:
-        "k8s:app.kubernetes.io/name": blackbox-exporter
-```
+This chart only emits custom resources, so the operators must already exist in the target cluster:
+`cloudnative-pg` for PostgreSQL and its backups, the MongoDB Community operator, `mariadb-operator`,
+`rabbitmq-cluster-operator`, `redis-operator` for Redis, `cert-manager` for `tlsChains`, and Cilium
+for any `netpol`.
 
 ## Adding a new operator resource type
 
 1. Add a template in `templates/<resource>.yaml` guarded by `{{- if ((.Values.global).<type>).enabled }}`
 2. Document the values keys in `values.yaml` with `# --` comments
 3. Because dependent charts use a symlink, no re-packaging is needed - changes are picked up immediately
+4. Write its page: `charts/<subchart>/README.md` for a subchart, else `docs/<type>.md`. Link it from the
+   table in [What does this chart do?](#what-does-this-chart-do)
 
-## Adding a new network policy template
-
-1. Create `charts/network-policies/templates/networkpolicy-<component>.yaml`
-2. Use the nil-safe guard:
-   ```yaml
-   {{- if and ((.Values.global).netpol).enabled ((.Values.global).<component>).netpol }}
-   ```
-   For Argo CD, the guard is `global.netpol.enabled` plus `global.argocd.netpol` (see `networkpolicy-argocd.yaml`).
-3. Add `global.<component>.netpol: false` to the parent chart's `values.yaml` (for Argo CD use `global.argocd.netpol: false`)
-4. Because dependent charts use a symlink, no re-packaging is needed - changes are picked up immediately
+Network policies: see [network-policies](charts/network-policies/README.md), which also covers how to
+add a new network policy template.

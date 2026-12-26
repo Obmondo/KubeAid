@@ -8,36 +8,16 @@
       {
         name: 'argocd-sync-state',
         rules: [
-          {
-            alert: 'WhiteListedApplicationOutOfSync',
-            expr: 'argocd_application_sync_state{argocd_application_name!="", application_namespace!="", whitelisted="true", result="waiting"} == 1',
-            'for': '30m',
-            labels: {
-              severity: 'critical',
-              alert_id: 'WhiteListedApplicationOutOfSync',
-            },
-            annotations: {
-              description: 'The application **{{ .Labels.argocd_application_name }}**/**{{ .Labels.application_namespace }}** has been out of sync for more than 30 minutes.',
-              summary: 'Kubernetes version is close to end of support.',
-            },
-          },
-          {
-            alert: 'CronSyncFailed',
-            expr: 'argocd_application_sync_state{argocd_application_name!="", application_namespace!="", whitelisted="true", result="failed"} == 1',
-            'for': '15m',
-            labels: {
-              severity: 'critical',
-              alert_id: 'CronSyncFailed',
-            },
-            annotations: {
-              description: 'Argo CD WhiteListed Application **{{ .Labels.argocd_application_name }}**/**{{ .Labels.application_namespace }}** sync failed.',
-              summary: 'The application has been out of sync for more than 15 minutes.',
-            },
-          },
+          // Removed WhiteListedApplicationOutOfSync/CronSyncFailed: redundant with
+          // ArgoCdAppOutOfSync below, expr and summary didn't match (waiting/failed
+          // vs "out of sync"), the whitelisted="true" label doesn't exist on this
+          // cluster's metrics, and neither ever fired a single notification in Gitea.
           // Inspiration from here https://github.com/adinhodovic/argo-cd-mixin/blob/main/alerts/alerts.libsonnet
+          // KubeAid-managed apps are the applications in the ArgoCD project kubeaid.
           {
             alert: 'ArgoCdAppOutOfSync',
-            expr: 'count by (project, sync_status) ((sum by (name, job, dest_server, project, sync_status) (argocd_app_info{job=~".*",sync_status!="Synced"}) >= 1) + on (name, project) group_left kubeaidManagedApps)',
+            // Skip root: it also holds apps outside KubeAid, so it is always OutOfSync.
+            expr: 'count by (project, sync_status) (sum by (name, job, dest_server, project, sync_status) (argocd_app_info{project="kubeaid",name!="root",sync_status!="Synced"}) >= 1)',
             labels: {
               severity: 'warning',
             },
@@ -46,7 +26,7 @@
               summary: 'ArgoCD Application is Out Of Sync.',
               description: |||
                 The following applications under project '{{ .Labels.project }}' are out of sync (status: {{ .Labels.sync_status }}):
-                {{ range query (printf "sum by (name, project) (argocd_app_info{project='%s', sync_status='%s'}) and on(name, project) kubeaidManagedApps" .Labels.project .Labels.sync_status) -}}
+                {{- range query (printf "sum by (name, project) (argocd_app_info{project='%s', name!='root', sync_status='%s'})" .Labels.project .Labels.sync_status) }}
                 - {{ .Labels.name }}
                 {{- end }}
               |||,
@@ -54,7 +34,8 @@
           },
           {
             alert: 'ArgoCdAppUnhealthy',
-            expr: 'count by (health_status,project) ((sum by (name, job, dest_server, project, health_status) (argocd_app_info{health_status!~"Healthy|Progressing"}) >= 1) + on (name, project) group_left kubeaidManagedApps)',
+            // Skip secrets: one SealedSecret that fails to sync marks the whole app Degraded.
+            expr: 'count by (health_status,project) (sum by (name, job, dest_server, project, health_status) (argocd_app_info{project="kubeaid",name!="secrets",health_status!~"Healthy|Progressing"}) >= 1)',
             labels: {
               severity: 'warning',
             },
@@ -63,7 +44,7 @@
               summary: 'ArgoCD Application is not healthy.',
               description: |||
                 The following applications under project '{{ .Labels.project }}' are not healthy (status: {{ .Labels.health_status }}):
-                {{ range query (printf "sum by (name, project) (argocd_app_info{project='%s', health_status='%s'}) and on(name, project) kubeaidManagedApps" .Labels.project .Labels.health_status) -}}
+                {{- range query (printf "sum by (name, project) (argocd_app_info{project='%s', name!='secrets', health_status='%s'})" .Labels.project .Labels.health_status) }}
                 - {{ .Labels.name }}
                 {{- end }}
               |||,

@@ -3,7 +3,7 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: postgres-logical-backup
+  name: {{ .Values.global.postgresql.instanceName }}-pgsql-logical-backup
 spec:
   concurrencyPolicy: Forbid
   suspend: false
@@ -23,7 +23,7 @@ spec:
         spec:
           containers:
             - name: logical-backup
-              image: "{{ (((((.Values.global).postgresql).logicalbackup).image)).repository | default "ghcr.io/obmondo/postgres-logical-backup" }}:{{ (((((.Values.global).postgresql).logicalbackup).image)).tag | default "3.1.8" }}"
+              image: "{{ (((((.Values.global).postgresql).logicalbackup).image)).repository | default "ghcr.io/obmondo/postgres-logical-backup" }}:{{ (((((.Values.global).postgresql).logicalbackup).image)).tag | default (eq (((.Values.global).postgresql).logicalbackup).provider "s3" | ternary "26.12.53-s3" "26.12.53") }}"
               imagePullPolicy: IfNotPresent
               env:
                 - name: POD_NAMESPACE
@@ -32,11 +32,11 @@ spec:
                       apiVersion: v1
                       fieldPath: metadata.namespace
                 - name: PGHOST
-                  value: {{ (((.Values.global).postgresql).logicalbackup).host | default (printf "%s-rw" ((.Values.global).postgresql).instanceName) | quote }}
+                  value: {{ (((.Values.global).postgresql).logicalbackup).host | default (printf "%s-pgsql-rw" ((.Values.global).postgresql).instanceName) | quote }}
                 - name: PGPASSWORD
                   valueFrom:
                     secretKeyRef:
-                      name: {{ (((.Values.global).postgresql).logicalbackup).secretName | default (printf "%s-app" ((.Values.global).postgresql).instanceName) }}
+                      name: {{ (((.Values.global).postgresql).logicalbackup).secretName | default (printf "%s-pgsql-app" ((.Values.global).postgresql).instanceName) }}
                       key: password
                 - name: PGPORT
                   value: {{ (((.Values.global).postgresql).logicalbackup).port | default "5432" | quote }}
@@ -96,7 +96,10 @@ spec:
                 - name: USE_PG_DUMP
                   value: {{ (((.Values.global).postgresql).logicalbackup).usePgDump | default false | quote }}
                 - name: POSTGRES_OPERATOR
-                  value: cngp
+                  value: cnpg
+              {{- with (((.Values.global).postgresql).logicalbackup).extraEnv }}
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
               resources:
                 limits:
                   memory: 500Mi

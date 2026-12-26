@@ -42,6 +42,27 @@
               "type": "string"
             }
           }
+        },
+        "securityPosture": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "When true, the agent polls the security exporter and forwards its snapshots to Obmondo API. Set false on clusters that must not ship vulnerability detail off-site.",
+              "type": "boolean"
+            },
+            "exporterURL": {
+              "description": "In-cluster URL of the security exporter. A bare Service name resolves within the agent's own namespace.",
+              "type": "string"
+            },
+            "pollInterval": {
+              "description": "How often the agent polls the exporter. The submit is skipped when collectedAt has not advanced.",
+              "type": "string"
+            },
+            "windowCheckInterval": {
+              "description": "How often the agent looks for a service-window edge, to capture a before/after pair around maintenance.",
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -246,6 +267,13 @@
         }
       }
     },
+    "extraSecretReaderNamespaces": {
+      "description": "Extra namespaces where the agent's ServiceAccount may read secrets. A Role + RoleBinding is created in each.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "fullnameOverride": {
       "type": "string"
     },
@@ -255,13 +283,6 @@
     "obmondoAPITLSSecretName": {
       "description": "Kubernetes Secret name containing the TLS certificate key-pair, used to communicate with Obmondo API.",
       "type": "string"
-    },
-    "extraSecretReaderNamespaces": {
-      "description": "Extra namespaces where the agent's ServiceAccount may read secrets. A Role + RoleBinding is created in each.",
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
     },
     "service": {
       "type": "object",

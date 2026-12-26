@@ -1,0 +1,190 @@
+suite: vuls server
+release:
+  name: test
+templates:
+  - templates/deployment-vuls-server.yaml
+  - templates/service-vuls-server.yaml
+  - templates/configmap.yaml
+  - templates/pvc-db.yaml
+  - templates/pvc-results.yaml
+
+tests:
+  - it: renders the deployment, service, config and both volumes by default
+    asserts:
+      - isKind:
+          of: Deployment
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: metadata.name
+          value: test-vuls-dictionary-vuls-server
+        template: templates/deployment-vuls-server.yaml
+      - isKind:
+          of: Service
+        template: templates/service-vuls-server.yaml
+      - equal:
+          path: metadata.name
+          value: test-vuls-dictionary-vuls-config
+        template: templates/configmap.yaml
+      - equal:
+          path: metadata.name
+          value: test-vuls-dictionary-db-pvc
+        template: templates/pvc-db.yaml
+      - equal:
+          path: metadata.name
+          value: test-vuls-dictionary-results-pvc
+        template: templates/pvc-results.yaml
+
+  - it: renders nothing when vulsServer is disabled
+    set:
+      vulsServer.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: builds the server image from repository and tag
+    template: templates/deployment-vuls-server.yaml
+    set:
+      vulsServer.image.repository: example.org/vuls
+      vulsServer.image.tag: v9.9.9
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "vuls-server")].image
+          value: example.org/vuls:v9.9.9
+
+  - it: listens on port 5515 by default
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "vuls-server")].ports[0].containerPort
+          value: 5515
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: spec.ports[0].port
+          value: 5515
+        template: templates/service-vuls-server.yaml
+
+  - it: uses a custom port in the container, its arguments and the service
+    set:
+      vulsServer.port: 9999
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "vuls-server")].ports[0].containerPort
+          value: 9999
+        template: templates/deployment-vuls-server.yaml
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "vuls-server")].args
+          content: "0.0.0.0:9999"
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: spec.ports[0].port
+          value: 9999
+        template: templates/service-vuls-server.yaml
+
+  - it: points the server config at the database on its own volume
+    template: templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'Path = "/vuls-db/vuls.db"'
+
+  - it: points the built-in database update at the configured database image
+    template: templates/configmap.yaml
+    set:
+      vuls2.image.repository: example.org/vuls-db
+      vuls2.image.tag: "9"
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'Repository = "example.org/vuls-db:9"'
+
+  - it: lets the server update the database by default
+    template: templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'SkipUpdate = false'
+
+  - it: turns the built-in database update off when asked
+    template: templates/configmap.yaml
+    set:
+      vuls2.skipUpdate: true
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'SkipUpdate = true'
+
+  - it: mounts the database volume into the server
+    template: templates/deployment-vuls-server.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "vuls-db")].persistentVolumeClaim.claimName
+          value: test-vuls-dictionary-db-pvc
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "vuls-server")].volumeMounts[?(@.name == "vuls-db")].mountPath
+          value: /vuls-db
+
+  - it: runs the cleanup, fetch and decompress init containers in that order
+    template: templates/deployment-vuls-server.yaml
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 3
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: cleanup-vuls-results
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: fetch-vuls2-db
+      - equal:
+          path: spec.template.spec.initContainers[2].name
+          value: decompress-vuls2-db
+
+  - it: removes a legacy database file from the results volume
+    template: templates/deployment-vuls-server.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[?(@.name == "cleanup-vuls-results")].args[0]
+          pattern: removing legacy database file
+
+  - it: skips the database download when a valid file is already on the volume
+    template: templates/deployment-vuls-server.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[?(@.name == "fetch-vuls2-db")].args[0]
+          pattern: skipping fetch
+
+  - it: sets the results volume size
+    template: templates/pvc-results.yaml
+    set:
+      vulsServer.resultsStorage.size: 10Gi
+    asserts:
+      - equal:
+          path: spec.resources.requests.storage
+          value: 10Gi
+
+  - it: sets the database volume size
+    template: templates/pvc-db.yaml
+    set:
+      vulsServer.databaseStorage.size: 30Gi
+    asserts:
+      - equal:
+          path: spec.resources.requests.storage
+          value: 30Gi
+
+  - it: drops the database volume and its init containers when vuls2 is disabled
+    set:
+      vuls2.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/pvc-db.yaml
+      - notExists:
+          path: spec.template.spec.volumes[?(@.name == "vuls-db")]
+        template: templates/deployment-vuls-server.yaml
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 1
+        template: templates/deployment-vuls-server.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: cleanup-vuls-results
+        template: templates/deployment-vuls-server.yaml

@@ -88,6 +88,7 @@ spec:
           volumeMounts:
             - name: ca-certs-secret
               mountPath: "/usr/local/share/ca-certificates"
+              readOnly: true
             - name: ssl-path
               mountPath: "/etc/ssl/certs"
               readOnly: false
@@ -183,6 +184,10 @@ spec:
             {{- if .retention1d }}
             - name: COLLECTOR_RESOLUTION_1D_RETENTION
               value: {{ .retention1d | quote }}
+            {{- end }}
+            {{- if .restoreWorkers }}
+            - name: COLLECTOR_RESTORE_WORKERS
+              value: {{ .restoreWorkers | quote }}
             {{- end }}
             {{- end }}
             {{- end }}
@@ -283,6 +288,24 @@ spec:
             {{- with .Values.opencost.exporter.env }}
               {{- toYaml . | nindent 12 }}
             {{- end }}
+            {{- $external := .Values.external | default dict }}
+            {{- $nodeLabels := $external.nodeLabels | default dict }}
+            {{- if $nodeLabels.configMapName }}
+            - name: EXTERNAL_NODELABELS_CONFIG_MAP_NAME
+              value: {{ $nodeLabels.configMapName | quote }}
+            {{- if $nodeLabels.namespace }}
+            - name: EXTERNAL_NODELABELS_NAMESPACE
+              value: {{ $nodeLabels.namespace | quote }}
+            {{- end }}
+            {{- if $nodeLabels.key }}
+            - name: EXTERNAL_NODELABELS_KEY
+              value: {{ $nodeLabels.key | quote }}
+            {{- end }}
+            {{- if $nodeLabels.route }}
+            - name: EXTERNAL_NODELABELS_ROUTE
+              value: {{ $nodeLabels.route | quote }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.opencost.customPricing.enabled }}
             - name: CONFIG_PATH
               value: {{ .Values.opencost.customPricing.configPath | quote }}
@@ -323,6 +346,19 @@ spec:
             - name: EMIT_KSM_V1_METRICS_ONLY
               value: {{ .Values.opencost.metrics.kubeStateMetrics.emitKsmV1MetricsOnly | quote }}
             {{- end }}
+            {{- if .Values.opencost.exporter.inferenceCostTracking.enabled }}
+            # Inference Cost Tracking Configuration
+            - name: INFERENCE_COST_ENABLED
+              value: "true"
+            - name: INFERENCE_MODEL_LABEL
+              value: {{ .Values.opencost.exporter.inferenceCostTracking.modelLabel | quote }}
+            - name: INFERENCE_SHARED_INFRA_LABEL
+              value: {{ .Values.opencost.exporter.inferenceCostTracking.sharedInfraLabel | quote }}
+            - name: INFERENCE_SHARED_INFRA_LABEL_VALUE
+              value: {{ .Values.opencost.exporter.inferenceCostTracking.sharedInfraLabelValue | quote }}
+            - name: INFERENCE_COLLECTION_INTERVAL
+              value: {{ .Values.opencost.exporter.inferenceCostTracking.collectionInterval | quote }}
+            {{- end }}
             # Add any additional provided variables
             {{- range $key, $value := .Values.opencost.exporter.extraEnv }}
             - name: {{ $key }}
@@ -345,6 +381,10 @@ spec:
             - name: MCP_SERVER_ENABLED
               value: "false"
             {{- end }}
+          {{- with .Values.opencost.exporter.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- if or .Values.plugins.enabled .Values.opencost.exporter.persistence.enabled .Values.opencost.exporter.extraVolumeMounts .Values.opencost.customPricing.enabled .Values.opencost.metrics.config.enabled $cloudIntegrationSecretName .Values.opencost.updateCaTrust.enabled}}
           volumeMounts:
             {{- if .Values.plugins.enabled }}
@@ -379,6 +419,7 @@ spec:
             {{- if .Values.opencost.updateCaTrust.enabled }}
             - name: ca-certs-secret
               mountPath: "/usr/local/share/ca-certificates"
+              readOnly: true
             - name: ssl-path
               mountPath: "/etc/ssl/certs"
               readOnly: false
@@ -439,6 +480,7 @@ spec:
             - name: opencost-ui-nginx-config-volume
               mountPath: /etc/nginx/conf.d/default.nginx.conf
               subPath: default.nginx.conf
+              readOnly: true
             {{- if .Values.opencost.platforms.openshift.enabled }}
             - name: empty-var-www
               mountPath: /var/www

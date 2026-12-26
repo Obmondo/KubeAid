@@ -5,6 +5,7 @@
 {{-   range $typeName, $typeConfig := $scaling -}}
 {{-     $values := (include "core-mw.computeValuesFor" (dict "Context" $globalContext "Roles" $typeConfig.roles "TypeConfig" $typeConfig "TypeName" $typeName) | fromYaml) -}}
 {{-     $values := set $values "serviceAccountName" (include "core-mw.serviceAccountName" $globalContext) -}}
+{{-     $values := set $values "startupCPUBoostAutoAllowed" (include "core-mw.startupCPUBoost.autoAllowed" $globalContext) -}}
 {{-     $roleMap := (include "core-mw.roleMap" (dict "Roles" $typeConfig.roles)) | fromYaml -}}
 {{-     $controller := "Deployment" -}}
 {{-     $statefulSetServiceName := "" -}}
@@ -35,11 +36,23 @@ spec:
   serviceName: {{ include "ox-common.names.fullname" $globalContext }}-{{ $statefulSetServiceName | default $typeName }}
   {{- include "core-mw.statefulSetProperties" $globalContext | nindent 2 }}
   {{- end }}
+  {{- if not (or ($values.hpa).create ($values.keda).enabled) }}
   replicas: {{ $typeConfig.replicas }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "ox-common.labels.matchLabels" $globalContext | nindent 6 }}
-  {{- if $values.rolloutStrategy }}
+  {{- if and $values.rolloutStrategy (eq $controller "StatefulSet") }}
+  {{- /* A StatefulSet knows no "Recreate" and no "maxSurge"; such a strategy keeps the StatefulSet default */}}
+  {{- if has $values.rolloutStrategy.type (list "RollingUpdate" "OnDelete") }}
+  updateStrategy:
+    type: {{ $values.rolloutStrategy.type }}
+  {{- $rollingUpdate := pick ($values.rolloutStrategy.rollingUpdate | default dict) "maxUnavailable" "partition" }}
+  {{- if (and (eq $values.rolloutStrategy.type "RollingUpdate") $rollingUpdate) }}
+    rollingUpdate: {{ $rollingUpdate | toYaml | nindent 6 }}
+  {{- end }}
+  {{- end }}
+  {{- else if $values.rolloutStrategy }}
   strategy:
     type: {{ $values.rolloutStrategy.type }}
   {{- if (and (eq $values.rolloutStrategy.type "RollingUpdate") $values.rolloutStrategy.rollingUpdate) }}
@@ -72,15 +85,24 @@ spec:
         ox.io/compression: "true"
         {{- end }}
     spec: {{- include "ox-common.pods.podSpec" (dict "podRoot" $values "global" $) | nindent 6 }}
+      {{- with $values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       priorityClassName: {{ $values.priorityClassName | quote }}
       terminationGracePeriodSeconds: {{ $values.terminationGracePeriodSeconds }}
       {{- $initContainerEnabled := include "core-mw.init.enabled" $values -}}
-      {{ if eq $initContainerEnabled "true" }}
+      {{- $hasExtraInitContainers := and $values.extraInitContainers (gt (len $values.extraInitContainers) 0) -}}
+      {{- if or (eq $initContainerEnabled "true") $hasExtraInitContainers }}
       initContainers:
+      {{- if eq $initContainerEnabled "true" }}
         - name: init-middleware
           image: {{ include "ox-common.images.image" (dict "imageRoot" $values.image "global" $ "context" $globalContext) }}
           imagePullPolicy: {{ $values.image.pullPolicy }}
           securityContext: {{ toYaml $values.securityContext | nindent 12 }}
+          # A restart leaves only the latest attempt in the container log; the pod
+          # status keeps the reason across restarts.
+          terminationMessagePolicy: FallbackToLogsOnError
           command:
             {{- if not $values.useLegacyBashScripts }}
             - "/opt/open-xchange/go/init"
@@ -88,12 +110,9 @@ spec:
             - "/bin/bash"
             - "-c"
             - |
+{{ $globalContext.Files.Get "files/init-waits.sh" | indent 14 }}
               {{- if (or $values.enableInitialization $values.enableDBConnectionCheck) }}
-              echo -n "Waiting for the MySQL Server to be ready ... "
-              while ! nc -z -w 5 "${MYSQL_HOST}" "${MYSQL_PORT}" > /dev/null 2>&1; do
-                  : 
-              done
-              echo "The MySQL Server is up & running"
+              wait_for_db
               {{- end }}
               {{- if $values.javaOpts.debug.heapdump.enabled }}
               echo "Creating heapdump directory ... "
@@ -116,24 +135,14 @@ spec:
                         --mysql-root-passwd "${MYSQL_ROOT_PASSWORD}" \
                         --mysql-args="${MYSQL_ARGS}"
                 fi
-                ox_props set --property com.openexchange.hazelcast.network.join --value empty
-                /entrypoint.sh /opt/open-xchange/sbin/open-xchange-cloud &
-                while true; do
-                    STATUS=$(curl -sLI -w '%{http_code}' http://localhost:8009/health -o /dev/null)
-                    if [ $STATUS -eq 200 ]; then
-                        echo "Middleware is up & running"
-                        break
-                    else
-                        echo "Middleware health status: $STATUS"
-                    fi
-                    sleep 5
-                done
               else
                 exit 1
               fi
               {{- end }}
             {{- end }}
           env:
+            - name: INIT_DB_WAIT_TIMEOUT
+              value: {{ $values.initWait.dbTimeout | quote }}
             {{- if not $values.useLegacyBashScripts }}
             - name: INIT_ENABLE_DBINIT
               value: {{ $values.enableInitialization | quote }}
@@ -155,6 +164,9 @@ spec:
             - name: JAVA_OPTS_NET
               value: "{{ $context.Values.javaOpts.network }}"
             {{- end }}
+            {{- /* No JAVA_OPTS_OTHER here, so no Compact Object Headers: the AOT cache does not fit */}}
+            - name: JAVA_OPTS_AOT
+              value: ""
           envFrom:
             - secretRef:
                 name: {{ include "core-mw.resourceName" (dict "DeploymentContext" $context "ResourceName" "mysql-secret") }}
@@ -168,6 +180,8 @@ spec:
               mountPath: /heapdump
             {{- end }}
             {{ include "core-mw.volumeMounts" $context | nindent 12 }}
+      {{- end }}
+        {{ include "core-mw.extraInitContainers" $context | nindent 8 }}
       {{- end }}
       containers:
         - name: {{ $globalContext.Chart.Name }}
@@ -188,10 +202,14 @@ spec:
           {{- end }}
           {{- if $values.probe.liveness.enabled }}
           livenessProbe:
-            initialDelaySeconds: {{ $values.probe.liveness.initialDelaySeconds }}
+            {{- with $values.probe.liveness.initialDelaySeconds }}
+            initialDelaySeconds: {{ . }}
+            {{- end }}
             periodSeconds: {{ $values.probe.liveness.periodSeconds }}
             failureThreshold: {{ $values.probe.liveness.failureThreshold }}
-            timeoutSeconds: {{ $values.probe.liveness.timeoutSeconds }}
+            {{- with $values.probe.liveness.timeoutSeconds }}
+            timeoutSeconds: {{ . }}
+            {{- end }}
             httpGet:
               path: {{ $values.probe.liveness.httpGet.path }}
               port: {{ $values.probe.liveness.httpGet.port }}
@@ -203,10 +221,14 @@ spec:
           {{- end }}
           {{- if $values.probe.startup.enabled }}
           startupProbe:
-            initialDelaySeconds: {{ $values.probe.startup.initialDelaySeconds }}
+            {{- with $values.probe.startup.initialDelaySeconds }}
+            initialDelaySeconds: {{ . }}
+            {{- end }}
             periodSeconds: {{ $values.probe.startup.periodSeconds }}
             failureThreshold: {{ $values.probe.startup.failureThreshold }}
-            timeoutSeconds: {{ $values.probe.startup.timeoutSeconds }}
+            {{- with $values.probe.startup.timeoutSeconds }}
+            timeoutSeconds: {{ . }}
+            {{- end }}
             httpGet:
               path: {{ $values.probe.startup.httpGet.path }}
               port: {{ $values.probe.startup.httpGet.port }}
@@ -218,10 +240,14 @@ spec:
           {{- end }}
           {{- if $values.probe.readiness.enabled }}
           readinessProbe:
-            initialDelaySeconds: {{ $values.probe.readiness.initialDelaySeconds }}
+            {{- with $values.probe.readiness.initialDelaySeconds }}
+            initialDelaySeconds: {{ . }}
+            {{- end }}
             periodSeconds: {{ $values.probe.readiness.periodSeconds }}
             failureThreshold: {{ $values.probe.readiness.failureThreshold }}
-            timeoutSeconds: {{ $values.probe.readiness.timeoutSeconds }}
+            {{- with $values.probe.readiness.timeoutSeconds }}
+            timeoutSeconds: {{ . }}
+            {{- end }}
             httpGet:
               path: {{ $values.probe.readiness.httpGet.path }}
               port: {{ $values.probe.readiness.httpGet.port }}
@@ -231,9 +257,20 @@ spec:
               {{- toYaml . | nindent 14 }}
               {{- end }}
           {{- end }}
+          {{- if and $values.preStopSleepSeconds (lt (int $values.preStopSleepSeconds) (int $values.terminationGracePeriodSeconds)) }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep {{ int $values.preStopSleepSeconds }}"]
+          {{- end }}
           env:
             {{- include "core-mw.env" $context | nindent 12 }}
             {{- include "core-mw.env-variables" $context | nindent 12 }}
+            {{- if eq $controller "StatefulSet" }}
+            # The pod keeps its name across restarts; permanent push listeners use it to get the same users back
+            - name: POD_NAME_STABLE
+              value: "true"
+            {{- end }}
             {{- if (get $roleMap "documents") }}
             - name: HZ_ENABLED
               value: "true"
@@ -268,10 +305,27 @@ spec:
             - name: JAVA_OPTS_NET
               value: "{{ $context.Values.javaOpts.network }}"
             {{- end }}
-            {{- if not (empty $values.javaOpts.other) }}
-            - name: JAVA_OPTS_OTHER
-              value: "{{ $values.javaOpts.other }}"
+            {{- if $values.javaOpts.mallocArenaMax }}
+            - name: MALLOC_ARENA_MAX
+              value: "{{ $values.javaOpts.mallocArenaMax }}"
             {{- end }}
+            {{- $otherOpts := default "" $values.javaOpts.other }}
+            {{- if and $values.javaOpts.compactObjectHeaders (not (contains "UseCompactObjectHeaders" $otherOpts)) }}
+            {{-   $otherOpts = printf "-XX:+UseCompactObjectHeaders %s" $otherOpts | trim }}
+            {{- end }}
+            {{- if and $values.javaOpts.exitOnOutOfMemoryError (not (contains "ExitOnOutOfMemoryError" $otherOpts)) }}
+            {{-   $otherOpts = printf "%s -XX:+ExitOnOutOfMemoryError" $otherOpts | trim }}
+            {{- end }}
+            {{- if $values.javaOpts.zgc }}
+            {{-   if not (contains "UseZGC" $otherOpts) }}{{ $otherOpts = printf "%s -XX:+UseZGC" $otherOpts | trim }}{{- end }}
+            {{-   if and $values.javaOpts.zgcUncommitDelay (not (contains "ZUncommitDelay" $otherOpts)) }}{{ $otherOpts = printf "%s -XX:ZUncommitDelay=%s" $otherOpts $values.javaOpts.zgcUncommitDelay | trim }}{{- end }}
+            {{- end }}
+            {{- if not (empty $otherOpts) }}
+            - name: JAVA_OPTS_OTHER
+              value: "{{ $otherOpts }}"
+            {{- end }}
+            {{- include "core-mw.aotCacheEnv" (dict "Values" $values "OtherOpts" $otherOpts) | nindent 12 }}
+            {{- include "core-mw.startupCPUBoostEnv" (dict "Values" $values "Container" $globalContext.Chart.Name) | nindent 12 }}
             {{- if and $values.configuration.businessmobility.logging.debug.enabled (get $roleMap "businessmobility") }}
             - name: EAS_DEBUG
               value: "true"
@@ -288,7 +342,7 @@ spec:
                 name: {{ include "core-mw.resourceName" (dict "DeploymentContext" $context "ResourceName" "mysql-secret") }}
             {{- include "core-mw.envFrom" $context | nindent 12 }}
           resources:
-            {{- toYaml $values.resources | nindent 12 }}
+            {{- include "core-mw.mainResources" $values | nindent 12 }}
           volumeMounts:
             {{ include "core-mw.volumeMounts" $context | nindent 12 }}
             {{- if $values.javaOpts.debug.heapdump.enabled }}
@@ -311,11 +365,6 @@ spec:
               readOnly: true
             - name: drive-restricted-fcm-keystore
               mountPath: /opt/open-xchange/etc/pushClientConfig/drive-mobile-android
-              readOnly: true
-            {{- end }}
-            {{- if $values.restricted.mobileApiFacade.enabled }}
-            - name: mobile-api-facade-restricted-config
-              mountPath: /opt/open-xchange/etc/pushClientConfig/mobile-api-facade-restricted-config.yaml
               readOnly: true
             {{- end }}
         {{ include "core-mw.containers" $context | nindent 8 }}
@@ -357,10 +406,6 @@ spec:
           secret:
             secretName: drive-restricted-fcm-keystore
             optional: true
-        - name: mobile-api-facade-restricted-config
-          secret:
-            secretName: mobile-api-facade-restricted-config
-            optional: true
 ---
 {{   end -}}
 {{ else -}}
@@ -383,6 +428,8 @@ spec:
     {{- end }}
     spec:
       restartPolicy: Never
+      serviceAccountName: {{ include "core-mw.serviceAccountName" $globalContext }}
+      automountServiceAccountToken: {{ $globalContext.Values.update.job.automountServiceAccountToken }}
       {{- with $globalUpgradeConfig.ImagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -445,10 +492,26 @@ spec:
             - name: JAVA_OPTS_NET
               value: "{{ $context.Values.javaOpts.network }}"
             {{- end }}
-            {{- if not (empty $context.Values.javaOpts.other) }}
-            - name: JAVA_OPTS_OTHER
-              value: "{{ $context.Values.javaOpts.other }}"
+            {{- if $context.Values.javaOpts.mallocArenaMax }}
+            - name: MALLOC_ARENA_MAX
+              value: "{{ $context.Values.javaOpts.mallocArenaMax }}"
             {{- end }}
+            {{- $otherOpts := default "" $context.Values.javaOpts.other }}
+            {{- if and $context.Values.javaOpts.compactObjectHeaders (not (contains "UseCompactObjectHeaders" $otherOpts)) }}
+            {{-   $otherOpts = printf "-XX:+UseCompactObjectHeaders %s" $otherOpts | trim }}
+            {{- end }}
+            {{- if and $context.Values.javaOpts.exitOnOutOfMemoryError (not (contains "ExitOnOutOfMemoryError" $otherOpts)) }}
+            {{-   $otherOpts = printf "%s -XX:+ExitOnOutOfMemoryError" $otherOpts | trim }}
+            {{- end }}
+            {{- if $context.Values.javaOpts.zgc }}
+            {{-   if not (contains "UseZGC" $otherOpts) }}{{ $otherOpts = printf "%s -XX:+UseZGC" $otherOpts | trim }}{{- end }}
+            {{-   if and $context.Values.javaOpts.zgcUncommitDelay (not (contains "ZUncommitDelay" $otherOpts)) }}{{ $otherOpts = printf "%s -XX:ZUncommitDelay=%s" $otherOpts $context.Values.javaOpts.zgcUncommitDelay | trim }}{{- end }}
+            {{- end }}
+            {{- if not (empty $otherOpts) }}
+            - name: JAVA_OPTS_OTHER
+              value: "{{ $otherOpts }}"
+            {{- end }}
+            {{- include "core-mw.aotCacheEnv" (dict "Values" $context.Values "OtherOpts" $otherOpts) | nindent 12 }}
           envFrom:
             - secretRef:
                 name: {{ include "core-mw.resourceName" (dict "DeploymentContext" $context "ResourceName" "mysql-secret") }}
@@ -469,11 +532,6 @@ spec:
             {{- if $context.Values.restricted.drive.enabled }}
             - name: drive-restricted-config
               mountPath: /opt/open-xchange/etc/pushClientConfig/drive-restricted-config.yaml
-              readOnly: true
-            {{- end }}
-            {{- if $context.Values.restricted.mobileApiFacade.enabled }}
-            - name: mobile-api-facade-restricted-config
-              mountPath: /opt/open-xchange/etc/pushClientConfig/mobile-api-facade-restricted-config.yaml
               readOnly: true
             {{- end }}
       {{- end -}}
@@ -523,10 +581,6 @@ spec:
           secret:
             secretName: drive-restricted-config
             optional: true
-        - name: mobile-api-facade-restricted-config
-          secret:
-            secretName: mobile-api-facade-restricted-config
-            optional: true
         {{ with $globalUpgradeConfig.ExtraVolumes -}}
         {{ toYaml . | nindent 8 }}
         {{- end }}
@@ -536,6 +590,10 @@ spec:
       {{- end }}
       {{- with $globalUpgradeConfig.Affinity }}
       affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $globalUpgradeConfig.TopologySpreadConstraints }}
+      topologySpreadConstraints:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with $globalUpgradeConfig.Tolerations }}

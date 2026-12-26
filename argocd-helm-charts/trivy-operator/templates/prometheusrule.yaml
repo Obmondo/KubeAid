@@ -14,49 +14,94 @@ metadata:
   {{- end }}
 spec:
   groups:
-    - name: trivy-operator.recording
+    # Two questions only: is the scanner working, is the backlog out of hand.
+    # Correlating CVEs against newer tags is deliberately NOT done here —
+    # rebuilding image references with label_replace failed silently twice.
+    - name: trivy-operator.health
       rules:
-        # Reshape trivy_vulnerability_id labels to match version-checker's
-        # naming (`image`, `current_version`) so the two metrics can be
-        # joined in alert expressions without inline label_join/label_replace
-        # gymnastics.
-        - record: record::trivy::vulnerability_count::by_image
+        # A scanner producing nothing looks exactly like a clean cluster.
+        - alert: TrivyOperatorMetricsMissing
           expr: |
-            label_replace(
-              label_join(
-                count by (image_registry, image_repository, image_tag, severity, namespace) (
-                  trivy_vulnerability_id{severity=~"Critical|High", fixed_version!=""}
-                ),
-                "image", "/", "image_registry", "image_repository"
-              ),
-              "current_version", "$1", "image_tag", "(.+)"
-            )
-
-    - name: trivy-operator.cve
-      rules:
-        - alert: ImageOutdatedAndVulnerable
-          expr: |
-            (
-              record::trivy::vulnerability_count::by_image
-              + on (image, current_version) group_left(latest_version)
-                sum by (image, current_version, latest_version) (
-                  version_checker_is_latest_version == 0
-                )
-            ) > 0
-          for: 6h
+            absent(trivy_image_vulnerabilities)
+          for: {{ .Values.kubeaid.prometheusRule.blindFor }}
           labels:
             severity: critical
           annotations:
-            summary: "{{ "{{ $labels.image }}:{{ $labels.current_version }}" }} has CVEs AND newer tag {{ "{{ $labels.latest_version }}" }} available"
-            description: "Image {{ "{{ $labels.image }}:{{ $labels.current_version }}" }} (ns {{ "{{ $labels.namespace }}" }}) has {{ "{{ $value }}" }} {{ "{{ $labels.severity }}" }} CVE(s) reported. Newer tag {{ "{{ $labels.latest_version }}" }} exists in registry. Please update the image"
+            summary: "Trivy Operator is reporting no vulnerability metrics"
+            description: "trivy_image_vulnerabilities is absent. Either the operator is down, its ServiceMonitor is not being scraped, or every VulnerabilityReport expired past scannerReportTTL without being refreshed. While this is true the cluster is UNSCANNED, not clean."
 
-        - alert: TrivyOperatorScannerStuck
+    - name: trivy-operator.backlog
+      rules:
+        # "fixable" comes from trivy.ignoreUnfixed, not from this expression.
+        # Wording follows the value.
+        #
+        # One alert per cluster and severity, by CVSS score band. Its value is
+        # the number of images with a finding in the band, and the description
+        # lists the worst ten, so on-call knows what to update. Counted per
+        # image, not per report: Trivy writes a report per workload container;
+        # an image's findings are its distinct CVE ids. An image in the critical
+        # band is left out of the warning one, so each image is in one ticket.
+        # A finding with no CVSS score counts in a band when its Trivy severity
+        # matches the band's `unscored`.
+        {{- $fixableOnly := index .Values "trivy-operator" "trivy" "ignoreUnfixed" }}
+        {{- $rule := .Values.kubeaid.prometheusRule }}
+        {{- $image := "namespace, image_registry, image_repository, image_tag" }}
+        {{- $exclude := "" }}
+        {{- with $rule.backlogExcludeNamespaces }}
+        {{- $exclude = printf ", namespace!~\"%s\"" . }}
+        {{- end }}
+        {{- $inBand := dict }}
+        {{- range $severity := list "critical" "warning" }}
+        {{- $band := index $rule.scoreBands $severity }}
+        {{- $findings := printf "trivy_vulnerability_id{vuln_score=~\"%s\"%s}" $band.scores $exclude }}
+        {{- with $band.unscored }}
+        {{- $findings = printf "%s or trivy_vulnerability_id{vuln_score=\"\", severity=~\"%s\"%s}" $findings . $exclude }}
+        {{- end }}
+        {{- $_ := set $inBand $severity (printf "count by (%s) (count by (%s, vuln_id) (%s))" $image $image $findings) }}
+        {{- end }}
+        {{- $_ := set $inBand "warning" (printf "%s unless on (%s) %s" $inBand.warning $image $inBand.critical) }}
+        {{- range $severity := list "critical" "warning" }}
+        {{- $band := index $rule.scoreBands $severity }}
+        {{- $overLimit := index $inBand $severity }}
+        - alert: ClusterVulnerabilityBacklog{{ title $severity }}
           expr: |
-            (time() - trivy_resource_last_scan_timestamp_seconds) > 86400
-          for: 1h
+            count(
+              {{ $overLimit }}
+            ) > 0
+          for: {{ $rule.backlogFor }}
           labels:
-            severity: warning
+            severity: {{ $severity }}
           annotations:
-            summary: "Trivy Operator has not scanned {{ "{{ $labels.namespace }}/{{ $labels.name }}" }} in over a day"
-            description: "Last successful scan timestamp is older than 24h. Operator or trivy-server may be unhealthy."
+            # The summary stays fixed: alert pipelines turn it into a ticket
+            # title, and a count in it rewrites that title on every scan. The
+            # count lives in the description instead.
+            summary: "Images need a security update: vulnerabilities with a CVSS score {{ $band.text }}{{ if $fixableOnly }}, with a fix available{{ end }}"
+            description: |-
+              Not an outage: {{ "{{ $value }}" }} image(s) have vulnerabilities with a CVSS score {{ $band.text }}.
+
+              Update each one to a newer version, usually by bumping its chart or image tag. The worst ones, at most 10:
+              {{ `{{ range query "` }}sort_desc(topk(10, {{ $overLimit | replace "\"" "\\\"" }})){{ `" }}` }}
+              {{ `- **{{ .Labels.image_repository }}{{ with .Labels.image_tag }}:{{ . }}{{ end }}** ⸱ {{ .Labels.namespace }} ⸱ CVEs: {{ .Value }}` }}
+              {{ `{{- end }}` }}
+              {{- with $band.unscored }}
+
+              Findings with no CVSS score count if Trivy rates them {{ . }}.
+              {{- end }}
+              {{- if not $fixableOnly }}
+
+              Some may have no fix yet; skip those.
+              {{- end }}
+
+              {{ if eq $severity "critical" -}}
+              Images with a highest score {{ $rule.scoreBands.warning.text }} are in the `ClusterVulnerabilityBacklogWarning` alert.
+              {{- else -}}
+              Images that also have a CVE with a score {{ $rule.scoreBands.critical.text }} are not listed here. They are in the `ClusterVulnerabilityBacklogCritical` alert.
+              {{- end }}
+
+              List all images, worst last:
+
+              ```
+              kubectl get vulnerabilityreports -A -o wide --sort-by=.report.summary.{{ ternary "criticalCount" "highCount" (eq $severity "critical") }}
+              ```
+        {{- end }}
 {{- end }}

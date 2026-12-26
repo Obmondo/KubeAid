@@ -184,6 +184,15 @@ Return user specify envoy.enabled or default value based on the upgradeCompatibi
 {{- end }}
 
 {{/*
+Return user specified envoy.xdsMode or default value based on the upgradeCompatibility.
+*/}}
+{{- define "envoyXdsMode" }}
+  {{- if ne .Values.envoy.xdsMode nil }}
+    {{- .Values.envoy.xdsMode }}
+  {{- end }}
+{{- end }}
+
+{{/*
 Return user specify tls.readSecretsOnlyFromSecretsNamespace and take into account tls.secretsBackend
 */}}
 {{- define "readSecretsOnlyFromSecretsNamespace" }}

@@ -1,0 +1,37 @@
+{{- if .Values.kafka }}
+{{- range .Values.kafka }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: kafka
+  labels:
+    strimzi.io/cluster: {{ .name }}
+spec:
+  replicas: {{ .kafka.replicas }}
+  roles:
+    - controller
+    - broker
+  storage:
+    type: {{ .kafka.storage.type }}
+    {{- if .kafka.storage.class }}
+    class: {{ .kafka.storage.class}}
+    {{- end}}
+    {{- if .kafka.storage.size}}
+    size: {{ .kafka.storage.size }}
+    {{- end}}
+    {{- if eq .kafka.storage.type "jbod" }}
+    volumes:
+      {{- range .kafka.storage.volumes }}
+      - id: {{ .id }}
+        class: {{ .class }}
+        type: {{ .type }}
+        size: {{ .size }}
+        deleteClaim: {{ .deleteClaim }}
+        {{- if .kraftMetadata }}
+        kraftMetadata: {{ .kraftMetadata }}
+        {{- end }}
+      {{- end}}
+    {{- end}}
+{{- end }}
+{{- end }}

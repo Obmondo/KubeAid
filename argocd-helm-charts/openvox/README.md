@@ -1,5 +1,26 @@
 # Puppet Server with Linuxaid
 
+## What this is
+
+OpenVox is the community-driven Puppet fork ([OpenVoxProject](https://github.com/OpenVoxProject), chart repo
+`https://openvoxproject.github.io/openvox-helm-chart`) — puppetserver, puppetdb, puppetboard and their
+PostgreSQL backend, pulled in as the `puppetserver` subchart (see `charts/puppetserver`). Note: `Chart.yaml`
+uses a temporary local file dependency patch (`file://charts/puppetserver`) to satisfy `helm lint` in CI while
+carrying local custom patches. The upstream remote repository dependency is kept commented out until the
+upstream PRs are merged — see the linked issues/PRs at the top of `Chart.yaml`). On top
+of that, KubeAid adds:
+
+- `puppetAgentExporter` — exposes Prometheus metrics scraped from agent-reported Puppet run data.
+- `gfetch` — a git-polling daemon (`ghcr.io/obmondo/gfetch`) that syncs the puppet code/hiera environments
+  from git into the puppetserver's `code` volume (r10k/g10k-style), instead of running r10k as a sidecar.
+
+## Why it's in KubeAid
+
+This is the server side of **LinuxAid**, Obmondo's Puppet-based config management for self-hosted Linux
+servers (bare metal/VMs outside the k8s cluster). Obmondo runs this chart to serve LinuxAid manifests
+(`puppeturl: https://github.com/Obmondo/LinuxAid.git`) and hieradata to those servers, with puppetdb and
+puppetboard for reporting, and an optional connection back to Obmondo's own PuppetCA.
+
 ## Secret setup to access puppet and hieradata git repo
 
 * Create hiera and puppet git repo secret
@@ -8,13 +29,13 @@
 * Create a file based on the example [file](./examples/netrc)
 
 ```sh
-kubectl create secret generic hiera-git-secret --dry-run=client --from-file=netrc=./netrc.enableit -o yaml | kubeseal --controller-namespace system --controller-name sealed-secrets --format yaml
+kubectl create secret generic hiera-git-secret --dry-run=client --from-file=netrc=./netrc.enableit -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml
 ```
 
 * Create puppet repo secret
 
 ```sh
-kubectl create secret generic puppet-git-secret --dry-run=client --from-file=netrc=./netrc.enableit -o yaml | kubeseal --controller-namespace system --controller-name sealed-secrets --format yaml
+kubectl create secret generic puppet-git-secret --dry-run=client --from-file=netrc=./netrc.enableit -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml
 ```
 
 ## Environment name
@@ -42,7 +63,7 @@ root@b20b838ad0cb:/# eyaml createkeys --pkcs7-private-key=/tmp/private_key.pkcs7
 ```sh
 sudo chmod 775  /tmp/private_key.pkcs7.pem
 sudo chmod 775  /tmp/public_key.pkcs7.pem
-kubectl create secret generic eyaml-keys --namespace puppetserver --dry-run=client --from-file=private_key.pkcs7.pem=/tmp/private_key.pkcs7.pem --from-file=public_key.pkcs7.pem=/tmp/public_key.pkcs7.pem -o yaml | kubeseal --controller-namespace system --controller-name sealed-secrets --format yaml > eyaml-keys.yaml
+kubectl create secret generic eyaml-keys --namespace puppetserver --dry-run=client --from-file=private_key.pkcs7.pem=/tmp/private_key.pkcs7.pem --from-file=public_key.pkcs7.pem=/tmp/public_key.pkcs7.pem -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > eyaml-keys.yaml
 ```
 
 ## Add PuppetCA cert as a tlsoption (traefik)

@@ -193,7 +193,7 @@ spec:
                                     Claims lists the names of resources, defined in spec.resourceClaims,
                                     that are used by this container.
 
-                                    This is an alpha field and requires enabling the
+                                    This field depends on the
                                     DynamicResourceAllocation feature gate.
 
                                     This field is immutable. It can only be set for containers.
@@ -255,6 +255,7 @@ spec:
                                     NumRetries is the maximum number of retries per request.
                                     Defaults to 2 if not specified (3 total attempts including the original).
                                   format: int32
+                                  maximum: 2147483646
                                   minimum: 1
                                   type: integer
                                 perTryTimeout:
@@ -297,6 +298,206 @@ spec:
                         MaxLength is 253 — the DNS subdomain limit Kubernetes cluster names follow.
                       maxLength: 253
                       type: string
+                    nodeAffinity:
+                      description: |-
+                        NodeAffinity can be used to configure mongot pod's node affinity or pod's spec.affinity.nodeAffinity field.
+                        A spec.clusters[].statefulSet override of nodeAffinity, takes precedence over this field.
+                      properties:
+                        preferredDuringSchedulingIgnoredDuringExecution:
+                          description: |-
+                            The scheduler will prefer to schedule pods to nodes that satisfy
+                            the affinity expressions specified by this field, but it may choose
+                            a node that violates one or more of the expressions. The node that is
+                            most preferred is the one with the greatest sum of weights, i.e.
+                            for each node that meets all of the scheduling requirements (resource
+                            request, requiredDuringScheduling affinity expressions, etc.),
+                            compute a sum by iterating through the elements of this field and adding
+                            "weight" to the sum if the node matches the corresponding matchExpressions; the
+                            node(s) with the highest sum are the most preferred.
+                          items:
+                            description: |-
+                              An empty preferred scheduling term matches all objects with implicit weight 0
+                              (i.e. it's a no-op). A null preferred scheduling term matches no objects (i.e. is also a no-op).
+                            properties:
+                              preference:
+                                description: A node selector term, associated with
+                                  the corresponding weight.
+                                properties:
+                                  matchExpressions:
+                                    description: A list of node selector requirements
+                                      by node's labels.
+                                    items:
+                                      description: |-
+                                        A node selector requirement is a selector that contains values, a key, and an operator
+                                        that relates the key and values.
+                                      properties:
+                                        key:
+                                          description: The label key that the selector
+                                            applies to.
+                                          type: string
+                                        operator:
+                                          description: |-
+                                            Represents a key's relationship to a set of values.
+                                            Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                          type: string
+                                        values:
+                                          description: |-
+                                            An array of string values. If the operator is In or NotIn,
+                                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                            the values array must be empty. If the operator is Gt or Lt, the values
+                                            array must have a single element, which will be interpreted as an integer.
+                                            This array is replaced during a strategic merge patch.
+                                          items:
+                                            type: string
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      required:
+                                      - key
+                                      - operator
+                                      type: object
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                  matchFields:
+                                    description: A list of node selector requirements
+                                      by node's fields.
+                                    items:
+                                      description: |-
+                                        A node selector requirement is a selector that contains values, a key, and an operator
+                                        that relates the key and values.
+                                      properties:
+                                        key:
+                                          description: The label key that the selector
+                                            applies to.
+                                          type: string
+                                        operator:
+                                          description: |-
+                                            Represents a key's relationship to a set of values.
+                                            Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                          type: string
+                                        values:
+                                          description: |-
+                                            An array of string values. If the operator is In or NotIn,
+                                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                            the values array must be empty. If the operator is Gt or Lt, the values
+                                            array must have a single element, which will be interpreted as an integer.
+                                            This array is replaced during a strategic merge patch.
+                                          items:
+                                            type: string
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      required:
+                                      - key
+                                      - operator
+                                      type: object
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              weight:
+                                description: Weight associated with matching the corresponding
+                                  nodeSelectorTerm, in the range 1-100.
+                                format: int32
+                                type: integer
+                            required:
+                            - preference
+                            - weight
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        requiredDuringSchedulingIgnoredDuringExecution:
+                          description: |-
+                            If the affinity requirements specified by this field are not met at
+                            scheduling time, the pod will not be scheduled onto the node.
+                            If the affinity requirements specified by this field cease to be met
+                            at some point during pod execution (e.g. due to an update), the system
+                            may or may not try to eventually evict the pod from its node.
+                          properties:
+                            nodeSelectorTerms:
+                              description: Required. A list of node selector terms.
+                                The terms are ORed.
+                              items:
+                                description: |-
+                                  A null or empty node selector term matches no objects. The requirements of
+                                  them are ANDed.
+                                  The TopologySelectorTerm type implements a subset of the NodeSelectorTerm.
+                                properties:
+                                  matchExpressions:
+                                    description: A list of node selector requirements
+                                      by node's labels.
+                                    items:
+                                      description: |-
+                                        A node selector requirement is a selector that contains values, a key, and an operator
+                                        that relates the key and values.
+                                      properties:
+                                        key:
+                                          description: The label key that the selector
+                                            applies to.
+                                          type: string
+                                        operator:
+                                          description: |-
+                                            Represents a key's relationship to a set of values.
+                                            Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                          type: string
+                                        values:
+                                          description: |-
+                                            An array of string values. If the operator is In or NotIn,
+                                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                            the values array must be empty. If the operator is Gt or Lt, the values
+                                            array must have a single element, which will be interpreted as an integer.
+                                            This array is replaced during a strategic merge patch.
+                                          items:
+                                            type: string
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      required:
+                                      - key
+                                      - operator
+                                      type: object
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                  matchFields:
+                                    description: A list of node selector requirements
+                                      by node's fields.
+                                    items:
+                                      description: |-
+                                        A node selector requirement is a selector that contains values, a key, and an operator
+                                        that relates the key and values.
+                                      properties:
+                                        key:
+                                          description: The label key that the selector
+                                            applies to.
+                                          type: string
+                                        operator:
+                                          description: |-
+                                            Represents a key's relationship to a set of values.
+                                            Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                          type: string
+                                        values:
+                                          description: |-
+                                            An array of string values. If the operator is In or NotIn,
+                                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                            the values array must be empty. If the operator is Gt or Lt, the values
+                                            array must have a single element, which will be interpreted as an integer.
+                                            This array is replaced during a strategic merge patch.
+                                          items:
+                                            type: string
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      required:
+                                      - key
+                                      - operator
+                                      type: object
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - nodeSelectorTerms
+                          type: object
+                          x-kubernetes-map-type: atomic
+                      type: object
                     persistence:
                       description: Persistence configures this cluster's mongot persistent
                         volume. Defaults to 10GB if unset.
@@ -364,7 +565,7 @@ spec:
                             Claims lists the names of resources, defined in spec.resourceClaims,
                             that are used by this container.
 
-                            This is an alpha field and requires enabling the
+                            This field depends on the
                             DynamicResourceAllocation feature gate.
 
                             This field is immutable. It can only be set for containers.
@@ -415,18 +616,48 @@ spec:
                             More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                           type: object
                       type: object
+                    service:
+                      description: |-
+                        Service sets labels and annotations on this cluster's Services. Labels must not use the
+                        operator-managed keys app, component, shard, mongodb.com/search-name or mongodb.com/search-namespace.
+                      properties:
+                        metadata:
+                          description: Metadata is merged onto the operator-generated
+                            Service metadata.
+                          properties:
+                            annotations:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                Annotations to add to the Service. The operator owns the Service's annotations:
+                                any annotation not listed here, including one added by another tool, is removed.
+                              type: object
+                            labels:
+                              additionalProperties:
+                                type: string
+                              description: Labels to add to the Service. Operator-managed
+                                label keys always keep the operator's values.
+                              type: object
+                          type: object
+                      type: object
+                      x-kubernetes-validations:
+                      - message: service.metadata.labels must not set operator-managed
+                          label keys
+                        rule: '!has(self.metadata) || !has(self.metadata.labels) ||
+                          [''app'', ''component'', ''shard'', ''mongodb.com/search-name'',
+                          ''mongodb.com/search-namespace''].all(k, !(k in self.metadata.labels))'
                     shardOverrides:
                       description: |-
-                        ShardOverrides applies per-shard sizing exceptions within this cluster,
-                        for external sharded sources only. Each entry layers its set sizing fields
+                        ShardOverrides applies per-shard sizing and metadata exceptions within this cluster,
+                        for external sharded sources only. Each entry layers its set fields
                         onto this cluster's resolved values for the named shards.
                       items:
                         description: |-
-                          ShardOverride sizes specific shards within the enclosing cluster differently
-                          from the cluster default. Replicas, ResourceRequirements, Persistence and
-                          JVMFlags replace the cluster value for the named shards when set;
-                          StatefulSetConfiguration is deep-merged onto the cluster value. Unset fields
-                          inherit the cluster value.
+                          ShardOverride configures specific shards within the enclosing cluster differently
+                          from the cluster default. Replicas, ResourceRequirements, Persistence,
+                          JVMFlags and NodeAffinity replace the cluster value for the named shards when set;
+                          StatefulSetConfiguration is deep-merged and Service metadata is merged per key.
+                          Unset fields inherit the cluster value.
                         properties:
                           jvmFlags:
                             description: JVMFlags replaces the cluster's jvmFlags
@@ -434,6 +665,206 @@ spec:
                             items:
                               type: string
                             type: array
+                          nodeAffinity:
+                            description: NodeAffinity replaces the cluster's mongot
+                              node affinity for these shards.
+                            properties:
+                              preferredDuringSchedulingIgnoredDuringExecution:
+                                description: |-
+                                  The scheduler will prefer to schedule pods to nodes that satisfy
+                                  the affinity expressions specified by this field, but it may choose
+                                  a node that violates one or more of the expressions. The node that is
+                                  most preferred is the one with the greatest sum of weights, i.e.
+                                  for each node that meets all of the scheduling requirements (resource
+                                  request, requiredDuringScheduling affinity expressions, etc.),
+                                  compute a sum by iterating through the elements of this field and adding
+                                  "weight" to the sum if the node matches the corresponding matchExpressions; the
+                                  node(s) with the highest sum are the most preferred.
+                                items:
+                                  description: |-
+                                    An empty preferred scheduling term matches all objects with implicit weight 0
+                                    (i.e. it's a no-op). A null preferred scheduling term matches no objects (i.e. is also a no-op).
+                                  properties:
+                                    preference:
+                                      description: A node selector term, associated
+                                        with the corresponding weight.
+                                      properties:
+                                        matchExpressions:
+                                          description: A list of node selector requirements
+                                            by node's labels.
+                                          items:
+                                            description: |-
+                                              A node selector requirement is a selector that contains values, a key, and an operator
+                                              that relates the key and values.
+                                            properties:
+                                              key:
+                                                description: The label key that the
+                                                  selector applies to.
+                                                type: string
+                                              operator:
+                                                description: |-
+                                                  Represents a key's relationship to a set of values.
+                                                  Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                                type: string
+                                              values:
+                                                description: |-
+                                                  An array of string values. If the operator is In or NotIn,
+                                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                  the values array must be empty. If the operator is Gt or Lt, the values
+                                                  array must have a single element, which will be interpreted as an integer.
+                                                  This array is replaced during a strategic merge patch.
+                                                items:
+                                                  type: string
+                                                type: array
+                                                x-kubernetes-list-type: atomic
+                                            required:
+                                            - key
+                                            - operator
+                                            type: object
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                        matchFields:
+                                          description: A list of node selector requirements
+                                            by node's fields.
+                                          items:
+                                            description: |-
+                                              A node selector requirement is a selector that contains values, a key, and an operator
+                                              that relates the key and values.
+                                            properties:
+                                              key:
+                                                description: The label key that the
+                                                  selector applies to.
+                                                type: string
+                                              operator:
+                                                description: |-
+                                                  Represents a key's relationship to a set of values.
+                                                  Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                                type: string
+                                              values:
+                                                description: |-
+                                                  An array of string values. If the operator is In or NotIn,
+                                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                  the values array must be empty. If the operator is Gt or Lt, the values
+                                                  array must have a single element, which will be interpreted as an integer.
+                                                  This array is replaced during a strategic merge patch.
+                                                items:
+                                                  type: string
+                                                type: array
+                                                x-kubernetes-list-type: atomic
+                                            required:
+                                            - key
+                                            - operator
+                                            type: object
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      type: object
+                                      x-kubernetes-map-type: atomic
+                                    weight:
+                                      description: Weight associated with matching
+                                        the corresponding nodeSelectorTerm, in the
+                                        range 1-100.
+                                      format: int32
+                                      type: integer
+                                  required:
+                                  - preference
+                                  - weight
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              requiredDuringSchedulingIgnoredDuringExecution:
+                                description: |-
+                                  If the affinity requirements specified by this field are not met at
+                                  scheduling time, the pod will not be scheduled onto the node.
+                                  If the affinity requirements specified by this field cease to be met
+                                  at some point during pod execution (e.g. due to an update), the system
+                                  may or may not try to eventually evict the pod from its node.
+                                properties:
+                                  nodeSelectorTerms:
+                                    description: Required. A list of node selector
+                                      terms. The terms are ORed.
+                                    items:
+                                      description: |-
+                                        A null or empty node selector term matches no objects. The requirements of
+                                        them are ANDed.
+                                        The TopologySelectorTerm type implements a subset of the NodeSelectorTerm.
+                                      properties:
+                                        matchExpressions:
+                                          description: A list of node selector requirements
+                                            by node's labels.
+                                          items:
+                                            description: |-
+                                              A node selector requirement is a selector that contains values, a key, and an operator
+                                              that relates the key and values.
+                                            properties:
+                                              key:
+                                                description: The label key that the
+                                                  selector applies to.
+                                                type: string
+                                              operator:
+                                                description: |-
+                                                  Represents a key's relationship to a set of values.
+                                                  Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                                type: string
+                                              values:
+                                                description: |-
+                                                  An array of string values. If the operator is In or NotIn,
+                                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                  the values array must be empty. If the operator is Gt or Lt, the values
+                                                  array must have a single element, which will be interpreted as an integer.
+                                                  This array is replaced during a strategic merge patch.
+                                                items:
+                                                  type: string
+                                                type: array
+                                                x-kubernetes-list-type: atomic
+                                            required:
+                                            - key
+                                            - operator
+                                            type: object
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                        matchFields:
+                                          description: A list of node selector requirements
+                                            by node's fields.
+                                          items:
+                                            description: |-
+                                              A node selector requirement is a selector that contains values, a key, and an operator
+                                              that relates the key and values.
+                                            properties:
+                                              key:
+                                                description: The label key that the
+                                                  selector applies to.
+                                                type: string
+                                              operator:
+                                                description: |-
+                                                  Represents a key's relationship to a set of values.
+                                                  Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                                type: string
+                                              values:
+                                                description: |-
+                                                  An array of string values. If the operator is In or NotIn,
+                                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                  the values array must be empty. If the operator is Gt or Lt, the values
+                                                  array must have a single element, which will be interpreted as an integer.
+                                                  This array is replaced during a strategic merge patch.
+                                                items:
+                                                  type: string
+                                                type: array
+                                                x-kubernetes-list-type: atomic
+                                            required:
+                                            - key
+                                            - operator
+                                            type: object
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      type: object
+                                      x-kubernetes-map-type: atomic
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - nodeSelectorTerms
+                                type: object
+                                x-kubernetes-map-type: atomic
+                            type: object
                           persistence:
                             description: Persistence replaces the cluster's mongot
                               persistent volume config for these shards.
@@ -498,7 +929,7 @@ spec:
                                   Claims lists the names of resources, defined in spec.resourceClaims,
                                   that are used by this container.
 
-                                  This is an alpha field and requires enabling the
+                                  This field depends on the
                                   DynamicResourceAllocation feature gate.
 
                                   This field is immutable. It can only be set for containers.
@@ -548,6 +979,30 @@ spec:
                                   If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
                                   otherwise to an implementation-defined value. Requests cannot exceed Limits.
                                   More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                                type: object
+                            type: object
+                          service:
+                            description: |-
+                              Service metadata overrides the cluster's per key for these shards' Services (not the
+                              mongos proxy). Operator-managed label keys are ignored.
+                            properties:
+                              metadata:
+                                description: Metadata is merged onto the operator-generated
+                                  Service metadata.
+                                properties:
+                                  annotations:
+                                    additionalProperties:
+                                      type: string
+                                    description: |-
+                                      Annotations to add to the Service. The operator owns the Service's annotations:
+                                      any annotation not listed here, including one added by another tool, is removed.
+                                    type: object
+                                  labels:
+                                    additionalProperties:
+                                      type: string
+                                    description: Labels to add to the Service. Operator-managed
+                                      label keys always keep the operator's values.
+                                    type: object
                                 type: object
                             type: object
                           shardNames:
@@ -640,6 +1095,12 @@ spec:
                 - message: clusters[].index is required on every entry when more than
                     one cluster is specified
                   rule: size(self) <= 1 || self.all(c, has(c.index))
+                - message: clusters[].name is immutable for an existing cluster index;
+                    remove and re-add the entry to change it
+                  rule: 'self.all(c, oldSelf.all(o, (has(o.index) ? o.index : 0) !=
+                    (has(c.index) ? c.index : 0) || (has(o.name) ? o.name : '''')
+                    == '''' || (has(o.name) ? o.name : '''') == (has(c.name) ? c.name
+                    : '''')))'
               featureFlags:
                 description: |-
                   FeatureFlags configures mongot feature flags. When a flag is set to true in the CR,
@@ -765,7 +1226,7 @@ spec:
                               Claims lists the names of resources, defined in spec.resourceClaims,
                               that are used by this container.
 
-                              This is an alpha field and requires enabling the
+                              This field depends on the
                               DynamicResourceAllocation feature gate.
 
                               This field is immutable. It can only be set for containers.
@@ -1002,6 +1463,86 @@ spec:
                     required:
                     - name
                     type: object
+                  oidc:
+                    description: |-
+                      OIDC configures OIDC client-credentials authentication for the sync source connection (Enterprise only):
+                      mongot mints an access token at the IdP token endpoint and authenticates to the source with it via
+                      MONGODB-OIDC. Requires source TLS. Mutually exclusive with PasswordSecretRef, Username, and X509.
+                    properties:
+                      audience:
+                        description: |-
+                          Audience is an optional OAuth2 audience requested at the token endpoint. IdPs that mint an
+                          access token with an aud claim only when the request asks for one (Auth0, Okta) require it.
+                        minLength: 1
+                        type: string
+                      clientId:
+                        description: ClientID is the OAuth2 client id mongot authenticates
+                          as at the token endpoint.
+                        minLength: 1
+                        type: string
+                      clientSecretSecretRef:
+                        description: |-
+                          ClientSecretRef references the Secret holding the OIDC client secret. The value
+                          at the given key is mounted as a file for mongot; the secret value never appears in
+                          the mongot configuration.
+                        properties:
+                          key:
+                            type: string
+                          name:
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      idpCAConfigMapRef:
+                        description: |-
+                          IdPCAConfigMapRef references a ConfigMap containing the CA certificate that issued
+                          the identity provider's TLS certificate. The CA certificate is expected to be PEM
+                          encoded and available at the "ca.crt" key (same convention as spec.source.external.tls.ca).
+                        properties:
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      resource:
+                        description: |-
+                          Resource is an optional RFC 8707 resource indicator, sent as the `resource` form parameter
+                          for IdPs that scope the token's aud claim to the target resource (Entra v1 style).
+                        minLength: 1
+                        type: string
+                      scope:
+                        description: Scope is an optional OAuth2 scope requested at
+                          the token endpoint (e.g. "openid").
+                        minLength: 1
+                        type: string
+                      tokenEndpoint:
+                        description: |-
+                          TokenEndpoint is the identity provider's OAuth2 token endpoint URL. Must be an
+                          absolute HTTPS URI with a host and no userinfo or fragment, e.g.
+                          "https://idp.example.com/realms/search/protocol/openid-connect/token".
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: tokenEndpoint must be an absolute HTTPS URI with
+                            a host and no userinfo or fragment
+                          rule: self.matches('^(?i)https://([a-zA-Z0-9._-]+|\\[[0-9a-fA-F:.]+\\])(:[0-9]{1,5})?([/?][^#]*)?$')
+                    required:
+                    - clientId
+                    - clientSecretSecretRef
+                    - idpCAConfigMapRef
+                    - tokenEndpoint
+                    type: object
+                    x-kubernetes-validations:
+                    - message: clientSecretSecretRef.name, clientSecretSecretRef.key,
+                        and idpCAConfigMapRef.name must not be empty
+                      rule: self.clientSecretSecretRef.name != "" && self.clientSecretSecretRef.key
+                        != "" && self.idpCAConfigMapRef.name != ""
                   passwordSecretRef:
                     description: PasswordSecretRef references the Secret holding the
                       sync-source user's password.
@@ -1017,7 +1558,7 @@ spec:
                     description: |-
                       TLS configures TLS transport settings for the sync source SCRAM connection.
                       When set, mongot presents the specified client certificate during the TLS handshake.
-                      Only applicable when using SCRAM auth (passwordSecretRef). Mutually exclusive with X509.
+                      Only applicable when using SCRAM auth (passwordSecretRef) or OIDC auth. Mutually exclusive with X509.
                     properties:
                       clientCertificateSecretRef:
                         description: |-
@@ -1102,6 +1643,11 @@ spec:
                     - clientCertificateSecretRef
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: spec.source.oidc is mutually exclusive with spec.source.x509,
+                    spec.source.passwordSecretRef, and spec.source.username
+                  rule: '!has(self.oidc) || (!has(self.x509) && !has(self.passwordSecretRef)
+                    && !has(self.username))'
               version:
                 description: Version of MongoDB Search (mongot) to run. If unset,
                   the operator picks the most appropriate version.
@@ -1110,7 +1656,58 @@ spec:
             - clusters
             type: object
           status:
+            description: Top level Phase field is considered `Running` only when Search
+              STSs and LoadBalancer (status.LoadBalancer) is running.
             properties:
+              clusters:
+                description: |-
+                  Clusters reports per-cluster search + load balancer + metrics forwarder state across the topology. In
+                  single-cluster and operator per cluster deployments the list has exactly one entry.
+                items:
+                  description: ClusterStatus reports one member cluster's search +
+                    LB + metrics forwarder state.
+                  properties:
+                    index:
+                      description: |-
+                        Index is the spec.clusters[] pinned index so the status entries map back to their spec
+                        entry independently of list order.
+                      type: integer
+                    loadBalancer:
+                      description: LoadBalancer is this cluster's managed Envoy load
+                        balancer phase; empty when no managed LB.
+                      type: string
+                    loadBalancerMessage:
+                      description: LoadBalancerMessage contains reason when LoadBalancer
+                        is not Running.
+                      type: string
+                    metricsForwarder:
+                      description: |-
+                        MetricsForwarder is this cluster's Ops Manager metrics-forwarder Deployment phase;
+                        empty when the metrics forwarder is not enabled.
+                      type: string
+                    metricsForwarderMessage:
+                      description: MetricsForwarderMessage contians the reason when
+                        metrics-forwarder is not Running.
+                      type: string
+                    name:
+                      description: Name is the member cluster name; empty in single-cluster
+                        deployments.
+                      type: string
+                    search:
+                      description: Search is the worst-of phase of this cluster's
+                        mongot StatefulSet(s).
+                      type: string
+                    searchMessage:
+                      description: SearchMessage contains the reason when Search is
+                        not Running.
+                      type: string
+                  required:
+                  - index
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - index
+                x-kubernetes-list-type: map
               lastTransition:
                 type: string
               loadBalancer:

@@ -1,0 +1,300 @@
+---
+apiVersion: "apps/v1"
+kind: "Deployment"
+metadata:
+  labels:
+    app.kubernetes.io/name: {{ template "dockermailserver.fullname" . }}
+    chart: "{{ .Chart.Name }}-{{ .Chart.Version }}"
+    heritage: "{{ .Release.Service }}"
+    release: "{{ .Release.Name }}"
+{{- if .Values.deployment.labels }}
+{{ toYaml .Values.deployment.labels | indent 4 }}
+{{ end }}
+  name: {{ template "dockermailserver.fullname" . }}
+{{- if .Values.deployment.annotations }}
+  annotations:
+{{ toYaml .Values.deployment.annotations | indent 4 }}
+{{ end }}
+spec:
+  replicas: {{ .Values.deployment.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ template "dockermailserver.fullname" . }}
+      release: "{{ .Release.Name }}"
+  strategy: {{- toYaml .Values.deployment.strategy | nindent 4 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ template "dockermailserver.fullname" . }}
+        release: "{{ .Release.Name }}"
+        {{- if .Values.deployment.labels }}
+{{ toYaml .Values.deployment.labels | indent 8 }}
+        {{ end }}
+        {{- if .Values.deployment.annotations }}
+      annotations:
+{{ toYaml .Values.deployment.annotations | indent 8 }}
+        {{ end }}
+    spec:
+      {{- if .Values.deployment.affinity }}
+      affinity: {{- toYaml .Values.deployment.affinity | nindent 8 }}
+      {{ end }}
+      nodeSelector: {{- toYaml .Values.deployment.nodeSelector | nindent 8 }}
+      runtimeClassName: {{ .Values.deployment.runtimeClassName }}
+      priorityClassName: {{ .Values.deployment.priorityClassName }}
+      restartPolicy: "Always"
+      serviceAccountName: {{ template "dockermailserver.serviceAccountName" . }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+{{ toYaml (coalesce .Values.deployment.securityContext .Values.securityContext) | indent 8 }}
+      {{- if .Values.deployment.tolerations }}
+      tolerations: {{- toYaml .Values.deployment.tolerations | nindent 8 }}
+      {{ end }}
+      volumes:
+          # ConfigMaps
+      {{- range $name, $config := .Values.configMaps }}
+        - name: {{ regexReplaceAll "[.]" $name "-" }}
+          configMap:
+            name: {{ regexReplaceAll "[.]" $name "-" }}
+      {{- end }}
+
+        # Secrets
+      {{- range $name, $secret := .Values.secrets }}
+        - name: {{ regexReplaceAll "[.]" $name "-" }}
+          secret:
+            secretName: {{ regexReplaceAll "[.]" $name "-" }}
+      {{- end }}
+
+        # Certificate
+      {{- if .Values.certificate }}
+        - name: certificate
+          secret:
+            secretName: {{ .Values.certificate }}
+      {{- end }}
+
+        # PVCs
+    {{- range $name, $pvc := .Values.persistent_volume_claims }}
+      {{- if $pvc.enabled }}
+        - name: {{ $name }}
+          persistentVolumeClaim:
+            {{- if $pvc.existingClaim}}
+            claimName: {{ $pvc.existingClaim }}
+            {{ else }}
+            claimName: {{ template "dockermailserver.fullname" $ }}-{{ $name }}
+            {{ end }}
+      {{- end }}
+    {{- end }}
+
+        # Extra volumes
+      {{- with .Values.deployment.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      {{- if .Values.deployment.initContainers }}
+      initContainers:
+        {{- with .Values.deployment.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+
+      containers:
+        - name: docker-mailserver
+          image: {{ .Values.image.name }}:{{ default .Chart.AppVersion .Values.image.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+          {{- range $pkey, $pval := .Values.deployment.env }}
+          - name: {{ $pkey }}
+            {{- if kindIs "map" $pval }}
+            {{- toYaml $pval | nindent 12 }}
+            {{- else }}
+            value: {{ quote $pval }}
+            {{- end }}
+          {{- end }}
+
+          {{- if .Values.certificate }}
+          - name: SSL_TYPE
+            value: manual
+          - name: SSL_CERT_PATH
+            value: /tmp/dms/custom-certs/tls.crt
+          - name: SSL_KEY_PATH
+            value: /tmp/dms/custom-certs/tls.key
+          {{- end }}
+
+          {{- if .Values.deployment.secretEnvironments }}
+          envFrom:
+          {{- range .Values.deployment.secretEnvironments }}
+          - secretRef:
+              name: {{ . | quote }}
+          {{- end }}
+          {{- end }}
+
+          resources:
+{{ toYaml .Values.deployment.resources | indent 12 }}
+          {{- if and .Values.deployment.resizePolicy (semverCompare ">=1.33-0" .Capabilities.KubeVersion.Version) }}
+          resizePolicy:
+{{ toYaml .Values.deployment.resizePolicy | indent 12 }}
+          {{- end }}
+          securityContext:
+            {{- if eq .Values.deployment.env.ENABLE_FAIL2BAN 1.0 }}
+            capabilities:
+              add:
+                - "NET_ADMIN"
+            {{ end }}
+{{ toYaml .Values.deployment.containerSecurityContext | indent 12 }}
+
+          volumeMounts:
+            # Certificate
+        {{- if .Values.certificate }}
+            - name: certificate
+              mountPath: /tmp/dms/custom-certs
+              readOnly: true
+        {{- end }}
+
+            # Config via ConfigMaps
+        {{- range $name, $config := .Values.configMaps }}
+            - name: {{ regexReplaceAll "[.]" $name "-" }}
+              subPath: {{ $config.key | default $name }}
+            {{- if isAbs $config.path }}
+              mountPath: {{ $config.path }}
+            {{- else }}
+              mountPath: /tmp/docker-mailserver/{{ $config.path }}
+            {{- end }}
+        {{- end }}
+
+            # Config via Secrets
+        {{- range $name, $secret := .Values.secrets }}
+            - name: {{ regexReplaceAll "[.]" $name "-" }}
+              subPath: {{ $secret.key | default $name }}
+            {{- if isAbs $secret.path }}
+              mountPath: {{ $secret.path }}
+            {{- else }}
+              mountPath: /tmp/docker-mailserver/{{ $secret.path }}
+            {{- end }}
+        {{- end }}
+
+            # Mount Volumes
+        {{- range $name, $persistence := .Values.persistence }}
+            - name: {{ $persistence.volumeName }}
+              mountPath: {{ $persistence.mountPath }}
+            {{- if $persistence.subPath }}
+              subPath: {{ $persistence.subPath }}
+            {{- end }}
+        {{- end }}
+
+            # Mount Extra Volumes
+          {{- with $.Values.deployment.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+
+          # check every 10s for startup, 90s for pod restart
+          startupProbe:
+            exec:
+              command:
+                - dms-healthcheck
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 9
+          # check every 30s for liveness, 90s for pod restart
+          livenessProbe:
+            exec:
+              command:
+                - dms-healthcheck
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # check every 10s for readiness, 30s for service removal
+          readinessProbe:
+            exec:
+              command:
+                - dms-healthcheck
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          ports:
+            - name: smtp
+              containerPort: 25
+
+            - name: submissions
+              containerPort: 465
+            - name: submission
+              containerPort: 587
+          {{- if .Values.proxyProtocol.enabled }}
+            - name: smtp-proxy
+              containerPort: 12525
+            - name: subs-proxy
+              containerPort: 10465
+            - name: sub-proxy
+              containerPort: 10587
+          {{- end }}
+
+        {{- if and (.Values.deployment.env.ENABLE_IMAP) (not .Values.deployment.env.SMTP_ONLY) }}
+            - name: imap
+              containerPort: 143
+            - name: imaps
+              containerPort: 993
+          {{- if .Values.proxyProtocol.enabled }}
+            - name: imap-proxy
+              containerPort: 10143
+            - name: imaps-proxy
+              containerPort: 10993
+          {{- end }}
+        {{- end }}
+
+        {{- if and (.Values.deployment.env.ENABLE_POP3) (not .Values.deployment.env.SMTP_ONLY) }}
+            - name: pop3
+              containerPort: 110
+            - name: pop3s
+              containerPort: 995
+          {{- if .Values.proxyProtocol.enabled }}
+            - name: pop3-proxy
+              containerPort: 10110
+            - name: pop3s-proxy
+              containerPort: 10995
+          {{- end }}
+        {{- end }}
+
+        {{- if .Values.deployment.env.ENABLE_RSPAMD }}
+            - name: rspamd
+              containerPort: 11334
+        {{- end }}
+
+        {{- if and (.Values.deployment.env.ENABLE_MANAGESIEVE) (not .Values.deployment.env.SMTP_ONLY) }}
+            - name: managesieve
+              containerPort: 4190
+          {{- if .Values.proxyProtocol.enabled }}
+            - name: msieve-proxy
+              containerPort: 14190
+          {{- end }}
+        {{- end }}
+
+{{- if .Values.metrics.enabled }}
+        - name: metrics-exporter
+          image: {{ .Values.metrics.image.name }}:{{ .Values.metrics.image.tag }}
+          imagePullPolicy: {{ .Values.metrics.image.pullPolicy }}
+          command: ["/bin/postfix_exporter"]
+          args:
+            - "--postfix.showq_path"
+            - "/var/mail-state/spool-postfix/public/showq"
+            - "--postfix.logfile_path"
+            - "/var/log/mail/mail.log"
+
+          ports:
+            - containerPort: 9154
+              name: metrics
+              protocol: TCP
+          resources:
+{{ toYaml .Values.metrics.resources | indent 12 }}
+          {{- if and .Values.metrics.resizePolicy (semverCompare ">=1.33-0" .Capabilities.KubeVersion.Version) }}
+          resizePolicy:
+{{ toYaml .Values.metrics.resizePolicy | indent 12 }}
+          {{- end }}
+          securityContext:
+{{ toYaml .Values.deployment.containerSecurityContext | indent 12 }}
+
+          volumeMounts:
+        {{- range $name, $persistence := pick .Values.persistence "mail-log" "mail-state" }}
+          - name: {{ $name }}
+            mountPath: {{ $persistence.mountPath }}
+        {{- end }}
+{{- end }}

@@ -5,12 +5,12 @@ metadata:
   labels: {{- include "sonarqube.labels" . | nindent 4 }}
 data:
   sonar.properties: |
-  {{- range $key, $val := .Values.sonarProperties }}
+  {{- range $key, $val := (fromYaml (include "sonarqube.mergedSonarProperties" $)) }}
     {{ $key }}={{ $val }}
   {{- end }}
   {{- if not .Values.elasticsearch.bootstrapChecks }}
     sonar.es.bootstrap.checks.disable=true
   {{- end }}
   {{- if .Values.sonarSecretKey }}
-    sonar.secretKeyPath={{ .Values.sonarqubeFolder }}/secret/sonar-secret.txt
+    sonar.secretKeyPath={{ include "sonarqube.folder" . }}/secret/sonar-secret.txt
   {{- end }}

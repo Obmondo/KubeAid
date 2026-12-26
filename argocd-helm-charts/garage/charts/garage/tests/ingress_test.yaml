@@ -207,6 +207,52 @@ tests:
           path: spec.rules[0].http.paths[0].backend.service.port.number
           value: 3902
 
+  # Admin Ingress tests
+  - it: should create Admin Ingress when enabled
+    set:
+      ingress.admin.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Ingress
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-garage-admin
+
+  - it: should set ingress class name for Admin Ingress
+    set:
+      ingress.admin.enabled: true
+      ingress.admin.className: nginx
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: nginx
+
+  - it: should configure TLS for Admin Ingress
+    set:
+      ingress.admin.enabled: true
+      ingress.admin.tls:
+        - secretName: admin-tls-secret
+          hosts:
+            - admin.garage.example.com
+    asserts:
+      - equal:
+          path: spec.tls[0].secretName
+          value: admin-tls-secret
+
+  - it: should use the admin port for the Admin backend
+    set:
+      ingress.admin.enabled: true
+      service.ports.admin: 3903
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service.name
+          value: RELEASE-NAME-garage
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service.port.number
+          value: 3903
+
   # Both Ingresses enabled tests
   - it: should create both S3 API and Web Ingresses when both enabled
     set:
@@ -223,6 +269,19 @@ tests:
           path: metadata.name
           value: RELEASE-NAME-garage-s3-web
         documentIndex: 1
+
+  - it: should create all three Ingresses when enabled
+    set:
+      ingress.s3.api.enabled: true
+      ingress.s3.web.enabled: true
+      ingress.admin.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 3
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-garage-admin
+        documentIndex: 2
 
   # Labels tests
   - it: should include common labels on S3 API Ingress

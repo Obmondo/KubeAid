@@ -1,0 +1,47 @@
+{{- if and .Values.metrics.enabled .Values.metrics.service.enabled .Values.metrics.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "homeassistant-operator.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "homeassistant-operator.labels" . | nindent 4 }}
+    control-plane: controller-manager
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "homeassistant-operator.selectorLabels" . | nindent 6 }}
+      control-plane: controller-manager
+  endpoints:
+    - path: /metrics
+      port: {{ ternary "https" "http" .Values.metrics.secure }}
+      scheme: {{ ternary "https" "http" .Values.metrics.secure }}
+      # Keep the scraped resource labels, especially `namespace` (the CR's
+      # namespace) instead of the Service's namespace. Without honorLabels the
+      # target namespace overwrites it and dashboard grouping breaks.
+      honorLabels: true
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.metrics.serviceMonitor.scrapeTimeout }}
+      {{- if .Values.metrics.secure }}
+      # ServiceMonitor uses SafeAuthorization, which does not expose
+      # credentialsFile. The mounted ServiceAccount token is the supported
+      # file-based mechanism; use authorization.credentials with a Secret
+      # selector instead if the token lives in a Secret.
+      bearerTokenFile: {{ .Values.metrics.serviceMonitor.bearerTokenFile }}
+      # Trust the certificate explicitly. The default controller-runtime
+      # certificate is self-signed; either set caSecretName to the issuing CA or
+      # opt into insecureSkipVerify for development.
+      tlsConfig:
+        {{- if .Values.metrics.serviceMonitor.caSecretName }}
+        ca:
+          secret:
+            name: {{ .Values.metrics.serviceMonitor.caSecretName }}
+            key: {{ .Values.metrics.serviceMonitor.caKey }}
+        {{- end }}
+        insecureSkipVerify: {{ .Values.metrics.serviceMonitor.insecureSkipVerify }}
+        serverName: {{ include "homeassistant-operator.metricsServiceName" . }}.{{ .Release.Namespace }}.svc
+      {{- end }}
+{{- end }}

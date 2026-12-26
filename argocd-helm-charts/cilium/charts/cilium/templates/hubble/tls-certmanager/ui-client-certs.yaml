@@ -16,13 +16,17 @@ metadata:
 spec:
   issuerRef:
     {{- toYaml .Values.hubble.tls.auto.certManagerIssuerRef | nindent 4 }}
+  {{- with .Values.hubble.tls.auto.subject }}
+  subject:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   secretName: hubble-ui-client-certs
   commonName: "*.hubble-ui.cilium.io"
   dnsNames:
   - "*.hubble-ui.cilium.io"
   duration: {{ printf "%dh0m0s" (mul .Values.hubble.tls.auto.certValidityDuration 24) }}
   privateKey:
-    rotationPolicy: Always
+    {{- toYaml (mergeOverwrite (dict "rotationPolicy" "Always") (.Values.hubble.tls.auto.privateKey | default dict)) | nindent 4 }}
   isCA: false
   usages:
     - signing

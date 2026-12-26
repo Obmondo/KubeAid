@@ -40,6 +40,8 @@ if git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null; then
   exit 1
 fi
 
+echo "$NEW_TAG" > VERSION
+
 # Initialize arrays for categorization
 declare -a FEATURES
 declare -a BUG_FIXES
@@ -205,14 +207,14 @@ fi
 
 git tag -a "$NEW_TAG" -m "Kubeaid Release $NEW_TAG"
 
-echo "Pushing changelog changes to Gitea"
+echo "Pushing changelog changes to GitHub (origin)"
 git push origin master
 
-echo "Pushing tag to Gitea"
+echo "Pushing tag to GitHub (origin)"
 git push origin "$NEW_TAG"
 
-echo "Pushing changelog changes to Github"
-git push github master
+echo "Pushing changelog changes to internal Gitea"
+git push gitea master
 
-echo "Pushing tag to Github"
-git push github "$NEW_TAG"
+echo "Pushing tag to internal Gitea"
+git push gitea "$NEW_TAG"

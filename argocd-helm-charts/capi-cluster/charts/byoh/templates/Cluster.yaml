@@ -1,0 +1,20 @@
+{{- if not (.Values.controlPlane.endpoint).host }}
+{{- fail "byoh.controlPlane.endpoint.host is required: the virtual IP kube-vip holds for the Kubernetes API" }}
+{{- end }}
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: {{ .Values.global.clusterName }}
+spec:
+  clusterNetwork:
+    pods:
+      cidrBlocks:
+        - {{ .Values.global.pods.cidrBlock | default "10.244.0.0/16" }}
+  infrastructureRef:
+    apiGroup: infrastructure.cluster.x-k8s.io
+    kind: ByoCluster
+    name: {{ .Values.global.clusterName }}
+  controlPlaneRef:
+    apiGroup: controlplane.cluster.x-k8s.io
+    kind: KubeadmControlPlane
+    name: {{ .Values.global.clusterName }}-control-plane

@@ -7,11 +7,25 @@ spec:
     pods:
       cidrBlocks:
         - {{ (.Values.global.pods).cidrBlock | default "192.168.0.0/16" }}
+  {{- if .Values.aks }}
+  {{/* CAPZ keeps its managed control plane in the infrastructure API group,
+       unlike CAPA v2 (whose AWSManagedControlPlane lives under
+       controlplane.cluster.x-k8s.io). */}}
   controlPlaneRef:
-    apiVersion: controlplane.cluster.x-k8s.io/v1beta2
+    apiGroup: infrastructure.cluster.x-k8s.io
+    kind: AzureManagedControlPlane
+    name: {{ .Values.global.clusterName }}-control-plane
+  infrastructureRef:
+    apiGroup: infrastructure.cluster.x-k8s.io
+    kind: AzureManagedCluster
+    name: {{ .Values.global.clusterName }}
+  {{- else }}
+  controlPlaneRef:
+    apiGroup: controlplane.cluster.x-k8s.io
     kind: KubeadmControlPlane
     name: {{ .Values.global.clusterName }}-control-plane
   infrastructureRef:
-    apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+    apiGroup: infrastructure.cluster.x-k8s.io
     kind: AzureCluster
     name: {{ .Values.global.clusterName }}
+  {{- end }}

@@ -1,3 +1,6 @@
+{{/* AKS workers are AzureManagedMachinePools (see MachinePool.yaml) — the
+     MachineDeployment path is kubeadm-only. */}}
+{{- if not $.Values.aks }}
 {{- range $nodeGroupIndex, $nodeGroup := $.Values.nodeGroups }}
 {{/* Since subnets in Azure are region wide, we don't need to worry about failure domains. */}}
 ---
@@ -34,12 +37,13 @@ spec:
       clusterName: {{ $.Values.global.clusterName }}
       bootstrap:
         configRef:
-          apiVersion: bootstrap.cluster.x-k8s.io/v1beta2
+          apiGroup: bootstrap.cluster.x-k8s.io
           kind: KubeadmConfigTemplate
           name: {{ printf "%s-%s" $.Values.global.clusterName $nodeGroup.name }}
       infrastructureRef:
-        apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+        apiGroup: infrastructure.cluster.x-k8s.io
         kind: AzureMachineTemplate
         name: {{ printf "%s-%s" $.Values.global.clusterName $nodeGroup.name }}
       version: {{ $.Values.global.kubernetes.version }}
+{{- end }}
 {{- end }}

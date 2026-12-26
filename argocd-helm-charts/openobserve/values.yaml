@@ -1,34 +1,23 @@
 global:
+  netpol:
+    enabled: false
+
+  openobserve:
+    netpol: false
+
   postgresql:
-    enabled: true
+    enabled: false
     instanceName: openobserve
-    instances: 1
-    monitoring:
-      enablePodMonitor: true
-    backups:
-      enabled: false
-      # cloud: aws
-      # destinationPath: ""
-      # endpointURL: ""
-      # secretName: ""
+    netpol: false
     logicalbackup:
       enabled: false
 
 openobserve:
-  etcd:
-    image:
-      registry: docker.io
-      repository: bitnamilegacy/etcd
-      tag: 3.5.8-debian-11-r4
-      pullPolicy: IfNotPresent
-      digest: ""
-    volumePermissions:
+  enterprise:
+    dex:
       image:
-        registry: docker.io
-        repository: bitnamilegacy/os-shell
-        tag: 12-debian-12-r30
-        pullPolicy: IfNotPresent
-        digest: ""
+        # Upstream still defaults to v2.37.0 (15 critical CVEs); override until it moves.
+        tag: v2.46.1
 
 # OpenObserve stores logs, traces and k8s/security events.
 # Infra metrics and alerting stay in kube-prometheus.
@@ -52,10 +41,14 @@ openobserve-collector:
   gateway:
     receivers:
       prometheus: null
+      k8s_cluster: null
     service:
       pipelines:
         metrics:
           receivers: [servicegraph]
+        metrics/k8s_cluster: null
+        traces:
+          exporters: [otlphttp/openobserve, servicegraph]
 
   # kube-prometheus already ships kube-state-metrics.
   kube-state-metrics:

@@ -308,7 +308,7 @@ opencost:
       # -- Exporter container image name
       repository: opencost/opencost
       # -- Exporter container image tag
-      tag: "1.120.4@sha256:5467eaac8d301be69cc4a3f69f063ad5da7d57130d1126a4eb75b0d8f79839e1"
+      tag: "1.122.0@sha256:8e8f5ef74550f15878689de8ed57bafa3205e1a11e2f8c8b71f8f14b17ee65a1"
       # -- Exporter container image pull policy
       pullPolicy: IfNotPresent
       # -- Override the full image name for development purposes
@@ -402,6 +402,8 @@ opencost:
       retention1h: 49
       # -- The number of 1d intervals the Collector DataSource should maintain
       retention1d: 15
+      # -- The number of workers that read and decode the collector's saved data at startup. Each worker can hold one decoded snapshot in memory, so lower it if the pod runs out of memory at startup. 0 leaves COLLECTOR_RESTORE_WORKERS unset, so OpenCost uses its own default: the container CPU limit, capped at 16. Set it to go above 16 or to use fewer workers. Requires OpenCost newer than v1.121.5
+      restoreWorkers: 0
 
     # Persistent volume claim for storing the data. eg: csv file
     persistence:
@@ -417,6 +419,19 @@ opencost:
       # -- Size for persistent volume
       size: ""
 
+    # Inference cost tracking configuration for LLM workloads (e.g., vLLM via llm-d)
+    inferenceCostTracking:
+      # -- Enable inference cost tracking
+      enabled: false
+      # -- Pod label whose value is the vLLM model name. Must match the model_name label on vLLM Prometheus metrics
+      modelLabel: "llm-d.ai/model"
+      # -- Pod label key identifying shared infra pods (EPP, gateway)
+      sharedInfraLabel: "llm-d.ai/inference-shared"
+      # -- Label value that marks a pod as shared infra
+      sharedInfraLabelValue: "true"
+      # -- Background collection interval
+      collectionInterval: "2m"
+
     aws:
       # -- AWS secret access key
       secret_access_key: ""
@@ -431,6 +446,12 @@ opencost:
       # FOO: BAR
       # For example, if accessing mimir directly and getting 401 Unauthorized
       # PROMETHEUS_HEADER_X_SCOPE_ORGID: anonymous
+    # -- Extra environment variables from secrets or configmaps
+    extraEnvFrom: []
+      # - configMapRef:
+      #     name: opencost-env
+      # - secretRef:
+      #     name: opencost-env-secret
     # Admin token for write operations (e.g. POST /serviceKey, cloud config endpoints).
     # Set ADMIN_TOKEN env from a chart-created secret or an existing secret.
     adminToken:
@@ -520,6 +541,7 @@ opencost:
     # -- More information about these values here: https://www.opencost.io/docs/configuration/on-prem#custom-pricing-using-the-opencost-helm-chart
     costModel:
       description: Modified pricing configuration.
+      discount: ""
       CPU: 1.25
       spotCPU: 0.006655
       RAM: 0.50
@@ -667,7 +689,7 @@ opencost:
       repository: opencost/opencost-ui
       # -- UI container image tag
       # @default -- `""` (use appVersion in Chart.yaml)
-      tag: "1.120.4@sha256:a59d77750cda9eaf7a220855c0449a5bf929cbefdb17defa109d576acb545494"
+      tag: "1.122.0@sha256:18a87fb496cd854f35d0d20ae0d0aec11645759afcc712747a4fcdbe2bb26efc"
       # -- UI container image pull policy
       pullPolicy: IfNotPresent
       # -- Override the full image name for development purposes
@@ -917,3 +939,66 @@ extraObjects: []
   #   kind: ExternalSecret
   #   metadata:
   #     name: '{{ include "opencost.fullname" . }}-cloud-integration'
+
+# External labels allow users to apply custom labels to node assets and
+# allocations.
+#
+# The OpenCost deployment can read external labels from an existing ConfigMap.
+#
+# Supported ConfigMap formats:
+#
+# 1. Traditional ConfigMap
+#
+#    data:
+#      cluster: prod
+#      env: dev
+#      region: nam
+#
+#    In this case, labels are read directly from ConfigMap.data. The
+#    key and route fields are optional and may be omitted.
+#
+# 2. Block-scalar ConfigMap
+#
+#    data:
+#      config.yaml: |
+#        metadata:
+#          externalLabels:
+#            cluster: prod
+#            env: dev
+#            region: nam
+#
+#    In this case, specify the key that contains the YAML document and
+#    a dot-separated route to the labels map within it.
+#
+# Fields:
+#   configMapName - name of the ConfigMap to read.
+#   namespace     - namespace of the ConfigMap. Defaults to the agent's
+#                   own namespace if left empty.
+#   key           - Optional. The ConfigMap data key containing the YAML
+#                   document. Required only for block-scalar ConfigMaps.
+#   route         - Optional. Dot-separated path to the labels map within
+#                   the key's YAML content, e.g. "metadata.externalLabels".
+#                   When omitted or empty, labels are read directly from
+#                   ConfigMap.data (traditional ConfigMap).
+#
+# Traditional ConfigMap example:
+#
+# external:
+#   nodeLabels:
+#     configMapName: external-label-configmap
+#     namespace: ""
+#
+# Block-scalar ConfigMap example:
+#
+# external:
+#   nodeLabels:
+#     configMapName: external-label-configmap
+#     namespace: ""
+#     key: config.yaml
+#     route: metadata.externalLabels
+external:
+  nodeLabels:
+    configMapName: ""
+    namespace: ""
+    key: ""
+    route: ""

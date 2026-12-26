@@ -1,0 +1,81 @@
+{{/*
+     The agent's cluster-scoped read access — one ClusterRole, one binding.
+
+     Replaces the built-in `view` ClusterRole this chart used to bind: `view`
+     grants read on nearly every namespaced resource plus `watch` on all of them,
+     and the agent needs neither.
+
+     Every rule names the call site that needs it. Verbs are exactly what the
+     code calls — the agent builds no informers, so `watch` is granted nowhere.
+
+     Secrets are deliberately absent: they stay on the namespaced Role in
+     rbac-secret-reader.yaml, which is what keeps that access scoped.
+
+     Security-posture reads — Trivy, Cilium, Tetragon, KubeArmor — are NOT here.
+     They belong to the security exporter, which collects that data and
+     serves it to the agent over HTTP. The agent holds no CRD access at all.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "kubeaid-agent.fullname" . }}-read
+  labels:
+    {{- include "kubeaid-agent.labels" . | nindent 4 }}
+rules:
+  # Right-sizing resolves an alert to a pod, then walks ownerReferences to the
+  # root workload (rightsizing/resolve.go, fetch.go).
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+
+  # OOMKill / eviction diagnosis reads the pod's events (rightsizing/handler.go).
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list"]
+
+  # get  — probing for the sealed-secrets controller (sealedsecret/seal.go).
+  # list — the backup-exporter discovery in internal/core/backup/handler.go
+  #        also lists Services by label after finding the Deployment.
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list"]
+
+  # Owner-ref walk targets and their container specs. ReplicaSet is read to
+  # reach the Deployment above it; the rest for their pod templates.
+  - apiGroups: ["apps"]
+    resources:
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs: ["get"]
+
+  # Deployments also need list: the agent's "Backup monitor" job discovers the
+  # backup exporter cluster-wide by its app.kubernetes.io/component=backup-exporter
+  # label rather than by a known name (internal/core/backup/exporter.go).
+  # Without list this job fails Forbidden every cycle and no backup status
+  # ever reaches Obmondo API.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]
+
+  # Job is read to reach its owning CronJob, both for their pod templates.
+  - apiGroups: ["batch"]
+    resources:
+      - jobs
+      - cronjobs
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubeaid-agent.fullname" . }}-read
+  labels:
+    {{- include "kubeaid-agent.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kubeaid-agent.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "kubeaid-agent.fullname" . }}-read

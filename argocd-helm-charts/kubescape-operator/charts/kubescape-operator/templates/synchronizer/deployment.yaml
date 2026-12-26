@@ -35,24 +35,15 @@ spec:
         {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.synchronizer.name "tier" .Values.global.namespaceTier) | nindent 8 }}
         {{- with .Values.synchronizer.podLabels }}{{- toYaml . | nindent 8 }}{{- end }}
         kubescape.io/tier: "core"
-      {{- if $components.otelCollector.enabled }}
-        otel: enabled
-      {{- end }}
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       securityContext:
         seccompProfile:
           type: RuntimeDefault
         runAsUser: 65532
+        runAsGroup: 65532
         fsGroup: 65532
       containers:
         - name: {{ .Values.synchronizer.name }}
@@ -62,6 +53,9 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
           livenessProbe:
             httpGet:
               path: /healthz
@@ -72,13 +66,13 @@ spec:
           resources:
 {{ toYaml .Values.synchronizer.resources | indent 12 }}
           env:
+            {{- include "apiauth.serverEnv" . | nindent 12 }}
             - name: HELM_RELEASE
               value: kubescape-operator-{{ .Chart.Version | replace "+" "_" }}
+            {{- if .Values.synchronizer.resources.limits.memory }}
             - name: GOMEMLIMIT
-              valueFrom:
-                resourceFieldRef:
-                  resource: limits.memory
-                  divisor: '1'
+              value: {{ include "kubescape-operator.gomemlimit" (dict "memory" .Values.synchronizer.resources.limits.memory "percentage" .Values.synchronizer.gomemlimitPercentage) | quote }}
+            {{- end }}
             - name: KS_LOGGER_LEVEL
               value: "{{ .Values.logger.level }}"
             - name: KS_LOGGER_NAME
@@ -89,20 +83,7 @@ spec:
             {{- end }}
             {{- range .Values.synchronizer.env }}
             - name: {{ .name }}
-              value: "{{ .value }}"
-            {{- end }}
-            {{- if $components.otelCollector.enabled }}
-            - name: ACCOUNT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $components.cloudSecret.name }}
-                  key: account
-            - name: OTEL_COLLECTOR_SVC
-              value: "otel-collector:4318"
-            {{- end }}
-            {{- if .Values.configurations.otelUrl }}
-            - name: OTEL_COLLECTOR_SVC
-              value: {{ .Values.configurations.otelUrl }}
+              value: {{ include "kubescape-operator.envValue" .value }}
             {{- end }}
             {{- if ne .Values.global.httpsProxy "" }}
             - name: HTTPS_PROXY

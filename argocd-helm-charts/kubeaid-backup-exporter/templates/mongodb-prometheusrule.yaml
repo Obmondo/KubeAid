@@ -1,0 +1,42 @@
+{{- if and .Values.prometheusRule.enabled (hasKey .Values.prometheusRule "mongodb") ( .Values.prometheusRule.mongodb.enabled ) }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "backup-exporter.fullname" . }}-mongodb
+  namespace: {{ .Values.prometheusRule.mongodb.namespace | default "monitoring" }}
+  labels:
+    {{- include "backup-exporter.labels" . | nindent 4 }}
+    {{- if .Values.prometheusRule.mongodb.labels }}
+    {{- toYaml .Values.prometheusRule.mongodb.labels | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "backup-exporter.name" . }}-mongodb
+      rules:
+        - alert: MongoDBBackupExporterJobFailed
+          expr: max by (namespace, cluster_name, backup, type) (backup_exporter_mongodb_error == 1) > 0
+          for: {{ .Values.prometheusRule.mongodb.alertForDuration | default "5m" }}
+          labels:
+            severity: {{ .Values.prometheusRule.mongodb.severity | default "critical" }}
+          annotations:
+            summary: 'MongoDB backup exporter job failed'
+            description: 'MongoDB dump check failed for {{ `{{ $labels.namespace }}` }}/{{ `{{ $labels.cluster_name }}` }} (type: {{ `{{ $labels.type }}` }})'
+        - alert: MongoDBDumpBackupExceededRPO
+          expr: mongodb_latest_dump_backup_age > {{ include "backup-exporter.durationToSeconds" .Values.exporter.mongodb.max_rpo }}
+          for: {{ .Values.prometheusRule.mongodb.alertForDuration | default "5m" }}
+          labels:
+            severity: {{ .Values.prometheusRule.mongodb.severity | default "critical" }}
+          annotations:
+            summary: 'MongoDB dump backup exceeded RPO'
+            description: 'Dump for {{ `{{ $labels.namespace }}` }}/{{ `{{ $labels.cluster_name }}` }} exceeded RPO (age: {{ `{{ $value | humanizeDuration }}` }})'
+        # Age 0 is the exporter's "no backup" sentinel, not a fresh backup: a
+        # dump taken this second still reports a positive age.
+        - alert: MongoDBDumpBackupMissing
+          expr: mongodb_latest_dump_backup_age == 0
+          for: {{ .Values.prometheusRule.mongodb.alertForDuration | default "5m" }}
+          labels:
+            severity: {{ .Values.prometheusRule.mongodb.severity | default "critical" }}
+          annotations:
+            summary: 'MongoDB dump backup missing'
+            description: 'No dump found for {{ `{{ $labels.namespace }}` }}/{{ `{{ $labels.cluster_name }}` }}'
+{{- end }}

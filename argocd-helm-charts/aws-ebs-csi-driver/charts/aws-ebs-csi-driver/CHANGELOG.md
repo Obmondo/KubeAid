@@ -1,5 +1,214 @@
 # Helm chart
 
+## 2.70.0
+
+### Urgent Upgrade Notes
+*(No, really, you MUST read this before you upgrade)*
+
+- Helm parameter `node.probeDirVolume` has been removed. If you were customizing this parameter, remove it from your configuration before installing or upgrading.
+
+  `node.probeDirVolume` enabled customizing the `emptyDir` volume used for the previous exec-based `node-driver-registrar` probe. The exec-based probe is no longer used, and the parameter has been an effective no-op for several driver releases. ([#3130](https://github.com/kubernetes-sigs/aws-ebs-csi-driver/pull/3130), [@ConnorJC3](https://github.com/ConnorJC3))
+
+- The `volume-modifier-for-k8s` container is nearing end of life and will no longer be supported after January 31st, 2027: https://github.com/awslabs/volume-modifier-for-k8s/issues/46
+
+  The EBS CSI Driver Chart will fail to render if `controller.volumeModificationFeature.enabled` is `true`. To temporarily re-enable the feature, set Helm parameter `controller.volumeModificationFeature.acknowledgeDeprecation=true`. This feature will be removed entirely in releases after January 31st, 2027. ([#3178](https://github.com/kubernetes-sigs/aws-ebs-csi-driver/pull/3178), [@ConnorJC3](https://github.com/ConnorJC3))
+
+### Bug or Regression
+
+- Fix the Helm chart ignoring `sidecars.resizer.leaderElection.enabled: false`, and allow the documented `leaseDuration`, `renewDeadline` and `retryPeriod` leader election values in the chart schema. ([#3101](https://github.com/kubernetes-sigs/aws-ebs-csi-driver/pull/3101), [@lbarrosby](https://github.com/lbarrosby))
+
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.70.0`
+ - Bumped `csi-attacher` to `v4.13.1-eksbuild.1`
+ - Bumped `csi-external-health-monitor-controller` to `v0.19.0-eksbuild.7`
+ - Bumped `csi-node-driver-registrar` to `v2.18.1-eksbuild.1`
+ - Bumped `csi-provisioner` to `v6.4.1-eksbuild.1`
+ - Bumped `csi-resizer` to `v2.3.1-eksbuild.1`
+ - Bumped `csi-snapshotter` to `v8.7.1-eksbuild.1`
+ - Bumped `livenessprobe` to `v2.20.1-eksbuild.1`
+ - Bumped `volume-modifier-for-k8s` to `v0.10.0-eksbuild.1`
+
+## 2.69.0
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.69.0`
+
+## 2.68.1
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.68.1`
+ - Bumped `csi-attacher` to `v4.13.0-eksbuild.6`
+ - Bumped `csi-external-health-monitor-controller` to `v0.19.0-eksbuild.6`
+ - Bumped `csi-node-driver-registrar` to `v2.18.0-eksbuild.6`
+ - Bumped `csi-provisioner` to `v6.4.0-eksbuild.6`
+ - Bumped `csi-resizer` to `v2.3.0-eksbuild.6`
+ - Bumped `csi-snapshotter` to `v8.7.0-eksbuild.5`
+ - Bumped `livenessprobe` to `v2.20.0-eksbuild.6`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.7`
+
+## 2.68.0
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.68.0`
+ - Bumped `csi-attacher` to `v4.13.0-eksbuild.5`
+ - Bumped `csi-external-health-monitor-controller` to `v0.19.0-eksbuild.5`
+ - Bumped `csi-node-driver-registrar` to `v2.18.0-eksbuild.5`
+ - Bumped `csi-provisioner` to `v6.4.0-eksbuild.5`
+ - Bumped `csi-resizer` to `v2.3.0-eksbuild.5`
+ - Bumped `csi-snapshotter` to `v8.7.0-eksbuild.4`
+ - Bumped `livenessprobe` to `v2.20.0-eksbuild.5`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.6`
+
+## 2.67.2
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.67.2`
+ - Bumped `csi-attacher` to `v4.13.0-eksbuild.3`
+ - Bumped `csi-node-driver-registrar` to `v2.18.0-eksbuild.3`
+ - Bumped `csi-provisioner` to `v6.4.0-eksbuild.3`
+ - Bumped `csi-resizer` to `v2.3.0-eksbuild.3`
+ - Bumped `csi-snapshotter` to `v8.7.0-eksbuild.2`
+ - Bumped `livenessprobe` to `v2.20.0-eksbuild.3`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.4`
+
+## 2.67.1
+
+### Urgent Upgrade Notes
+*(No, really, you MUST read this before you upgrade)*
+
+This release fixes `CVE-2026-111943` which resulted from the compromise of a trusted intermediate CA. These keys could allow attackers to issue fraudulent HTTPS certificates for websites they do not control, such as the AWS API.
+
+**We recommend users upgrade immediately to `v1.67.1` or `v1.66.2` of the EBS CSI Driver.** For more information about this issue, see the [Golang issue tracker](https://go.dev/issue/82345) and [Mozilla `dev-security-policy` announcement](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/0R3XLJL6FuE).
+
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.67.1`
+ - Bumped `csi-attacher` to `v4.13.0-eksbuild.2`
+ - Bumped `csi-node-driver-registrar` to `v2.18.0-eksbuild.2`
+ - Bumped `csi-provisioner` to `v6.4.0-eksbuild.2`
+ - Bumped `csi-resizer` to `v2.3.0-eksbuild.2`
+ - Bumped `csi-snapshotter` to `v8.7.0-eksbuild.1`
+ - Bumped `livenessprobe` to `v2.20.0-eksbuild.2`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.3`
+
+## 2.67.0
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.67.0`
+ - Bumped `csi-attacher` to `v4.13.0-eksbuild.1`
+ - Bumped `csi-node-driver-registrar` to `v2.18.0-eksbuild.1`
+ - Bumped `csi-provisioner` to `v6.4.0-eksbuild.1`
+ - Bumped `csi-resizer` to `v2.3.0-eksbuild.1`
+ - Bumped `csi-snapshotter` to `v8.6.0-eksbuild.10`
+ - Bumped `livenessprobe` to `v2.20.0-eksbuild.1`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.2`
+
+## 2.66.2
+
+### Urgent Upgrade Notes
+*(No, really, you MUST read this before you upgrade)*
+
+This release fixes `CVE-2026-111943` which resulted from the compromise of a trusted intermediate CA. These keys could allow attackers to issue fraudulent HTTPS certificates for websites they do not control, such as the AWS API.
+
+**We recommend users upgrade immediately to `v1.67.1` or `v1.66.2` of the EBS CSI Driver.** For more information about this issue, see the [Golang issue tracker](https://go.dev/issue/82345) and [Mozilla `dev-security-policy` announcement](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/0R3XLJL6FuE).
+
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.66.2`
+ - Bumped `csi-attacher` to `v4.13.0-eksbuild.2`
+ - Bumped `csi-node-driver-registrar` to `v2.18.0-eksbuild.2`
+ - Bumped `csi-provisioner` to `v6.4.0-eksbuild.2`
+ - Bumped `csi-resizer` to `v2.3.0-eksbuild.2`
+ - Bumped `csi-snapshotter` to `v8.7.0-eksbuild.1`
+ - Bumped `livenessprobe` to `v2.20.0-eksbuild.2`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.3`
+
+## 2.66.1
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.66.1`
+ - Bumped `csi-attacher` to `v4.12.0-eksbuild.9`
+ - Bumped `csi-node-driver-registrar` to `v2.17.0-eksbuild.8`
+ - Bumped `csi-provisioner` to `v6.3.0-eksbuild.8`
+ - Bumped `csi-resizer` to `v2.2.1-eksbuild.7`
+ - Bumped `csi-snapshotter` to `v8.6.0-eksbuild.9`
+ - Bumped `livenessprobe` to `v2.19.0-eksbuild.8`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.1`
+
+## 2.66.0
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.66.0`
+ - Bumped `csi-attacher` to `v4.12.0-eksbuild.8`
+ - Bumped `csi-node-driver-registrar` to `v2.17.0-eksbuild.7`
+ - Bumped `csi-provisioner` to `v6.3.0-eksbuild.7`
+ - Bumped `csi-resizer` to `v2.2.1-eksbuild.6`
+ - Bumped `csi-snapshotter` to `v8.6.0-eksbuild.8`
+ - Bumped `livenessprobe` to `v2.19.0-eksbuild.7`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.1`
+
+## 2.65.1
+
+### Dependencies
+ - Bumped `csi-attacher` to `v4.12.0-eksbuild.7`
+ - Bumped `csi-node-driver-registrar` to `v2.17.0-eksbuild.7`
+ - Bumped `csi-provisioner` to `v6.3.0-eksbuild.6`
+ - Bumped `csi-resizer` to `v2.2.1-eksbuild.5`
+ - Bumped `csi-snapshotter` to `v8.6.0-eksbuild.7`
+ - Bumped `livenessprobe` to `v2.19.0-eksbuild.7`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.6-eksbuild.1`
+
+## 2.65.0
+### Urgent Upgrade Notes
+*(No, really, you MUST read this before you upgrade)*
+
+This release of the Helm chart fixes an issue that allowed injecting arbitrary YAML into the resulting chart by using newlines, quotes, and other whitespace/control characters inside of string parameters ([#2996](https://github.com/kubernetes-sigs/aws-ebs-csi-driver/pull/2996), [@mdzraf](https://github.com/mdzraf)).
+
+We recommend you upgrade immediately if ALL of the following apply to you:
+- You install the EBS CSI Driver via Helm on behalf of (potentially malicious) third parties
+- You allow the third party to specify Helm parameters, or otherwise pass untrusted input inside the parameters
+- The third party does not already have full access to the cluster you install the Chart onto
+
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.65.0`
+ - Bumped `csi-attacher` to `v4.12.0-eksbuild.6`
+ - Bumped `csi-node-driver-registrar` to `v2.17.0-eksbuild.6`
+ - Bumped `csi-provisioner` to `v6.3.0-eksbuild.5`
+ - Bumped `csi-resizer` to `v2.2.1-eksbuild.4`
+ - Bumped `csi-snapshotter` to `v8.6.0-eksbuild.6`
+ - Bumped `livenessprobe` to `v2.19.0-eksbuild.6`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.5-eksbuild.6`
+
+## 2.64.0
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.64.0`
+ - Bumped `csi-attacher` to `v4.12.0-eksbuild.5`
+ - Bumped `csi-node-driver-registrar` to `v2.17.0-eksbuild.5`
+ - Bumped `csi-provisioner` to `v6.3.0-eksbuild.4`
+ - Bumped `csi-resizer` to `v2.2.1-eksbuild.3`
+ - Bumped `csi-snapshotter` to `v8.6.0-eksbuild.5`
+ - Bumped `livenessprobe` to `v2.19.0-eksbuild.5`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.5-eksbuild.5`
+
+## 2.63.1
+### Dependencies
+ - Bumped EBS CSI Driver to `v1.63.1`
+ - Bumped `csi-attacher` to `v4.12.0-eksbuild.4`
+ - Bumped `csi-node-driver-registrar` to `v2.17.0-eksbuild.4`
+ - Bumped `csi-provisioner` to `v6.3.0-eksbuild.3`
+ - Bumped `csi-resizer` to `v2.2.1-eksbuild.2`
+ - Bumped `csi-snapshotter` to `v8.6.0-eksbuild.4`
+ - Bumped `livenessprobe` to `v2.19.0-eksbuild.4`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.5-eksbuild.4`
+
+## 2.63.0
+
+### Features
+
+ - Adds support for `.Values.sidecars.volumemodifier.volumeMounts` to enable user-specified volume mounts for the volumemodifier container. ([#2945](https://github.com/kubernetes-sigs/aws-ebs-csi-driver/pull/2945), [@Kellen275](https://github.com/Kellen275))
+
+### Dependencies
+
+ - Bumped EBS CSI Driver to `v1.63.0`
+ - Bumped `csi-provisioner` to `v6.3.0-eksbuild.2`
+ - Bumped `csi-attacher` to `v4.12.0-eksbuild.3`
+ - Bumped `csi-snapshotter` to `v8.6.0-eksbuild.3`
+ - Bumped `csi-resizer` to `v2.2.1-eksbuild.1`
+ - Bumped `csi-node-driver-registrar` to `v2.17.0-eksbuild.3`
+ - Bumped `livenessprobe` to `v2.19.0-eksbuild.3`
+ - Bumped `volume-modifier-for-k8s` to `v0.9.5-eksbuild.3`
+
 ## 2.61.1
 
  - Bumped EBS CSI Driver to `v1.61.1`

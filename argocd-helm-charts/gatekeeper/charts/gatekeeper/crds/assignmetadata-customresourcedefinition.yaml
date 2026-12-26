@@ -3,7 +3,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     gatekeeper.sh/system: "yes"
   name: assignmetadata.mutations.gatekeeper.sh
@@ -43,12 +43,17 @@ spec:
                 type: string
             type: object
           spec:
-            description: AssignMetadataSpec defines the desired state of AssignMetadata.
+            description: spec defines the desired state of AssignMetadata.
             properties:
               location:
+                description: 'location describes the path to be mutated, for example:
+                  `metadata.labels.foo`.'
                 type: string
               match:
-                description: Match selects which objects are in scope.
+                description: |-
+                  match allows the user to limit which resources get mutated.
+                  Individual match criteria are AND-ed together. An undefined
+                  match criteria matches everything.
                 properties:
                   excludedNamespaces:
                     description: |-
@@ -98,14 +103,16 @@ spec:
                       requirements of the selector.
                     properties:
                       matchExpressions:
-                        description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
                             relates the key and values.
                           properties:
                             key:
-                              description: key is the label key that the selector applies to.
+                              description: key is the label key that the selector
+                                applies to.
                               type: string
                             operator:
                               description: |-
@@ -151,14 +158,16 @@ spec:
                       namespace or the object itself, if the object is a namespace.
                     properties:
                       matchExpressions:
-                        description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
                             relates the key and values.
                           properties:
                             key:
-                              description: key is the label key that the selector applies to.
+                              description: key is the label key that the selector
+                                applies to.
                               type: string
                             operator:
                               description: |-
@@ -224,17 +233,20 @@ spec:
                     type: string
                 type: object
               parameters:
+                description: parameters define the behavior of the mutator.
                 properties:
                   assign:
-                    description: Assign.value holds the value to be assigned
+                    description: assign holds the value to be assigned via its `value`
+                      field.
                     properties:
                       externalData:
-                        description: ExternalData describes the external data provider to be used for mutation.
+                        description: externalData describes the external data provider
+                          to be used for mutation.
                         properties:
                           dataSource:
                             default: ValueAtLocation
                             description: |-
-                              DataSource specifies where to extract the data that will be sent
+                              dataSource specifies where to extract the data that will be sent
                               to the external data provider as parameters.
                             enum:
                             - ValueAtLocation
@@ -242,13 +254,13 @@ spec:
                             type: string
                           default:
                             description: |-
-                              Default specifies the default value to use when the external data
+                              default specifies the default value to use when the external data
                               provider returns an error and the failure policy is set to "UseDefault".
                             type: string
                           failurePolicy:
                             default: Fail
                             description: |-
-                              FailurePolicy specifies the policy to apply when the external data
+                              failurePolicy specifies the policy to apply when the external data
                               provider returns an error.
                             enum:
                             - UseDefault
@@ -256,45 +268,57 @@ spec:
                             - Fail
                             type: string
                           provider:
-                            description: Provider is the name of the external data provider.
+                            description: provider is the name of the external data
+                              provider.
                             type: string
                         required:
                         - provider
                         type: object
                       fromMetadata:
-                        description: FromMetadata assigns a value from the specified metadata field.
+                        description: fromMetadata assigns a value from the specified
+                          metadata field.
                         properties:
                           field:
-                            description: Field specifies which metadata field provides the assigned value. Valid fields are `namespace` and `name`.
+                            description: field specifies which metadata field provides
+                              the assigned value. Valid fields are `namespace` and
+                              `name`.
                             type: string
                         type: object
                       value:
-                        description: Value is a constant value that will be assigned to `location`
+                        description: Value is a constant value that will be assigned
+                          to `location`
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                 type: object
             type: object
           status:
-            description: AssignMetadataStatus defines the observed state of AssignMetadata.
+            description: status is the observed state of AssignMetadata.
             properties:
               byPod:
-                description: |-
-                  INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-                  Important: Run "make" to regenerate code after modifying this file
+                description: byPod lists the observed status of this AssignMetadata
+                  for each pod.
                 items:
-                  description: MutatorPodStatusStatus defines the observed state of MutatorPodStatus.
+                  description: MutatorPodStatusStatus defines the observed state of
+                    MutatorPodStatus.
                   properties:
                     enforced:
+                      description: enforced indicates whether the mutator is currently
+                        enforced on this pod.
                       type: boolean
                     errors:
+                      description: errors lists any errors encountered while adding
+                        the mutator on this pod.
                       items:
-                        description: MutatorError represents a single error caught while adding a mutator to a system.
+                        description: MutatorError represents a single error caught
+                          while adding a mutator to a system.
                         properties:
                           message:
+                            description: message is a human-readable description of
+                              the error.
                             type: string
                           type:
                             description: |-
-                              Type indicates a specific class of error for use by controller code.
+                              type indicates a specific class of error for use by controller code.
                               If not present, the error should be treated as not matching any known type.
                             type: string
                         required:
@@ -302,17 +326,25 @@ spec:
                         type: object
                       type: array
                     id:
+                      description: id is the name of the pod that generated this status.
                       type: string
                     mutatorUID:
                       description: |-
-                        Storing the mutator UID allows us to detect drift, such as
+                        mutatorUID is the UID of the mutator this status reports on. Storing the
+                        mutator UID allows us to detect drift, such as
                         when a mutator has been recreated after its CRD was deleted
                         out from under it, interrupting the watch
                       type: string
                     observedGeneration:
+                      description: |-
+                        observedGeneration is the generation of the mutator that was last processed
+                        by this pod.
                       format: int64
                       type: integer
                     operations:
+                      description: |-
+                        operations lists the Gatekeeper operations assigned to the pod that generated
+                        this status.
                       items:
                         type: string
                       type: array
@@ -347,12 +379,17 @@ spec:
           metadata:
             type: object
           spec:
-            description: AssignMetadataSpec defines the desired state of AssignMetadata.
+            description: spec defines the desired state of AssignMetadata.
             properties:
               location:
+                description: 'location describes the path to be mutated, for example:
+                  `metadata.labels.foo`.'
                 type: string
               match:
-                description: Match selects which objects are in scope.
+                description: |-
+                  match allows the user to limit which resources get mutated.
+                  Individual match criteria are AND-ed together. An undefined
+                  match criteria matches everything.
                 properties:
                   excludedNamespaces:
                     description: |-
@@ -402,14 +439,16 @@ spec:
                       requirements of the selector.
                     properties:
                       matchExpressions:
-                        description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
                             relates the key and values.
                           properties:
                             key:
-                              description: key is the label key that the selector applies to.
+                              description: key is the label key that the selector
+                                applies to.
                               type: string
                             operator:
                               description: |-
@@ -455,14 +494,16 @@ spec:
                       namespace or the object itself, if the object is a namespace.
                     properties:
                       matchExpressions:
-                        description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
                             relates the key and values.
                           properties:
                             key:
-                              description: key is the label key that the selector applies to.
+                              description: key is the label key that the selector
+                                applies to.
                               type: string
                             operator:
                               description: |-
@@ -528,17 +569,20 @@ spec:
                     type: string
                 type: object
               parameters:
+                description: parameters define the behavior of the mutator.
                 properties:
                   assign:
-                    description: Assign.value holds the value to be assigned
+                    description: assign holds the value to be assigned via its `value`
+                      field.
                     properties:
                       externalData:
-                        description: ExternalData describes the external data provider to be used for mutation.
+                        description: externalData describes the external data provider
+                          to be used for mutation.
                         properties:
                           dataSource:
                             default: ValueAtLocation
                             description: |-
-                              DataSource specifies where to extract the data that will be sent
+                              dataSource specifies where to extract the data that will be sent
                               to the external data provider as parameters.
                             enum:
                             - ValueAtLocation
@@ -546,13 +590,13 @@ spec:
                             type: string
                           default:
                             description: |-
-                              Default specifies the default value to use when the external data
+                              default specifies the default value to use when the external data
                               provider returns an error and the failure policy is set to "UseDefault".
                             type: string
                           failurePolicy:
                             default: Fail
                             description: |-
-                              FailurePolicy specifies the policy to apply when the external data
+                              failurePolicy specifies the policy to apply when the external data
                               provider returns an error.
                             enum:
                             - UseDefault
@@ -560,45 +604,57 @@ spec:
                             - Fail
                             type: string
                           provider:
-                            description: Provider is the name of the external data provider.
+                            description: provider is the name of the external data
+                              provider.
                             type: string
                         required:
                         - provider
                         type: object
                       fromMetadata:
-                        description: FromMetadata assigns a value from the specified metadata field.
+                        description: fromMetadata assigns a value from the specified
+                          metadata field.
                         properties:
                           field:
-                            description: Field specifies which metadata field provides the assigned value. Valid fields are `namespace` and `name`.
+                            description: field specifies which metadata field provides
+                              the assigned value. Valid fields are `namespace` and
+                              `name`.
                             type: string
                         type: object
                       value:
-                        description: Value is a constant value that will be assigned to `location`
+                        description: Value is a constant value that will be assigned
+                          to `location`
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                 type: object
             type: object
           status:
-            description: AssignMetadataStatus defines the observed state of AssignMetadata.
+            description: status is the observed state of AssignMetadata.
             properties:
               byPod:
-                description: |-
-                  INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-                  Important: Run "make" to regenerate code after modifying this file
+                description: byPod lists the observed status of this AssignMetadata
+                  for each pod.
                 items:
-                  description: MutatorPodStatusStatus defines the observed state of MutatorPodStatus.
+                  description: MutatorPodStatusStatus defines the observed state of
+                    MutatorPodStatus.
                   properties:
                     enforced:
+                      description: enforced indicates whether the mutator is currently
+                        enforced on this pod.
                       type: boolean
                     errors:
+                      description: errors lists any errors encountered while adding
+                        the mutator on this pod.
                       items:
-                        description: MutatorError represents a single error caught while adding a mutator to a system.
+                        description: MutatorError represents a single error caught
+                          while adding a mutator to a system.
                         properties:
                           message:
+                            description: message is a human-readable description of
+                              the error.
                             type: string
                           type:
                             description: |-
-                              Type indicates a specific class of error for use by controller code.
+                              type indicates a specific class of error for use by controller code.
                               If not present, the error should be treated as not matching any known type.
                             type: string
                         required:
@@ -606,17 +662,25 @@ spec:
                         type: object
                       type: array
                     id:
+                      description: id is the name of the pod that generated this status.
                       type: string
                     mutatorUID:
                       description: |-
-                        Storing the mutator UID allows us to detect drift, such as
+                        mutatorUID is the UID of the mutator this status reports on. Storing the
+                        mutator UID allows us to detect drift, such as
                         when a mutator has been recreated after its CRD was deleted
                         out from under it, interrupting the watch
                       type: string
                     observedGeneration:
+                      description: |-
+                        observedGeneration is the generation of the mutator that was last processed
+                        by this pod.
                       format: int64
                       type: integer
                     operations:
+                      description: |-
+                        operations lists the Gatekeeper operations assigned to the pod that generated
+                        this status.
                       items:
                         type: string
                       type: array
@@ -651,12 +715,17 @@ spec:
           metadata:
             type: object
           spec:
-            description: AssignMetadataSpec defines the desired state of AssignMetadata.
+            description: spec defines the desired state of AssignMetadata.
             properties:
               location:
+                description: 'location describes the path to be mutated, for example:
+                  `metadata.labels.foo`.'
                 type: string
               match:
-                description: Match selects which objects are in scope.
+                description: |-
+                  match allows the user to limit which resources get mutated.
+                  Individual match criteria are AND-ed together. An undefined
+                  match criteria matches everything.
                 properties:
                   excludedNamespaces:
                     description: |-
@@ -706,14 +775,16 @@ spec:
                       requirements of the selector.
                     properties:
                       matchExpressions:
-                        description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
                             relates the key and values.
                           properties:
                             key:
-                              description: key is the label key that the selector applies to.
+                              description: key is the label key that the selector
+                                applies to.
                               type: string
                             operator:
                               description: |-
@@ -759,14 +830,16 @@ spec:
                       namespace or the object itself, if the object is a namespace.
                     properties:
                       matchExpressions:
-                        description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
                             relates the key and values.
                           properties:
                             key:
-                              description: key is the label key that the selector applies to.
+                              description: key is the label key that the selector
+                                applies to.
                               type: string
                             operator:
                               description: |-
@@ -832,17 +905,20 @@ spec:
                     type: string
                 type: object
               parameters:
+                description: parameters define the behavior of the mutator.
                 properties:
                   assign:
-                    description: Assign.value holds the value to be assigned
+                    description: assign holds the value to be assigned via its `value`
+                      field.
                     properties:
                       externalData:
-                        description: ExternalData describes the external data provider to be used for mutation.
+                        description: externalData describes the external data provider
+                          to be used for mutation.
                         properties:
                           dataSource:
                             default: ValueAtLocation
                             description: |-
-                              DataSource specifies where to extract the data that will be sent
+                              dataSource specifies where to extract the data that will be sent
                               to the external data provider as parameters.
                             enum:
                             - ValueAtLocation
@@ -850,13 +926,13 @@ spec:
                             type: string
                           default:
                             description: |-
-                              Default specifies the default value to use when the external data
+                              default specifies the default value to use when the external data
                               provider returns an error and the failure policy is set to "UseDefault".
                             type: string
                           failurePolicy:
                             default: Fail
                             description: |-
-                              FailurePolicy specifies the policy to apply when the external data
+                              failurePolicy specifies the policy to apply when the external data
                               provider returns an error.
                             enum:
                             - UseDefault
@@ -864,45 +940,57 @@ spec:
                             - Fail
                             type: string
                           provider:
-                            description: Provider is the name of the external data provider.
+                            description: provider is the name of the external data
+                              provider.
                             type: string
                         required:
                         - provider
                         type: object
                       fromMetadata:
-                        description: FromMetadata assigns a value from the specified metadata field.
+                        description: fromMetadata assigns a value from the specified
+                          metadata field.
                         properties:
                           field:
-                            description: Field specifies which metadata field provides the assigned value. Valid fields are `namespace` and `name`.
+                            description: field specifies which metadata field provides
+                              the assigned value. Valid fields are `namespace` and
+                              `name`.
                             type: string
                         type: object
                       value:
-                        description: Value is a constant value that will be assigned to `location`
+                        description: Value is a constant value that will be assigned
+                          to `location`
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                 type: object
             type: object
           status:
-            description: AssignMetadataStatus defines the observed state of AssignMetadata.
+            description: status is the observed state of AssignMetadata.
             properties:
               byPod:
-                description: |-
-                  INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-                  Important: Run "make" to regenerate code after modifying this file
+                description: byPod lists the observed status of this AssignMetadata
+                  for each pod.
                 items:
-                  description: MutatorPodStatusStatus defines the observed state of MutatorPodStatus.
+                  description: MutatorPodStatusStatus defines the observed state of
+                    MutatorPodStatus.
                   properties:
                     enforced:
+                      description: enforced indicates whether the mutator is currently
+                        enforced on this pod.
                       type: boolean
                     errors:
+                      description: errors lists any errors encountered while adding
+                        the mutator on this pod.
                       items:
-                        description: MutatorError represents a single error caught while adding a mutator to a system.
+                        description: MutatorError represents a single error caught
+                          while adding a mutator to a system.
                         properties:
                           message:
+                            description: message is a human-readable description of
+                              the error.
                             type: string
                           type:
                             description: |-
-                              Type indicates a specific class of error for use by controller code.
+                              type indicates a specific class of error for use by controller code.
                               If not present, the error should be treated as not matching any known type.
                             type: string
                         required:
@@ -910,17 +998,25 @@ spec:
                         type: object
                       type: array
                     id:
+                      description: id is the name of the pod that generated this status.
                       type: string
                     mutatorUID:
                       description: |-
-                        Storing the mutator UID allows us to detect drift, such as
+                        mutatorUID is the UID of the mutator this status reports on. Storing the
+                        mutator UID allows us to detect drift, such as
                         when a mutator has been recreated after its CRD was deleted
                         out from under it, interrupting the watch
                       type: string
                     observedGeneration:
+                      description: |-
+                        observedGeneration is the generation of the mutator that was last processed
+                        by this pod.
                       format: int64
                       type: integer
                     operations:
+                      description: |-
+                        operations lists the Gatekeeper operations assigned to the pod that generated
+                        this status.
                       items:
                         type: string
                       type: array

@@ -43,6 +43,19 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{/*
+Render extra labels for the main Service resource.
+Merges (in order of increasing precedence):
+  - commonLabels
+  - service.labels
+*/}}
+{{- define "rustfs.serviceLabels" -}}
+{{- $labels := mergeOverwrite (dict) (default (dict) .Values.commonLabels) (default (dict) .Values.service.labels) }}
+{{- if $labels }}
+{{- toYaml $labels }}
+{{- end }}
+{{- end }}
+
+{{/*
 Selector labels
 */}}
 {{- define "rustfs.selectorLabels" -}}
@@ -70,6 +83,55 @@ Return the secret name
 {{- else }}
 {{- printf "%s-secret" (include "rustfs.fullname" .) }}
 {{- end }}
+{{- end }}
+
+{{/*
+Return a checksum of the credentials Secret used by the pods.
+For a chart-managed Secret, hash the rendered secret template so credential
+changes roll the pods. For secret.existingSecret, hash the live Secret data
+when Helm can look it up during install/upgrade so out-of-band rotations also
+roll the pods; offline renders fall back to the Secret name and empty data.
+*/}}
+{{- define "rustfs.secretChecksum" -}}
+{{- if .Values.secret.existingSecret -}}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace .Values.secret.existingSecret | default dict -}}
+{{- $data := get $secret "data" | default dict -}}
+{{- toJson (dict "existingSecret" .Values.secret.existingSecret "data" $data) | sha256sum -}}
+{{- else -}}
+{{- include (print $.Template.BasePath "/secret.yaml") . | sha256sum -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return pod annotations, always including checksum/secret so credential
+rotation changes the pod template. Entries in podAnnotations override the
+generated checksum if the caller explicitly sets the same key.
+*/}}
+{{- define "rustfs.podAnnotations" -}}
+{{- $annotations := dict "checksum/secret" (include "rustfs.secretChecksum" .) -}}
+{{- $annotations = mergeOverwrite $annotations (default (dict) .Values.podAnnotations) -}}
+{{- toYaml $annotations -}}
+{{- end -}}
+
+{{/*
+Return the name of the Secret holding the Vault KMS token.
+The token is a credential, so it never belongs in the config ConfigMap. It also lives in
+its own Secret rather than in "rustfs.secretName", which may point at an operator-owned
+existingSecret that the chart must not assume contains a KMS key.
+*/}}
+{{- define "rustfs.kmsSecretName" -}}
+{{- printf "%s-kms-secret" (include "rustfs.fullname" .) }}
+{{- end }}
+
+{{/*
+Return the configured Vault KMS token, or the empty string when KMS is disabled, uses a
+different backend type, or no token was supplied. Callers use emptiness to decide whether
+the KMS Secret is rendered and mounted.
+*/}}
+{{- define "rustfs.kmsVaultToken" -}}
+{{- if and .Values.config.rustfs.kms.enabled (eq .Values.config.rustfs.kms.type "vault") -}}
+{{- .Values.config.rustfs.kms.vault.vault_token | default "" -}}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -120,6 +182,10 @@ Merges (in order of increasing precedence):
 }}
 {{- $annotations = merge $annotations $mtls }}
 {{- end }}
+{{- $tls := .Values.tls | default dict -}}
+{{- if and ($tls.enabled | default false) (eq .Values.ingress.className "traefik") -}}
+{{- $_ := set $annotations "traefik.ingress.kubernetes.io/service.serversscheme" "https" -}}
+{{- end -}}
 {{- if $annotations }}
 {{- toYaml $annotations }}
 {{- end }}
@@ -154,27 +220,149 @@ Merges (in order of increasing precedence):
 {{- end }}
 {{- $annotations = merge $annotations (default (dict) .Values.ingress.customAnnotations) }}
 {{- $annotations = merge $annotations (default (dict) .Values.ingress.annotations) }}
+{{- $tls := .Values.tls | default dict -}}
+{{- if and ($tls.enabled | default false) (eq .Values.ingress.className "nginx") -}}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/backend-protocol" "HTTPS" -}}
+{{- end -}}
 {{- if $annotations }}
 {{- toYaml $annotations }}
 {{- end }}
 {{- end }}
 
 {{/*
-Render RUSTFS_VOLUMES
+Resolve the Kubernetes cluster DNS domain (defaults to cluster.local).
+Trims any leading/trailing dots so callers can safely append it after `svc.`,
+falling back to cluster.local when the value is empty or only dots.
 */}}
-{{- define "rustfs.volumes" -}}
-
-{{- $protocol := "http" -}}
-{{- if .Values.mtls.enabled -}}
-  {{- $protocol = "https" -}}
+{{- define "rustfs.clusterDomain" -}}
+{{- .Values.clusterDomain | default "cluster.local" | trimAll "." | default "cluster.local" -}}
 {{- end -}}
 
-{{- if eq (int .Values.replicaCount) 4 }}
-{{- printf "%s://%s-{0...%d}.%s-headless.%s.svc.cluster.local:%d/data/rustfs{0...%d}" $protocol (include "rustfs.fullname" .) (sub (.Values.replicaCount | int) 1) (include "rustfs.fullname" . ) .Release.Namespace (.Values.service.endpoint.port | int) (sub (.Values.replicaCount | int) 1) }}
+{{/* Return a free emptyDir name unless the RustFS container already mounts /tmp. */}}
+{{- define "rustfs.tmpVolumeName" -}}
+{{- $mounted := eq (clean (default "" .Values.config.rustfs.obs_log_directory)) "/tmp" -}}
+{{- range .Values.extraVolumeMounts -}}
+{{- if eq (clean .mountPath) "/tmp" -}}
+{{- $mounted = true -}}
+{{- end -}}
+{{- end -}}
+{{- if not $mounted -}}
+{{- $used := dict -}}
+{{- range .Values.extraVolumes -}}
+{{- $_ := set $used .name true -}}
+{{- end -}}
+{{- $name := "rustfs-tmp" -}}
+{{- range $i := until (len $used) -}}
+{{- if hasKey $used $name -}}
+{{- $name = printf "rustfs-tmp-%d" (add1 $i) -}}
+{{- end -}}
+{{- end -}}
+{{- $name -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return the fully qualified name of a server pool.
+Pool 0 keeps the legacy single-pool name so that existing deployments can be
+expanded in place without renaming their StatefulSet, pods or PVCs.
+Expects a dict with keys "root" (the chart root context) and "index".
+*/}}
+{{- define "rustfs.poolFullname" -}}
+{{- if eq (int .index) 0 -}}
+{{- include "rustfs.fullname" .root -}}
+{{- else -}}
+{{- /* Truncate the base name, not the suffix: the pool index must survive
+       truncation or two long-named pools could collide. */ -}}
+{{- $suffix := printf "-pool%d" (int .index) -}}
+{{- printf "%s%s" (include "rustfs.fullname" .root | trunc (int (sub 63 (len $suffix))) | trimSuffix "-") $suffix -}}
+{{- end -}}
 {{- end }}
-{{- if eq (int .Values.replicaCount) 16 }}
-{{- printf "%s://%s-{0...%d}.%s-headless.%s.svc.cluster.local:%d/data" $protocol (include "rustfs.fullname" .) (sub (.Values.replicaCount | int) 1) (include "rustfs.fullname" .) .Release.Namespace (.Values.service.endpoint.port | int) }}
+
+{{/*
+Return the number of data drives (PVCs) per pod for a pool.
+When .Values.drivesPerNode is set it applies to every pool. When unset the
+value is inferred per pool from its replica count so that rendered output
+stays identical to the pre-drivesPerNode chart: 4 replicas keep the legacy
+4-drive layout, everything else (16x1 and any new topology) gets one drive.
+Expects a dict with keys "root" (the chart root context) and "replicas".
+*/}}
+{{- define "rustfs.poolDrives" -}}
+{{- if kindIs "invalid" .root.Values.drivesPerNode -}}
+{{- if eq (int .replicas) 4 -}}
+4
+{{- else -}}
+1
+{{- end -}}
+{{- else -}}
+{{- $d := int .root.Values.drivesPerNode -}}
+{{- if lt $d 1 -}}
+{{- fail "drivesPerNode must be >= 1 when set" -}}
+{{- end -}}
+{{- $d -}}
+{{- end -}}
 {{- end }}
+
+{{/*
+Return the normalized list of server pools as JSON.
+With pools disabled this is a single pool built from the top-level
+replicaCount/storageclass values, which keeps all rendered output identical
+to the previous single-pool chart. With pools enabled, each entry of
+pools.list becomes one pool; omitted fields inherit the top-level values.
+Pools are strictly append-only: the index determines the StatefulSet name,
+so entries must never be removed or reordered.
+*/}}
+{{- define "rustfs.pools" -}}
+{{- $pools := list -}}
+{{- if and .Values.pools .Values.pools.enabled -}}
+{{- if not .Values.mode.distributed.enabled -}}
+{{- fail "pools.enabled requires mode.distributed.enabled=true" -}}
+{{- end -}}
+{{- if not .Values.pools.list -}}
+{{- fail "pools.enabled is true but pools.list is empty" -}}
+{{- end -}}
+{{- range $i, $p := .Values.pools.list -}}
+{{- $p = default (dict) $p -}}
+{{- $replicas := int (default $.Values.replicaCount $p.replicaCount) -}}
+{{- if lt $replicas 2 -}}
+{{- fail (printf "pools.list[%d].replicaCount must be >= 2, got %d" $i $replicas) -}}
+{{- end -}}
+{{- $sc := mergeOverwrite (deepCopy $.Values.storageclass) (default (dict) $p.storageclass) -}}
+{{- $drives := int (include "rustfs.poolDrives" (dict "root" $ "replicas" $replicas)) -}}
+{{- $pools = append $pools (dict "index" $i "fullname" (include "rustfs.poolFullname" (dict "root" $ "index" $i)) "replicaCount" $replicas "drives" $drives "storageclass" $sc) -}}
+{{- end -}}
+{{- else -}}
+{{- $drives := int (include "rustfs.poolDrives" (dict "root" $ "replicas" (int .Values.replicaCount))) -}}
+{{- $pools = append $pools (dict "index" 0 "fullname" (include "rustfs.fullname" .) "replicaCount" (int .Values.replicaCount) "drives" $drives "storageclass" .Values.storageclass) -}}
+{{- end -}}
+{{- toJson $pools -}}
+{{- end }}
+
+{{/*
+Render RUSTFS_VOLUMES
+One volume expression per server pool, joined with spaces (the server splits
+RUSTFS_VOLUMES on spaces, one pool per expression).
+*/}}
+{{- define "rustfs.volumes" -}}
+{{- $protocol := "http" -}}
+{{- $tls := .Values.tls | default dict -}}
+{{- if or .Values.mtls.enabled ($tls.enabled | default false) -}}
+  {{- $protocol = "https" -}}
+{{- end -}}
+{{- $headless := printf "%s-headless" (include "rustfs.fullname" .) -}}
+{{- $ns := .Release.Namespace -}}
+{{- $domain := include "rustfs.clusterDomain" . -}}
+{{- $port := .Values.service.endpoint.port | int -}}
+{{- $exprs := list -}}
+{{- range $pool := include "rustfs.pools" . | fromJsonArray -}}
+{{- $n := int $pool.replicaCount -}}
+{{- $d := int $pool.drives -}}
+{{- if gt $d 1 -}}
+{{- $exprs = append $exprs (printf "%s://%s-{0...%d}.%s.%s.svc.%s:%d/data/rustfs{0...%d}" $protocol $pool.fullname (sub $n 1) $headless $ns $domain $port (sub $d 1)) -}}
+{{- else -}}
+{{- $exprs = append $exprs (printf "%s://%s-{0...%d}.%s.%s.svc.%s:%d/data" $protocol $pool.fullname (sub $n 1) $headless $ns $domain $port) -}}
+{{- end -}}
+{{- end -}}
+{{- join " " $exprs -}}
 {{- end }}
 
 {{/*
@@ -183,31 +371,34 @@ Render RUSTFS_SERVER_DOMAINS
 
 {{- define "rustfs.serverDomains" -}}
 {{- $domains := list .Values.config.rustfs.domains -}}
-{{- $fullname := include "rustfs.fullname" . -}}
-{{- $replicaCount := int .Values.replicaCount -}}
+{{- $headless := printf "%s-headless" (include "rustfs.fullname" .) -}}
 {{- $servicePort := .Values.service.endpoint.port | default 9000 -}}
-{{- range $i := until $replicaCount -}}
-  {{- $podDomain := printf "%s-%d.%s-headless:%d" $fullname $i $fullname (int $servicePort) -}}
+{{- range $pool := include "rustfs.pools" . | fromJsonArray -}}
+{{- range $i := until (int $pool.replicaCount) -}}
+  {{- $podDomain := printf "%s-%d.%s:%d" $pool.fullname $i $headless (int $servicePort) -}}
   {{- $domains = append $domains $podDomain -}}
+{{- end -}}
 {{- end -}}
 {{- join "," $domains -}}
 {{- end -}}
 
-{{/* Render probe command for liveness and readiness
+{{/* Render an mTLS probe command
 */}}
 
 {{- define "rustfs.probeCommand" -}}
-{{- $endpoint_port := .Values.service.endpoint.port | default 9000 -}}
-{{- $console_port := .Values.service.console.port | default 9001 -}}
+{{- $root := .root -}}
+{{- $endpointPath := .endpointPath -}}
+{{- $endpoint_port := $root.Values.service.endpoint.port | default 9000 -}}
+{{- $console_port := $root.Values.service.console.port | default 9001 -}}
 {{- $args := "-skf" -}}
 
-{{- if and .Values.mtls.enabled -}}
-  {{- $args = printf "%s --cert %s --key %s" $args .Values.mtls.clientCertPath .Values.mtls.clientKeyPath -}}
+{{- if and $root.Values.mtls.enabled -}}
+  {{- $args = printf "%s --cert %s --key %s" $args $root.Values.mtls.clientCertPath $root.Values.mtls.clientKeyPath -}}
 {{- end -}}
 - /bin/sh
 - -c
 - |
-  curl {{ $args }} https://127.0.0.1:{{ $endpoint_port }}/health/ready && \
+  curl {{ $args }} https://127.0.0.1:{{ $endpoint_port }}{{ $endpointPath }} && \
   curl {{ $args }} https://127.0.0.1:{{ $console_port }}/rustfs/console/health
 {{- end -}}
 
@@ -216,17 +407,17 @@ Render liveness and readiness probe for http and https
 */}}
 
 {{- define "rustfs.probes" -}}
+{{- $tls := .Values.tls | default dict -}}
 {{- if .Values.livenessProbe.enabled }}
 livenessProbe:
-  {{- if .Values.mtls.enabled }}
-  exec:
-    command:
-{{ include "rustfs.probeCommand" . | nindent 6 }}
+  {{- if or .Values.mtls.enabled ($tls.enabled | default false) }}
+  tcpSocket:
+    port: {{ .Values.service.endpoint.port | default 9000 }}
   {{- else }}
   httpGet:
     path: /health
     port: {{ .Values.service.endpoint.port | default 9000 }}
-    scheme: {{ if .Values.mtls.enabled }}HTTPS{{ else }}HTTP{{ end }}
+    scheme: {{ if or .Values.mtls.enabled ($tls.enabled | default false) }}HTTPS{{ else }}HTTP{{ end }}
   {{- end }}
   initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds | default 60 }}
   periodSeconds: {{ .Values.livenessProbe.periodSeconds | default 5 }}
@@ -240,12 +431,12 @@ readinessProbe:
   {{- if .Values.mtls.enabled }}
   exec:
     command:
-{{ include "rustfs.probeCommand" . | nindent 6 }}
+{{ include "rustfs.probeCommand" (dict "root" . "endpointPath" "/health/ready") | nindent 6 }}
   {{- else }}
   httpGet:
     path: /health/ready
     port: {{ .Values.service.endpoint.port | default 9000 }}
-    scheme: {{ if .Values.mtls.enabled }}HTTPS{{ else }}HTTP{{ end }}
+    scheme: {{ if or .Values.mtls.enabled ($tls.enabled | default false) }}HTTPS{{ else }}HTTP{{ end }}
   {{- end }}
   initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds | default 60 }}
   periodSeconds: {{ .Values.readinessProbe.periodSeconds | default 5 }}

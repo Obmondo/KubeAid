@@ -41,12 +41,18 @@ spec:
          forever. One hour covers the slowest observed installs with
          headroom while still catching genuinely dead hardware. */}}
     nodeStartupTimeoutSeconds: 3600
+    {{/* A planned reboot of a bare-metal server (kernel update, firmware)
+         keeps its node NotReady for several minutes: firmware POST, RAID and
+         NIC init, then the OS and kubelet. With 180s the MHC treated such a
+         reboot as a dead node and remediated it: KCP removed the etcd member
+         and re-imaged the server while it was coming back. 900s lets a
+         normal reboot finish and still replaces a node that stays down. */}}
     unhealthyNodeConditions:
     - status: Unknown
-      timeoutSeconds: 180
+      timeoutSeconds: 900
       type: Ready
     - status: "False"
-      timeoutSeconds: 180
+      timeoutSeconds: 900
       type: Ready
   remediation:
     triggerIf:

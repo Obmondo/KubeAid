@@ -1,7 +1,13 @@
+{{- $tls := .Values.tls | default dict -}}
+{{- $tlsEnabled := $tls.enabled | default false -}}
 {{- $logDir := .Values.config.rustfs.obs_log_directory }}
 {{- $logDirEnabled := ne $logDir "" }}
+{{- /* With an empty storageclass.dataStorageSize and no existingClaim.dataClaim,
+       the data volume is supplied through extraVolumes/extraVolumeMounts. */}}
+{{- $dataVolumeEnabled := or .Values.mode.standalone.existingClaim.dataClaim (not (empty .Values.storageclass.dataStorageSize)) }}
 
 {{- if .Values.mode.standalone.enabled }}
+{{- $tmpVolumeName := include "rustfs.tmpVolumeName" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -33,7 +39,10 @@ spec:
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+      annotations:
+        {{- include "rustfs.podAnnotations" . | nindent 8 }}
     spec:
+      serviceAccountName: {{ include "rustfs.serviceAccountName" . }}
       {{- with include "chart.imagePullSecrets" . }}
       imagePullSecrets:
         {{- . | nindent 8 }}
@@ -67,6 +76,7 @@ spec:
       priorityClassName: {{ .Values.priorityClassName }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if or $dataVolumeEnabled $logDirEnabled }}
       initContainers:
         - name: init-step
           image: "{{ .Values.image.initImage.repository }}:{{ .Values.image.initImage.tag }}"
@@ -77,18 +87,25 @@ spec:
             - sh
             - -c
             - |
+              {{- if $dataVolumeEnabled }}
               mkdir -p /data
+              {{- end }}
               {{- if $logDirEnabled }}
               mkdir -p /mnt/rustfs/logs
               chmod 755 /mnt/rustfs/logs
               {{- end }}
+          resources:
+            {{- toYaml .Values.initContainer.resources | nindent 12 }}
           volumeMounts:
+            {{- if $dataVolumeEnabled }}
             - name: data
               mountPath: /data
+            {{- end }}
             {{- if $logDirEnabled }}
             - name: logs
               mountPath: /mnt/rustfs
             {{- end }}
+      {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.rustfs.repository }}:{{ .Values.image.rustfs.tag | default .Chart.AppVersion }}"
@@ -110,29 +127,22 @@ spec:
                 name: {{ include "rustfs.fullname" . }}-config
             - secretRef:
                 name: {{ include "rustfs.secretName" . }}
+            {{- if include "rustfs.kmsVaultToken" . }}
+            - secretRef:
+                name: {{ include "rustfs.kmsSecretName" . }}
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- include "rustfs.probes" . | nindent 10 }}
           volumeMounts:
-            {{- if .Values.mtls.enabled }}
-            - name: server-cert
-              mountPath: /opt/tls/rustfs_cert.pem
-              subPath: rustfs_cert.pem
-            - name: server-cert
-              mountPath: /opt/tls/rustfs_key.pem
-              subPath: rustfs_key.pem
-            - name: server-cert
-              mountPath: /opt/tls/ca.crt
-              subPath: ca.crt
-            - name: client-cert
-              mountPath: /opt/tls/client_cert.pem
-              subPath: client_cert.pem 
-            - name: client-cert
-              mountPath: /opt/tls/client_key.pem
-              subPath: client_key.pem
-            - name: client-cert
-              mountPath: /opt/tls/client_ca.crt
-              subPath: client_ca.crt
+            {{- with $tmpVolumeName }}
+            - name: {{ . }}
+              mountPath: /tmp
+            {{- end }}
+            {{- if or .Values.mtls.enabled $tlsEnabled }}
+            - name: tls-material
+              mountPath: /opt/tls
+              readOnly: true
             {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
@@ -142,33 +152,55 @@ spec:
               mountPath: {{ $logDir }}
               subPath: logs
             {{- end }}
+            {{- if $dataVolumeEnabled }}
             - name: data
               mountPath: /data
+            {{- end }}
+        {{- with .Values.extraContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       volumes:
+      {{- with $tmpVolumeName }}
+        - name: {{ . }}
+          emptyDir: {}
+      {{- end }}
       {{- with .Values.extraVolumes }}
       {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- if .Values.mtls.enabled }}
-        - name: server-cert
-          secret:
-            secretName: rustfs-server-tls
-            items:
-              - key: tls.crt
-                path: rustfs_cert.pem
-              - key: tls.key
-                path: rustfs_key.pem
-              - key: ca.crt
-                path: ca.crt
-        - name: client-cert
-          secret:
-            secretName: rustfs-client-tls
-            items:
-              - key: tls.crt
-                path: client_cert.pem
-              - key: tls.key
-                path: client_key.pem
-              - key: ca.crt
-                path: client_ca.crt
+      {{- if or .Values.mtls.enabled $tlsEnabled }}
+        - name: tls-material
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ if .Values.mtls.enabled }}{{ include "rustfs.fullname" . }}-server-tls{{ else }}{{ required "tls.existingSecret is required when tls.enabled=true" $tls.existingSecret }}{{ end }}
+                  items:
+                    - key: tls.crt
+                      path: rustfs_cert.pem
+                    - key: tls.key
+                      path: rustfs_key.pem
+                    {{- if .Values.mtls.enabled }}
+                    - key: ca.crt
+                      path: ca.crt
+                    {{- end }}
+              {{- if .Values.mtls.enabled }}
+              - secret:
+                  name: {{ include "rustfs.fullname" . }}-client-tls
+                  items:
+                    - key: tls.crt
+                      path: client_cert.pem
+                    - key: tls.key
+                      path: client_key.pem
+                    - key: ca.crt
+                      path: client_ca.crt
+              {{- end }}
+              {{- if and $tlsEnabled $tls.trustSecret }}
+              - secret:
+                  name: {{ $tls.trustSecret }}
+                  items:
+                    - key: ca.crt
+                      path: public.crt
+              {{- end }}
       {{- end }}
       {{- if $logDirEnabled }}
         - name: logs
@@ -179,6 +211,7 @@ spec:
             claimName: {{ include "rustfs.fullname" $ }}-logs
             {{- end }}
       {{- end }}
+      {{- if $dataVolumeEnabled }}
         - name: data
           persistentVolumeClaim:
             {{- if .Values.mode.standalone.existingClaim.dataClaim }}
@@ -186,4 +219,5 @@ spec:
             {{- else }}
             claimName: {{ include "rustfs.fullname" $ }}-data
             {{- end }}
+      {{- end }}
 {{- end }}

@@ -14,6 +14,69 @@
 
 ## [UNRELEASED]
 
+## [v0.59.1] - 2026-12-18
+
+### Changed
+
+- Update _Fluent Bit_ OCI image to [v5.2.2](https://github.com/fluent/fluent-bit/releases/tag/v5.2.2). ([#781](https://github.com/fluent/helm-charts/pull/781)) @stevehipwell
+
+## [v0.59.0] - 2026-11-30
+
+> [!WARNING]
+> This chart will be deprecated when _Fluent Bit_ `5.3.0` is released, please upgrade to the [fluent-bit-aggregator](https://artifacthub.io/packages/helm/fluent-bit-aggregator/fluent-bit-aggregator) & [fluent-bit-collector](https://artifacthub.io/packages/helm/fluent-bit-collector/fluent-bit-collector) charts.
+
+### Added
+
+- Add chart deprecation announcement. ([#774](https://github.com/fluent/helm-charts/pull/774)) @stevehipwell
+
+### Changed
+
+- Update _Fluent Bit_ OCI image to [v5.2.1](https://github.com/fluent/fluent-bit/releases/tag/v5.2.1). ([#774](https://github.com/fluent/helm-charts/pull/774)) @stevehipwell
+
+## [v0.58.4] - 2026-11-30
+
+### Added
+
+- Add support for `tpl` evaluation in `podAnnotations`. ([#754](https://github.com/fluent/helm-charts/pull/754)) @Frapschen
+
+### Changed
+
+- Update _Fluent Bit_ OCI image to [v5.1.5](https://github.com/fluent/fluent-bit/releases/tag/v5.1.5). ([#773](https://github.com/fluent/helm-charts/pull/773)) @stevehipwell
+
+### Fixed
+
+- Fix `helm test` failing with already exists after a previous failed test run by adding the `before-hook-creation` delete policy to the test pod. ([#769](https://github.com/fluent/helm-charts/pull/769))
+
+## [v0.58.3] - 2026-10-01
+
+### Changed
+
+- Update _Fluent Bit_ OCI image to [v5.1.3](https://github.com/fluent/fluent-bit/releases/tag/v5.1.3). ([#759](https://github.com/fluent/helm-charts/pull/759)) @stevehipwell
+
+## [v0.58.2] - 2026-09-08
+
+### Changed
+
+- Update _Fluent Bit_ OCI image to [v5.1.2](https://github.com/fluent/fluent-bit/releases/tag/v5.1.2). ([#755](https://github.com/fluent/helm-charts/pull/755)) @stevehipwell
+
+## [v0.58.1] - 2026-08-17
+
+### Changed
+
+- Update _Fluent Bit_ OCI image to [v5.1.1](https://github.com/fluent/fluent-bit/releases/tag/v5.1.1). ([#752](https://github.com/fluent/helm-charts/pull/752)) @stevehipwell
+
+## [v0.58.0] - 2026-08-12
+
+### Changed
+
+- Update _Fluent Bit_ OCI image to [v5.1.0](https://github.com/fluent/fluent-bit/releases/tag/v5.1.0). ([#749](https://github.com/fluent/helm-charts/pull/749)) @stevehipwell
+
+## [v0.57.9] - 2026-07-06
+
+### Changed
+
+- Update _Fluent Bit_ OCI image to [v5.0.9](https://github.com/fluent/fluent-bit/releases/tag/v5.0.9). ([#736](https://github.com/fluent/helm-charts/pull/736)) _@stevehipwell_
+
 ## [v0.57.8] - 2026-07-01
 
 ### Changed
@@ -103,6 +166,14 @@ RELEASE LINKS
 -->
 
 [UNRELEASED]: https://github.com/fluent/helm-charts/tree/main/charts/fluent-bit
+[v0.59.1]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.59.1
+[v0.59.0]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.59.0
+[v0.58.4]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.58.4
+[v0.58.3]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.58.3
+[v0.58.2]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.58.2
+[v0.58.1]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.58.1
+[v0.58.0]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.58.0
+[v0.57.9]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.57.9
 [v0.57.8]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.57.8
 [v0.57.7]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.57.7
 [v0.57.6]: https://github.com/fluent/helm-charts/releases/tag/fluent-bit-0.57.6

@@ -3,6 +3,9 @@ global:
     enabled: true
     instanceName: openvox
     instances: 1
+    # PuppetDB refuses to start without pg_trgm.
+    postInitApplicationSQL:
+      - CREATE EXTENSION IF NOT EXISTS pg_trgm
     size: 2Gi
     monitoring:
       enablePodMonitor: true
@@ -30,7 +33,7 @@ puppetserver:
       OPENVOXSERVER_ENC_PATH: /etc/puppetlabs/code/environments/master/linuxaid_enc.rb
     postgresql:
       auth:
-        existingSecret: puppetserver-pgsql-app
+        existingSecret: openvox-pgsql-app
         secretKeys:
           usernameKey: username
           userPasswordKey: password
@@ -91,7 +94,12 @@ puppetserver:
           EOL
 
           mkdir -p /etc/puppetlabs/code/prometheus-dropzone
-          chown puppet:puppet /etc/puppetlabs/code/prometheus-dropzone
+          # Only as root (images before 8.19). Running as the puppet uid, mkdir already
+          # made it the owner, and chown to the image's "puppet" user (64604 from 8.19)
+          # would fail and abort the entrypoint.
+          if [ "$(id -u)" = 0 ]; then
+            chown puppet:puppet /etc/puppetlabs/code/prometheus-dropzone
+          fi
         configure_external_nodes.sh: |-
           #!/bin/bash
           set -e
@@ -134,8 +142,8 @@ puppetserver:
     fqdns:
       alternateServerNames:
     extraEnv:
-      OPENVOXDB_POSTGRES_HOSTNAME: puppetserver-pgsql-rw
-      OPENVOXDB_POSTGRES_DATABASE: puppetdb
+      OPENVOXDB_POSTGRES_HOSTNAME: openvox-pgsql-rw
+      OPENVOXDB_POSTGRES_DATABASE: app
       OPENVOXDB_JAVA_ARGS: "-Xms512m -Xmx2500m -XX:+HeapDumpOnOutOfMemoryError"
 
   puppetboard:
@@ -183,12 +191,12 @@ gfetch:
     enabled: true
   image:
     repository: ghcr.io/obmondo/gfetch
-    tag: v1.2.0
+    tag: v1.4.1
     pullPolicy: IfNotPresent
   podSecurityContext:
     runAsNonRoot: true
     fsGroup: 999
-    fsGroupChangePolicy: "OnRootMismatch"
+    fsGroupChangePolicy: OnRootMismatch
   securityContext:
     runAsUser: 999
     runAsGroup: 999
@@ -201,9 +209,9 @@ gfetch:
   defaults:
     ssh_key_path: /home/gfetch/.ssh/id_rsa
     ssh_known_hosts: |
-      [gitea.obmondo.com]:2223 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKTyoLz71gCQ3RJ3mfLWD+AGvy876irH0SlCoPmkHxUc
+      [gitea.obmondo.com]:2223 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIZFJHmkQf9X9VXZLenNL955PjHz/rooWGGHGIr3jXAD
+      [gitea.obmondo.com]:2223 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGTO3MNjqUJQdzioCQciTdw6C5RDODRRJwRz6/WOgLSijTijMFO1kX/ta8IxcCGXvM7GUFDCmJjPu6F9rNRLz3U=
       [gitea.obmondo.com]:2223 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDlF+Kh48gzMPCp+drznpH0fpJrUJpiQUlHoWhBbYkXK1VTvFJ7GWCl3oqqfWlGILJ6tYHGZ6oPh93fzuAHDWjaDgdrMb75AzrbE+7qP6WVDLK/SLy5ynJ8fQNxVVncVlWoq0D79EevIWawG1uECqpV5WAL6vCEhlBwcXDTdVaYF3KZWng5YQxaJzxdLbnQEYeKQ/mMQV/HT2eWF++G00EtRlqD7WR86jLOEwp3PDh5PF0tKKWzMYPWWfrC3FmBdz5L9doJDOksJAhwOyWtkFkt37g7LqWgHOMFRE2xPsz+IgKzxJ7DhZMfxEgkJEpQhS6v8e4nPtG/KdLNTOM5NlV1
-      [gitea.obmondo.com]:2223 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFDZKKX5kDl8liLAp6+pkvzcbAODbJ9x2iZlBwUCedH0SiiFB8J8GFBnR/WwwL57tUTtMv+bdvSPx4HyAPIc7e4=
     local_path: /etc/puppetlabs/code/environments
     poll_interval: 2m
     openvox: true

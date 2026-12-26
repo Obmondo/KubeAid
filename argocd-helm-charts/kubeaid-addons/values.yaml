@@ -19,7 +19,6 @@ defaultDeny:
 # global
 # Shared values consumed by all templates and the network-policies subchart.
 global:
-
   # netpol
   netpol:
     # -- Master switch. Set to true to enable any CiliumNetworkPolicy rendering.
@@ -44,26 +43,6 @@ global:
       labels:
         "k8s:app.kubernetes.io/name": prometheus
 
-  # fqdns
-  # External FQDNs used in egress rules. Set in your private values file.
-  telegram:
-    # -- FQDN for Telegram API egress
-    url: ""
-
-  keycloak:
-    # -- FQDN for Keycloak egress
-    url: ""
-
-  grafana:
-    # -- FQDN for grafana.com plugin download egress
-    url: ""
-    # -- Enable CiliumNetworkPolicy for Grafana
-    netpol: false
-
-  googleStorage:
-    # -- FQDN for Google Cloud Storage egress
-    url: ""
-
   # postgresql
   # Provisions a CloudNativePG Cluster resource.
   # Requires the cloudnative-pg operator to be installed in the cluster.
@@ -80,13 +59,59 @@ global:
     instanceName: ""
 
     # -- Number of PostgreSQL instances in the cluster
-    instance: 1
+    instances: 1
+
+    # -- PostgreSQL image, e.g. ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie.
+    # Empty lets the CNPG operator pick its default, but only once: it is written
+    # into the Cluster at creation and never updated by operator upgrades.
+    # Changing it to a newer minor of the same major does a rolling update.
+    imageName: ""
+
+    # -- REFER : https://cloudnative-pg.io/docs/1.27/scheduling/#requiring-pod-anti-affinity.
+    podAntiAffinityType: required
+
+    # -- Pod securityContext for every pod CNPG creates (instances and the
+    # initdb/join jobs). Empty keeps the operator default. When set it replaces
+    # that default instead of merging into it, so restate runAsUser/runAsGroup/
+    # fsGroup 26, runAsNonRoot and seccompProfile. Use it to set an
+    # appArmorProfile on nodes whose container AppArmor profile breaks postgres.
+    podSecurityContext: {}
+
+    # -- postgresql.conf settings, passed to the Cluster's spec.postgresql.parameters.
+    # Empty keeps the postgres defaults (shared_buffers 128MB, max_connections 100),
+    # which are too small for large databases. CNPG rejects a few settings it
+    # manages itself (listen_addresses, port, wal_level, ...). Quote numbers,
+    # helm turns big unquoted ones into 1e+06. Example:
+    #   shared_buffers: 512MB
+    #   effective_cache_size: 1536MB
+    #   max_connections: "200"
+    parameters: {}
+
+    # -- Synchronous replication, passed as is to the Cluster's
+    # spec.postgresql.synchronous; method and number are required. Empty keeps
+    # replication asynchronous. With dataDurability: required, writes block
+    # while too few standbys are healthy. Example:
+    #   method: any
+    #   number: 1
+    #   dataDurability: required
+    synchronous: {}
 
     # -- Primary database name created during initdb
     database: app
 
     # -- Database owner created during initdb
     owner: app
+
+    # -- SQL run inside the application database right after initdb, for
+    # extensions an app needs (CREATE EXTENSION requires superuser, so the
+    # app cannot do it itself). Only runs on a fresh bootstrap.
+    postInitApplicationSQL: []
+
+    # -- Name of an existing kubernetes.io/basic-auth Secret holding the owner's
+    # credentials. Omit to let CNPG generate them into <instanceName>-pgsql-app.
+    # Set it when the password must be known ahead of time, e.g. an app that
+    # takes a full connection URL from a sealed Secret.
+    existingSecret: ""
 
     # -- PVC size for each PostgreSQL instance
     size: 2Gi
@@ -103,10 +128,15 @@ global:
         memory: 800Mi
         cpu: "2"
 
-    # -- Set to true to bootstrap a cluster from an existing backup.
-    # When enabled the cluster name gets a "-recover" suffix.
+    # -- Set to true to bootstrap a cluster from an existing backup. The
+    # cluster keeps its name, <instanceName>-pgsql.
     recover:
       enabled: false
+      # -- Backups of this revision are restored, from its backups folder.
+      # revision: 0
+      # -- Stop replaying WAL at this time (RFC 3339, or a PostgreSQL timestamp;
+      # without a time zone it is UTC). Omit to replay all archived WAL.
+      # targetTime: "2026-12-23T10:00:00Z"
 
     # -- Backup configuration via Barman object store.
     backups:
@@ -117,9 +147,31 @@ global:
       # endpointURL: ""     # object store endpoint
       # secretName: ""      # Kubernetes Secret holding cloud credentials
 
-    # -- Logical backup configuration that uses ghcr.io/obmondo/logical-backup.
+    # -- Logical backup configuration that uses ghcr.io/obmondo/postgres-logical-backup.
+    # Dumps are written to <bucket>/cnpg/<scope>/logical_backups/.
     logicalbackup:
       enabled: false
+
+      # -- Extra environment variables appended to the logical-backup container.
+      # Each entry is a standard core/v1 EnvVar. Useful for S3-compatible stores
+      # that reject the aws-cli v2 default integrity checksums (e.g. s3proxy):
+      #   extraEnv:
+      #     - name: AWS_REQUEST_CHECKSUM_CALCULATION
+      #       value: when_required
+      #     - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+      #       value: when_required
+      extraEnv: []
+
+      # -- Egress of the backup pod on top of DNS, the database and the object
+      # store's hostname. An object store reached through pods of this cluster
+      # (the ingress controller, a VPN router, an in-cluster S3 service) needs
+      # an entry here, by Cilium identity labels and pod ports.
+      egress:
+        endpoints: []
+        # - labels:
+        #     "k8s:io.kubernetes.pod.namespace": netbird
+        #     "k8s:app.kubernetes.io/name": networkrouter
+        #   ports: ["5128"]
 
     # -- Client applications allowed to connect on port 5432.
     # Each entry is a map of pod label selectors for the client pod.
@@ -133,7 +185,11 @@ global:
   # Provisions a MongoDBCommunity resource.
   # Requires the MongoDB Community operator to be installed in the cluster.
   mongodb:
-    # -- Provision a MongoDBCommunity resource.
+    # -- Provision a MongoDBCommunity resource. For more than one independent
+    # replica set in the same release (e.g. one app needing several
+    # databases), leave this false and use `instances` below instead — or set
+    # both; every enabled instance (this one plus every enabled entry of
+    # `instances`) is provisioned side by side.
     enabled: false
 
     # -- Enable the MongoDB CiliumNetworkPolicy (requires global.netpol.enabled)
@@ -142,34 +198,78 @@ global:
     # -- Name of the MongoDBCommunity resource / replica set.
     instanceName: ""
 
-    # -- Name of the ServiceAccount/Role/RoleBinding used by the MongoDB pods.
+    # -- Name of the ServiceAccount the MongoDB pods run as. Only written to
+    # the MongoDBCommunity when set. The MongoDB Controllers for Kubernetes
+    # (mongodb-kubernetes) operator re-applies "mongodb-kubernetes-appdb" to
+    # the StatefulSet on every reconcile regardless of what's requested, so
+    # this chart always provisions that ServiceAccount/Role/RoleBinding for
+    # you; setting a name here additionally provisions RBAC for that name.
     serviceAccountName: ""
 
     # -- Number of MongoDB replica set members.
     replicas: 2
 
-    # -- MongoDB server version.
+    # -- MongoDB server version. Deliberately not bumped here: MongoDB only
+    # supports upgrading one major at a time, so pin it per instance.
     version: "4.4.1"
 
-    # -- Database created for the application user.
-    database: app
+    # -- PVC for the mongod data directory. `size` is required — there is no
+    # default, since the right size depends entirely on your workload.
+    # `storageClass` is optional; omit it to use the cluster default.
+    dataVolume:
+      size: 5Gi
+      # storageClass: ""
 
-    # -- Application user created by the operator.
-    user: app-user
+    # -- Optional second PVC for the mongod logs directory, same shape as
+    # dataVolume. Omit `logsVolume` entirely to keep mongod logging to the
+    # data volume (or stdout) instead of provisioning a dedicated one.
+    # logsVolume:
+    #   size: 1Gi
 
-    # -- Secret containing the application user password.
-    passwordSecretName: ""
+    # -- TLS for client connections, backed by cert-manager (a self-signed CA
+    # scoped to this instance, not the generic global.tlsChains helper).
+    # Requires cert-manager installed in the cluster.
+    tls:
+      enabled: false
+      # optional: false            # allow non-TLS connections during a rollout/migration
+      # caSecretName: ""           # optional — defaults to <instanceName>-ca
+      # certSecretName: ""         # optional — defaults to <instanceName>-tls
+      # -- Certificate lifetimes. The CA is deliberately long-lived: on
+      # cert-manager's 90-day default it would rotate its keypair while the
+      # leaf still chains to the old one, and every client fails with
+      # UntrustedRoot. Override these to match an existing Certificate when
+      # migrating an already-running instance onto this chart, so the CA
+      # isn't reissued underneath it.
+      # caDuration: 43800h         # default 5 years
+      # caRenewBefore: 2160h       # default 90 days
+      # certDuration: 8760h        # default 1 year
+      # certRenewBefore: 720h      # default 30 days
+
+    # -- Application users/databases created by the operator on this replica
+    # set. Each entry needs its own generated-password Secret — see the
+    # `mongodb-secret.yaml` pattern (secret-generator.v1.mittwald.de) in
+    # consumer charts, or point passwordSecretRef at a Secret you manage
+    # yourself. passwordSecretRef.key defaults to "password" (matching the
+    # mittwald generator's own default key) if omitted.
+    # users:
+    #   - name: app-user
+    #     db: app
+    #     passwordSecretRef:
+    #       name: my-app-mongodb-credentials
+    #       # key: password
+    #     roles:
+    #       - name: readWrite
+    #         db: app
+    #     scramCredentialsSecretName: app-user-scram
+    users: []
 
     # -- Additional labels added to MongoDB pods. Built-in labels are also added.
     podLabels: {}
 
-    # -- Additional database roles granted to the application user.
-    # Each entry is { db: "<database>", name: "<role>" }.
-    additionalRoles: []
-
-    agent:
-      # -- MongoDB operator agent log level.
-      logLevel: INFO
+    # -- MongoDB agent log level. Only written to the MongoDBCommunity when
+    # set; the operator's own default is INFO.
+    # agent:
+    #   logLevel: INFO
 
     # -- Client applications allowed to connect on port 27017.
     # Each entry is { namespace: "<ns>" (optional), selectorLabels: { ... } }.
@@ -179,15 +279,201 @@ global:
     operator:
       selectorLabels: {}
 
+    # -- Logical backup (mongodump) via ghcr.io/obmondo/mongodb-backup.
+    # Renders on `logicalbackup.enabled` ALONE — it does NOT require
+    # `mongodb.enabled`, so it can back up an existing, externally-managed
+    # MongoDBCommunity without this chart provisioning one.
+    logicalbackup:
+      enabled: false
+      # image:
+      #   repository: ghcr.io/obmondo/mongodb-backup
+      #   tag: v1.3.0
+      # schedule: "45 03 * * *"
+      # provider: s3                 # "s3" or "az"
+      # secretName: ""               # holds MONGO_URI, MONGO_COMPLETE, and (s3) AWS_SECRET_ACCESS_KEY / (az) AZURE_*
+      # awsAccessKeyIdSecretName: "" # (s3) secret holding AWS_ACCESS_KEY_ID
+      # s3bucket: ""
+      # s3backuppath: ""             # S3_PATH prefix within the bucket
+      # s3endpoint: ""               # custom endpoint (e.g. in-cluster s3proxy)
+      # s3region: us-east-1
+      # useiamrole: false
+      # -- Extra env vars appended to the backup container. Needed for
+      # S3-compatible stores that reject aws-cli v2 default checksums (s3proxy):
+      #   extraEnv:
+      #     - name: AWS_REQUEST_CHECKSUM_CALCULATION
+      #       value: when_required
+      #     - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+      #       value: when_required
+      extraEnv: []
+
+    # -- Additional, independent MongoDBCommunity replica sets provisioned in
+    # this same release — e.g. an app that needs a separate database per
+    # microservice. Each entry takes every field documented above for the
+    # single `mongodb` block (instanceName, replicas, version, dataVolume,
+    # logsVolume, tls, users, resources, podLabels, clients, operator,
+    # logicalbackup, netpol) plus its own `enabled` flag; entries are fully
+    # self-contained and do NOT inherit unset fields from the block above.
+    # instances:
+    #   - enabled: true
+    #     instanceName: my-app-orders-db
+    #     dataVolume: { size: 5Gi }
+    #     logsVolume: { size: 1Gi }
+    #     users: [...]
+    #   - enabled: true
+    #     instanceName: my-app-search-db
+    #     dataVolume: { size: 10Gi }
+    #     logsVolume: { size: 1Gi }
+    #     users: [...]
+    instances: []
+
+  # mariadb
+  # MariaDB instances with their databases, users and backups, created through
+  # the mariadb-operator (install the mariadb-operator chart first).
+  mariadb:
+    # -- Create the MariaDB with its databases, users and grants.
+    enabled: false
+
+    # -- Add CiliumNetworkPolicies for it (needs global.netpol.enabled too).
+    netpol: false
+
+    # -- Name of the MariaDB. Pods, Services and the backup are named after it.
+    instanceName: ""
+
+    # -- Number of pods. More than 1 gives a primary with replicas (or Galera,
+    # see `galera`), each pod on its own node.
+    replicas: 1
+
+    # -- MariaDB image. Pin it: empty means the operator's default.
+    # image: docker-registry1.mariadb.com/library/mariadb:11.8.2
+    image: ""
+
+    port: 3306
+
+    storage:
+      # -- Volume size per pod (required).
+      size: ""
+      # -- Empty means the cluster's default StorageClass.
+      storageClass: ""
+
+    resources: {}
+
+    # -- Server config. Empty means utf8mb4, InnoDB and listening on all
+    # addresses. With replicas the chart adds two binlog cleanup settings
+    # (see the README).
+    myCnf: ""
+
+    # -- Added after myCnf and the binlog settings, so it wins over both.
+    extraMyCnf: ""
+
+    # -- Extra settings for spec.replication.
+    # replication:
+    #   replica:
+    #     maxLagSeconds: 60
+    replication: {}
+
+    # -- Galera instead of primary/replica when galera.enabled is true:
+    # rendered as spec.galera as is.
+    # galera:
+    #   enabled: true
+    galera: {}
+
+    # -- Merged over the default (pods on different nodes when replicas > 1).
+    affinity: {}
+    nodeSelector: {}
+    tolerations: []
+
+    # -- Extra labels on the MariaDB pods.
+    podLabels: {}
+
+    # -- spec.metrics, passed as is (mysqld-exporter and ServiceMonitor).
+    # metrics:
+    #   enabled: true
+    metrics: {}
+
+    # -- Any other MariaDB spec fields, passed as is. Only for fields the
+    # chart does not set itself.
+    extraSpec: {}
+
+    # -- Databases (utf8mb4). Removing one here never drops it.
+    # databases:
+    #   - name: app
+    databases: []
+
+    # -- Users. The password Secret must exist already (e.g. a SealedSecret);
+    # label it k8s.mariadb.com/watch to apply password changes right away.
+    # `databases` gives ALL PRIVILEGES on each; `grants` gives exact
+    # privileges, on a whole database or one table ("*" means every database).
+    # Removing a user or grant here never drops it.
+    # users:
+    #   - name: app
+    #     passwordSecretKeyRef:
+    #       name: my-app-mariadb-app-password   # key defaults to "password"
+    #     databases: [app]
+    #   - name: reporting
+    #     passwordSecretKeyRef:
+    #       name: my-app-mariadb-reporting-password
+    #     grants:
+    #       - database: app
+    #         table: orders                     # optional
+    #         privileges: [SELECT]
+    users: []
+
+    # -- Scheduled mariadb-dump to S3. Also works alone: with enabled: false it
+    # backs up an existing MariaDB named instanceName.
+    backup:
+      enabled: false
+      # schedule: "30 1 * * *"
+      # args:                       # extra mariadb-dump flags, e.g. drop a log table's rows
+      #   - --ignore-table-data=app.request_log
+      # databases: [app]            # default: all
+      # compression: gzip
+      # maxRetention: 720h
+      # s3:
+      #   bucket: ""
+      #   endpoint: ""              # host[:port], no scheme
+      #   region: ""
+      #   prefix: ""                # default mariadb/<instanceName>
+      #   tls:
+      #     enabled: true
+      #   credentialsSecret: ""     # keys AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+      # Also: timeZone, suspend, resources, stagingStorage, and storage
+      # (any Backup spec.storage, instead of s3).
+
+    # -- With replicas: new replicas start from a copy of a healthy pod instead
+    # of an empty volume. Broken replicas are rebuilt this way only with
+    # replication.replica.recovery.enabled: true.
+    replicaBootstrap:
+      enabled: false
+      # target: PreferReplica       # copy a ready replica, else the primary
+      # size: ""                    # default storage.size
+      # storageClass: ""            # default storage.storageClass; must not be node-local
+      # Also: compression, timeout, maxRetention.
+
+    # -- Pods allowed to connect, e.g.
+    # [{ namespace: other-ns, selectorLabels: { app.kubernetes.io/name: my-app } }]
+    # (namespace defaults to the release namespace).
+    clients: []
+
+    # -- Labels of the mariadb-operator pods, for the network policies.
+    # Default: namespace mariadb-operator, app.kubernetes.io/name: mariadb-operator.
+    operator:
+      selectorLabels: {}
+
+    # -- More instances. Each entry takes all the fields above plus `enabled`,
+    # and inherits nothing from the block above.
+    # instances:
+    #   - enabled: true
+    #     instanceName: my-app-orders-db
+    #     storage: { size: 20Gi }
+    #     databases: [{ name: orders }]
+    instances: []
+
   # rabbitmq
   # Provisions a RabbitmqCluster resource.
   # Requires the rabbitmq-cluster-operator to be installed in the cluster.
   rabbitmq:
     # -- Provision a RabbitmqCluster resource.
     enabled: false
-
-    # -- Enable the RabbitMQ CiliumNetworkPolicy (requires global.netpol.enabled)
-    netpol: false
 
     # -- Name of the RabbitmqCluster resource
     instanceName: ""
@@ -207,20 +493,73 @@ global:
         cpu: "1"
         memory: 512Mi
 
+  # redis
+  # Provisions a RedisReplication (one primary and its replicas) and a
+  # RedisSentinel that watches it, both named <instanceName>-redis.
+  # Requires the redis-operator to be installed in the cluster.
+  redis:
+    # -- Provision a RedisReplication and a RedisSentinel.
+    enabled: false
+
+    # -- Enable the CiliumNetworkPolicies for the Redis and the Sentinels
+    # provisioned here (requires global.netpol.enabled and enabled).
+    netpol: false
+
+    # -- Prefix of the resource names: <instanceName>-redis
+    instanceName: ""
+
+    # -- Name of an existing Secret with the key `password`. Redis, the
+    # Sentinels and the operator use it. Required.
+    existingSecret: ""
+
+    # -- Number of Redis pods: one primary, the others replicas. Each pod runs
+    # on a different node.
+    instances: 3
+
+    # -- Redis image
+    image: quay.io/opstree/redis:v8.10.1
+
+    # -- Additional redis.conf key-value pairs, e.g. maxmemory: 128mb
+    additionalConfig: {}
+
+    # -- PVC size for each Redis pod
+    size: 1Gi
+
+    # -- StorageClass for PVCs. Omit to use the cluster default.
+    # storageClass: ""
+
+    # -- Resource requests and limits of each Redis pod
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+
+    sentinel:
+      # -- Redis Sentinel image. Three Sentinels run, each on a different node.
+      image: quay.io/opstree/redis-sentinel:v8.10.1
+
+      # -- Resource requests and limits of each Sentinel pod
+      resources:
+        requests:
+          cpu: 20m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+
+    # -- Pods allowed to connect to Redis and the Sentinels, e.g.
+    # [{ namespace: other-ns, selectorLabels: { app.kubernetes.io/name: my-app } }]
+    # (namespace defaults to the release namespace).
+    clients: []
+
+    # -- Labels of the redis-operator pods, for the network policies.
+    # Default: namespace redis-operator, name: redis-operator.
+    operator:
+      selectorLabels: {}
+
   # component netpols
   # Per-component CiliumNetworkPolicy flags. All require global.netpol.enabled: true.
-  engine:
-    # -- Enable CiliumNetworkPolicy for the oncall-engine component
-    netpol: false
-
-  celery:
-    # -- Enable CiliumNetworkPolicy for the oncall-celery component
-    netpol: false
-
-  redis:
-    # -- Enable CiliumNetworkPolicy for Redis
-    netpol: false
-
   whoami:
     # -- Enable CiliumNetworkPolicy for whoami (allows ingress from Traefik on port 80)
     netpol: false
@@ -236,7 +575,7 @@ global:
 
     alertmanager:
       # -- FQDN for the Obmondo alerting webhook (egress on port 443).
-      webhookFQDN: ""  # e.g. alerts.obmondo.com
+      webhookFQDN: "" # e.g. alerts.obmondo.com
 
     prometheus:
       # -- Extra namespaces Prometheus should scrape beyond the hardcoded puppetserver namespace.
@@ -275,6 +614,23 @@ global:
 
     # -- Git hosts allowed for Argo CD repo access over HTTPS/SSH (egress toFQDNs).
     gitFQDNs: []
+    # -- Ports allowed to the git hosts. Add the SSH port when it is not 22.
+    gitPorts: ["443", "22"]
+
+    egress:
+      # -- External hosts other than git: the OIDC provider, notification
+      # targets, Helm or OCI registries. One of matchName or matchPattern per
+      # entry; ports default to 443.
+      fqdns: []
+      # - matchName: keycloak.example.com
+      # -- Pods in this cluster that Argo CD calls, by Cilium identity labels:
+      # a git server or an identity provider running in this cluster. An
+      # in-cluster pod is never matched by fqdns, so it needs an entry here.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": gitea
+      #     "k8s:app.kubernetes.io/name": gitea
+      #   ports: ["3000"]
 
   # relate
   # CiliumNetworkPolicy for the Relate application pod.
@@ -296,6 +652,65 @@ global:
       enabled: true
       # -- SMTP port (default 587).
       port: "587"
+
+  # openobserve
+  # CiliumNetworkPolicies for OpenObserve (router, data plane, dex, NATS, OpenFGA).
+  # Requires global.netpol.enabled: true. Rendered from the openobserve parent chart
+  # (kubeaid-addons subchart). Enable global.postgresql.netpol for CNPG rules.
+  openobserve:
+    # -- Enable OpenObserve CiliumNetworkPolicies
+    netpol: false
+
+    # -- HTTP/gRPC ports (defaults match upstream openobserve chart config)
+    httpPort: "5080"
+    grpcPort: "5081"
+    dexPort: "5556"
+
+    # -- In-cluster sources allowed to send logs/metrics/traces to OpenObserve
+    ingestors: []
+    # - namespace: openobserve
+    #   labels:
+    #     app.kubernetes.io/name: opentelemetry-collector
+    #   extraPorts:
+    #     - port: "4317"
+    #       protocol: TCP
+
+    postgres:
+      # -- cnpg.io/cluster label on Postgres pods (must match CNPG Cluster metadata.name)
+      cnpgCluster: ""
+      cnpgOperator:
+        enabled: false
+        namespace: cloudnative-pg
+        labels: {}
+
+    s3:
+      enabled: false
+      storageFQDNs: []
+
+    nats:
+      enabled: true
+      port: "4222"
+
+    etcd:
+      enabled: false
+
+    opentelemetryOperator:
+      enabled: false
+      instance: opentelemetry-operator
+      webhookPort: "9443"
+      metricsPort: "8443"
+
+    openfga:
+      enabled: false
+      httpPort: "8080"
+      grpcPort: "8081"
+
+    dex:
+      keycloakFQDNs: []
+
+    azure:
+      enabled: false
+      storageFQDNs: []
 
   graylog:
     # -- Enable CiliumNetworkPolicy for Graylog.
@@ -319,8 +734,57 @@ global:
   harbor:
     # Enable Harbor network policies
     netpol: false
-    # -- FQDN for Harbor egress (e.g. grafana plugin pull); set in your private values file
-    url: ""
+    # -- Egress on top of what the policy always allows (GitHub, GHCR, Docker
+    # Hub and Trivy's database mirror).
+    egress:
+      # -- External hosts: the OIDC provider, other registries for proxy cache
+      # and replication, webhook targets, object storage. One of matchName or
+      # matchPattern per entry; ports default to 443.
+      fqdns: []
+      # - matchName: keycloak.example.com
+      # - matchPattern: "*.s3.eu-central-1.amazonaws.com"
+      # - matchName: smtp.example.com
+      #   ports: ["587"]
+      # -- Pods in this cluster, by Cilium identity labels. A hostname that the
+      # cluster's own ingress controller serves reaches the controller's pods,
+      # not an external address, so it needs an entry here with the pod ports
+      # and no fqdns entry.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": traefik
+      #     "k8s:app.kubernetes.io/name": traefik
+      #   ports: ["8443"]
+
+  # keycloakx
+  keycloakx:
+    # -- Enable the Keycloak network policy
+    netpol: false
+    # -- Pods that call the Keycloak Service directly on 8080, by Cilium
+    # identity labels. Clients that use the Ingress hostname need no entry.
+    clients: []
+    # - labels:
+    #     "k8s:io.kubernetes.pod.namespace": my-app
+    #     "k8s:app.kubernetes.io/name": my-app
+    # -- Let Prometheus (global.netpol.prometheus) scrape the management port
+    # 9000, which the chart's ServiceMonitor uses. On by default so that
+    # enabling the ServiceMonitor needs no second switch here.
+    prometheus:
+      enabled: true
+    # -- Egress on top of the database, DNS and the other Keycloak replicas.
+    egress:
+      # -- External hosts: SMTP, identity providers, LDAP. One of matchName or
+      # matchPattern per entry; ports default to 443.
+      fqdns: []
+      # - matchName: smtp.example.com
+      #   ports: ["587"]
+      # -- Pods in this cluster, by Cilium identity labels: an in-cluster mail
+      # relay, or the ingress controller when a realm brokers logins to a
+      # hostname this cluster serves.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": traefik
+      #     "k8s:app.kubernetes.io/name": traefik
+      #   ports: ["8443"]
 
   # sonarqube
   sonarqube:
@@ -338,3 +802,33 @@ global:
   #   dnsNames: opensearch-cluster-master  # auto-generates standard K8s DNS SANs
   #   caSecretName: ""              # optional — defaults to <name>-ca-tls
   #   leafSecretName: ""            # optional — defaults to <name>-tls
+
+  # priorityClass
+  # Generic PriorityClass entries. Useful for shared infra a whole cluster ends up
+  # depending on (e.g. a pull-through image cache), so its pods aren't evicted first
+  # under node pressure.
+  priorityClass:
+    # -- Master switch. Set to true to render PriorityClass resources.
+    enabled: false
+
+    # -- List of PriorityClass entries.
+    entries: []
+    # - name: harbor-critical
+    #   value: 900000
+    #   description: "Used by Harbor components; cluster-wide image pulls may depend on Harbor's availability."
+
+  # podDisruptionBudget
+  # Generic PodDisruptionBudget entries, one PDB per entry. Only enable an entry for
+  # a component whose replica count is >= 2 - with a single replica, maxUnavailable: 1
+  # (or minAvailable: 1) blocks voluntary node drains/evictions entirely.
+  podDisruptionBudget:
+    # -- Master switch. Set to true to render PodDisruptionBudget resources.
+    enabled: false
+
+    # -- List of PodDisruptionBudget entries. Each renders one PDB in the release namespace.
+    # Set either maxUnavailable (default) or minAvailable per entry, not both.
+    entries: []
+    # - name: harbor-core
+    #   maxUnavailable: 1
+    #   matchLabels:
+    #     component: core

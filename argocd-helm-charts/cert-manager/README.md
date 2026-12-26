@@ -5,7 +5,7 @@ This Helm chart deploys cert-manager with configurable certificate issuers for a
 ## Features
 
 - **Multiple Issuer Support**: Let's Encrypt (production/staging), Step CA, self-signed
-- **Challenge Solvers**: HTTP01 and DNS01 (Cloudflare, Route53)
+- **Challenge Solvers**: HTTP01 and DNS01 (Cloudflare, Route53, Scaleway)
 - **Network Policies**: Optional security policies
 - **Monitoring**: Prometheus metrics and ServiceMonitor
 - **Flexible Configuration**: Comprehensive values file with examples
@@ -77,6 +77,31 @@ issuer:
         - "yourdomain.com"
 ```
 
+#### Let's Encrypt with DNS01 (Scaleway)
+
+Scaleway DNS needs the Scaleway webhook. Set `scaleway-certmanager-webhook.enabled` to `true` to install it.
+
+```yaml
+scaleway-certmanager-webhook:
+  enabled: true
+
+issuer:
+  name: letsencrypt-dns01
+  enabled: true
+  production: true
+  issuerEmail: admin@yourdomain.com
+  secret: letsencrypt-dns01-private-key
+  solvers:
+    - type: dns
+      cloudProvider: scaleway
+      cloudProviderSecretRef:
+        name: scaleway-api-key
+      dnsZones:
+        - yourdomain.com
+```
+
+The Secret must be in the `cert-manager` namespace, with the keys `SCW_ACCESS_KEY` and `SCW_SECRET_KEY`.
+
 #### Step CA
 ```yaml
 issuer:
@@ -142,14 +167,22 @@ kubectl create secret generic cloudflare-api-token \
   --namespace=cert-manager
 ```
 
+### Scaleway API Key
+```bash
+kubectl create secret generic scaleway-api-key \
+  --from-literal=SCW_ACCESS_KEY=your-access-key \
+  --from-literal=SCW_SECRET_KEY=your-secret-key \
+  --namespace=cert-manager
+```
+
 ### Sealed Secrets (Recommended)
 ```bash
 kubectl create secret generic cloudflare-api-token \
   --from-literal=api-token=your-cloudflare-api-token \
   --namespace=cert-manager \
   --dry-run=client -o yaml | kubeseal \
-  --controller-name=sealed-secrets \
-  --controller-namespace=system \
+  --controller-name=sealed-secrets-controller \
+  --controller-namespace=sealed-secrets \
   -o yaml > cloudflare-api-token-secret.yaml
 ```
 
@@ -294,7 +327,7 @@ spec:
       jsonPointers:
         - /webhooks/0/namespaceSelector
   sources:
-    - repoURL: https://gitea.obmondo.com/EnableIT/KubeAid
+    - repoURL: <your-kubeaid-repo>
       path: argocd-helm-charts/cert-manager
       targetRevision: HEAD
       helm:

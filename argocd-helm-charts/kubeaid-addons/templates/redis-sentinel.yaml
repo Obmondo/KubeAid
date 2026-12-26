@@ -1,0 +1,36 @@
+{{- if ((.Values.global).redis).enabled }}
+{{- $redis := .Values.global.redis }}
+{{- $name := printf "%s-redis" $redis.instanceName }}
+apiVersion: redis.redis.opstreelabs.in/v1beta2
+kind: RedisSentinel
+metadata:
+  name: {{ $name }}
+spec:
+  kubernetesConfig:
+    image: {{ $redis.sentinel.image }}
+    redisSecret:
+      name: {{ required "global.redis.existingSecret is required" $redis.existingSecret }}
+      key: password
+    {{- with $redis.sentinel.resources }}
+    resources:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  redisSentinelConfig:
+    redisReplicationName: {{ $name }}
+    redisReplicationPassword:
+      secretKeyRef:
+        name: {{ $redis.existingSecret }}
+        key: password
+  podSecurityContext:
+    runAsUser: 1000
+    fsGroup: 1000
+  pdb:
+    enabled: true
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app: {{ $name }}-sentinel
+          topologyKey: kubernetes.io/hostname
+{{- end }}

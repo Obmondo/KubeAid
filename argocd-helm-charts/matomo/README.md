@@ -1,94 +1,182 @@
-# Matomo Deployment with Operator managed MariaDB
+# Matomo
 
-## Setting up keycloak with matomo
+[Matomo](https://matomo.org) is open-source web analytics that you host yourself. This chart runs the
+[official `matomo` image](https://hub.docker.com/_/matomo) (Apache variant). By default it also creates a
+MariaDB database through [mariadb-operator](../mariadb-operator), but any MySQL or MariaDB server works.
 
-### Creating the Keycloak client
+## Why it's in KubeAid
 
-Login into the Keycloak UI and select the desired Realm in the Dropdown menu in the top left corner. Then click the Clients menu entry and start the creation with the Create button in the top right corner.
+Chart 2.x wrapped the Bitnami chart. Bitnami stopped publishing Matomo in August 2025 and
+`bitnamilegacy/matomo` ends at 5.3.2, so since 3.0.0 the templates are our own: a Deployment, Service,
+Ingress, PVC and archive CronJob. With `mariadb.enabled` it adds the `MariaDB` and `Database`
+resources and an optional logical-backup CronJob.
 
-Define the following attributes according to your setup:
+## How it works
 
-- Client ID: matomo
-- Access Type: confidential
-- Standard Flow Enabled: ON
-- Valid Redirect URIs: https://your-matomo.com/index.php?module=LoginOIDC&action=callback&provider=oidc and https://your-matomo.com
-- Web Origins: +
+Matomo's code is not kept on the volume. Each pod copies it from the image into an `emptyDir`, and the PVC
+only holds `config/`, `misc/` (uploaded logos and the GeoIP database) and the plugins from `plugins`. To
+upgrade Matomo, change `image.tag`.
 
-After hitting the save Button, make sure you take note of the Client Secret in the Credentials tab. You will need this later during the tutorial.
+The `setup` init container runs before Apache starts. It downloads each plugin in `plugins` if that version
+is not on the PVC yet, then runs `core:update` twice. The second run is needed because an update can activate
+a plugin whose database columns are only added on the next run; 5.9 does this with AIAgents and
+`log_visit.ai_agent_name`. After that it activates the plugins and writes `trusted_hosts`, the proxy
+settings and the OIDC settings to `config.ini.php`. It also sets `enable_auto_update = 0` and
+`enable_update_communication = 0`, because the version comes from `image.tag` and the one-click updater and
+update emails would only get in the way. It turns off the Marketplace too, as plugins come from `plugins`
+and its hourly check against matomo.org fails the archive job when it times out. The pod has a checksum of the setup ConfigMap as an annotation, so
+it restarts when these values change.
 
-Installation of the OIDC Plugin
-Matomo is highly extensible through the usage of Plugins, which can be found in the Matomo Marketplace: https://plugins.matomo.org. There we also find the needed Plugin to enable OIDC in Matomo: https://plugins.matomo.org/LoginOIDC
+The `matomo-archive` CronJob runs `core:archive` every 5 minutes, which also runs the scheduled tasks. It
+mounts the same PVC, so the PVC has to be `ReadWriteMany` (for example `ceph-filesystem`) unless the cluster
+has a single node. The chart turns off archiving from the browser in the config file. If "Archive reports
+when viewed from the browser" was ever changed under Administration > System > General settings, that value
+wins, so set it to No there.
 
-Login to Matomo UI and go to the settings menu. From there open the menu entry Marketplace under Platform. Simply search for OIDC to find the desired Plugin.
+Matomo sends email for password resets, scheduled reports and a few scheduled tasks. The image has no local
+mail server, so set up SMTP under Administration > System > General settings if you need any of that.
+Without it those tasks log an error, and the archive job that ran them exits with an error once.
 
-![failed to load image](./images/image.png)
+## Prerequisites
 
-For security reasons Matomo will ask you for your password again.
+- A `ReadWriteMany` storage class for `persistence.storageClassName`.
+- A database: either mariadb-operator on the cluster (the default), or your own MySQL or MariaDB server.
 
-![failed to load image](./images/image-1.png)
+## Database
 
-The Plugin will be downloaded as zip file and unzipped. If everything completes successful we can activate the Plugin.
+With `mariadb.enabled: true` the chart creates a MariaDB through mariadb-operator, with a database and a
+`matomo` user. Its volume uses the cluster's default storage class unless you set
+`mariadb.storage.storageClassName`. On our clusters rook-ceph once made the MariaDB probes fail because the
+root password did not get set, and `zfs-localpv` was used instead.
 
-![failed to load image](./images/image-2.png)
+On Ubuntu 26.04 nodes (AppArmor 5), containerd's default AppArmor profile stops `mariadbd` from signalling
+itself. The first start then hangs in `mariadb-install-db`, and the node's kernel log shows
+`apparmor="DENIED" operation="signal" ... comm="mariadbd"`. Run the MariaDB pod unconfined there:
 
-You will be prompted with a green banner telling you everything worked as desired.
+```yaml
+mariadb:
+  podSecurityContext:
+    appArmorProfile:
+      type: Unconfined
+```
 
-![failed to load image](./images/image-3.png)
+Daily dumps are off by default. To turn them on, set `mariadb.logicalbackup.enabled: true` and
+`mariadb.logicalbackup.provider` to `s3` (with `s3bucket`, `s3endpoint` and a `matomo-mariadb-pod-env` Secret
+holding `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`) or `az`. The chart refuses to render with backups on
+and no valid provider.
 
-From here we can go straight to the settings to connect the earlier created Keycloak client to this Matomo installation. You will be redirect the attributes of the Plugin, which can be found under **General Settings --> LoginOIDC.**
+To use a database you already have, such as Amazon RDS, Cloud SQL or a MariaDB outside the cluster, set
+`mariadb.enabled: false`. The chart then creates no database resources and you enter the host, database
+name, user and password in the web installer. Backups of that database are up to you.
 
-### Configuring the OIDC Plugin
+## Values
 
-We can leave the first settings as they are, with one exception. Make sure you activate the checkbox **Create new users when users try to log in with unknown OIDC accounts**.
+| Value | Default | Meaning |
+|---|---|---|
+| `image.tag` | `5.14.0-apache` | Matomo version. Use an `-apache` tag. |
+| `host` | `matomo.example.com` | Ingress host, `trusted_hosts` entry and the `--url` for `core:archive`. |
+| `extraHosts` | `[]` | More hosts to serve and trust, for example a test hostname during a migration. |
+| `ingress.className`, `ingress.annotations`, `ingress.tls` | `""`, `{}`, `true` | The TLS secret is `matomo-tls`. `tls` also sets `assume_secure_protocol`. |
+| `persistence.storageClassName`, `persistence.accessMode`, `persistence.size` | `""`, `ReadWriteMany`, `1Gi` | The `matomo` PVC. |
+| `plugins` | `[]` | List of `{name, version}` from plugins.matomo.org. A new version replaces the old one. |
+| `archive.schedule` | `*/5 * * * *` | Schedule of the `core:archive` CronJob. |
+| `geoip.enabled` | `false` | Download the DB-IP city database for the location reports. |
+| `oidc.*` | disabled | Keycloak login, see below. |
+| `mariadb.enabled` | `true` | Create the database with mariadb-operator. Set `false` to use your own. |
+| `mariadb.image` | `mariadb:latest` | Pin a version such as `mariadb:12.3` so the server is not upgraded unexpectedly. |
+| `mariadb.passwordSecretKeyRef` | `matomo-user` / `db-password`, generated | Password of the Matomo database user. The backup CronJob uses it too. |
+| `mariadb.rootPasswordSecretKeyRef` | `matomo-secrets` / `MARIADB_ROOT_PASSWORD`, generated | Needed with zfs-localpv, otherwise the PVC stays Pending. |
+| `mariadb.storage.storageClassName` | `""` | Empty uses the cluster's default storage class. |
+| `mariadb.storage.size` | `1Gi` | Can be resized while in use. |
+| `mariadb.imagePullSecrets` | `[]` | Pull secrets for the MariaDB image, e.g. `[{name: registry}]`. |
+| `mariadb.podSecurityContext` | `{}` | Pod security context of the MariaDB pod, e.g. `appArmorProfile: {type: Unconfined}` on Ubuntu 26.04 nodes. |
+| `mariadb.logicalbackup.enabled` | `false` | Daily dump CronJob, at `30 00 * * *` by default. Needs `provider`. |
 
-![failed to load image](./images/image-5.png)
+## Fresh install
 
-You'll need some URLs to specific endpoints of your Keycloak installation. You can find them in the Keycloak UI under **Realm Settings --> Endpoints --> OpenID Endpoint Configuration.**
+There is no `config.ini.php` on a new install, so Matomo starts with its web installer. Anyone who can reach
+the host can run it, so do it right after the first sync.
 
-![failed to load image](./images/image-6.png)
+1. Open `https://<host>` and go through the steps. Click Next once and wait; the database and table steps
+   take a few seconds, and a second click can leave the install half done.
+2. On the database step keep the values that are filled in. With `mariadb.enabled` the password comes from
+   the secret and shows masked. With your own database, enter its details.
+3. Create the superuser and the first website. Keep IP anonymisation ticked on the last page.
+4. Restart the deployment so the setup container activates the plugins and writes the settings:
+   `kubectl -n matomo rollout restart deploy/matomo`
 
-This will open up a new tab, which contains the required URLs like the authorization, token and userinfo endpoint.
+Until the installer is done, the archive job fails because there is no config to read. If the installer page
+shows without styling, hard-refresh the browser.
 
-![failed to load image](./images/image-7.png)
+## GeoIP
 
-Enter the attributes similar to the following examples:
+Set `geoip.enabled: true` to get country and city in the location reports. The setup container downloads
+the free DB-IP city database (about 130 MB) into `misc/` and switches the location provider to it. The file
+is downloaded again on pod start once it is older than 30 days. A failed download does not stop the pod.
 
-- Name: Keycloak
-- Authorize URL: https://your-keycloak.com/auth/realms/your-realm/protocol/openid-connect/auth
-- Token URL: https://your-keycloak.com/auth/realms/your-realm/protocol/openid-connect/token
-- Userinfo URL: https://your-keycloak.com/auth/realms/your-realm/protocol/openid-connect/userinfo
-- Logout URL: https://your-keycloak.com/auth/realms/your-realm/protocol/openid-connect/logout?redirect_uri=https://your-matomo.com
-- Userinfo ID: preferred_username
-- Client ID: matomo
-- Client Secret: 4gqYXyeOX7lPlk4JTvDStwIipJ8T3mbU
-- OAuth Scopes: openid email profile
+## Keycloak login (OIDC)
 
-After defining all the required attributes you will find a new button "Keycloak" on the login screen.
+Matomo has no OIDC support of its own. The [LoginOIDC plugin](https://plugins.matomo.org/LoginOIDC) adds it.
 
-![failed to load image](./images/image-8.png)
+1. In Keycloak, create a client in your realm: client ID `matomo`, access type confidential, standard flow
+   enabled, valid redirect URIs `https://<matomo>/index.php?module=LoginOIDC&action=callback&provider=oidc`
+   and `https://<matomo>`, web origins `+`. Copy the client secret from the Credentials tab.
+2. Put the client secret in a Secret under the key `MATOMO_OIDC_CLIENT_SECRET` and set:
 
-When first loggin in you will probably see an error, stating that you don't have any permissions to access any of the websites inside the Matomo installation. Please ask your Matomo administrator to fix this problem by assigning you some permissions under **System --> Users** in the Matomo Settings.
+```yaml
+plugins:
+  - name: LoginOIDC
+    version: 5.0.0
+oidc:
+  enabled: true
+  existingSecret: matomo-oidc                   # default
+  keycloakUrl: https://your-keycloak.com/auth   # include the context path if any
+  realm: your-realm
+  allowedSignupDomains: example.com             # empty allows all domains
+  # optional: clientId (matomo), buttonName (Login with Keycloak),
+  # userinfoId (email), scope (openid email), allowSignup (true)
+```
 
-![failed to load image](./images/image-9.png)
+The settings are written to `config.ini.php`, which takes precedence over the database, so they are
+read-only in the UI. The login page then has a "Login with Keycloak" button. Users logging in through OIDC
+for the first time have no access to any site; give it to them under System > Users.
 
-That's it! You have setup Single Sign-On for Matomo using Keycloak as OIDC Provider.
+## Migrating from chart 2.x
 
-- source - https://christianhuth.de/using-keycloak-as-oidc-provider/
+The database stays as it is. Only the config file and the plugin list move.
 
-## Changing access to superuser for multiple users
-  
-- Matomo currently allows only [one superuser](https://matomo.org/faq/general/faq_69/#:~:text=Users%20with%20'admin'%20permission%20can,plugins%20or%20other%20global%20settings) by default.
-- To give superuser access to multiple users, we have to set `superuser_access` in `matomo_user` table in the db:
-  - Exec into the mariadb pod
-  - Run the following commands -
+1. Add the plugins you installed from the Marketplace to `plugins`, with their versions. The plugins page
+   under Administration lists them. They were on the Bitnami volume and don't carry over by themselves.
+2. Copy the config out of the old pod:
+   `kubectl -n matomo cp <old-pod>:/bitnami/matomo/config/config.ini.php ./config.ini.php`
+3. Delete the old `matomo` Deployment, because its selector is different and a sync can't change it, and
+   the `matomo-scheduled-tasks` CronJob, which would keep running the old code. Then sync 3.x. The new pod
+   starts with the web installer. Don't run it.
+4. Copy the config in and restart. The setup container upgrades the database.
 
-  ```sql
-    mariadb -u root -p$MARIADB_ROOT_PASSWORD
-    use <db_name>;
-    UPDATE `matomo_user` SET superuser_access = 1 WHERE `login` = 'username-here';
-  ```
+```sh
+kubectl -n matomo cp ./config.ini.php <new-pod>:/var/www/html/config/config.ini.php -c matomo
+kubectl -n matomo exec <new-pod> -c matomo -- chown 33:33 /var/www/html/config/config.ini.php
+kubectl -n matomo rollout restart deploy/matomo
+kubectl -n matomo logs deploy/matomo -c setup
+```
 
-  - Now the given user should have superuser access which you can verify through the dashboard.
-  - Same steps can be used to modify access for any user
+5. When everything works, delete the old Bitnami PVC `matomo-matomo`.
 
-  **NOTE** - in the command `mariadb -u root -p$MARIADB_ROOT_PASSWORD`, ensure that there is no space after `-p` flag
+## Superusers
+
+By default Matomo allows only [one superuser](https://matomo.org/faq/general/faq_69/) through the UI. To give
+more users superuser access, set it in the database from the MariaDB pod:
+
+```sql
+mariadb -u root -p$MARIADB_ROOT_PASSWORD    -- no space after -p
+use <db_name>;
+UPDATE `matomo_user` SET superuser_access = 1 WHERE `login` = 'username-here';
+```
+
+## Links
+
+- Matomo: <https://matomo.org>
+- LoginOIDC plugin: <https://plugins.matomo.org/LoginOIDC>
+- Official image: <https://github.com/matomo-org/docker>
+- mariadb-operator: <https://github.com/mariadb-operator/mariadb-operator>

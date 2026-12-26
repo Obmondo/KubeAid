@@ -22,6 +22,55 @@
 - Overwrite `custom-dashboard.json` in your kubeaid-config repo.
 - Run the build script, merge, and sync in ArgoCD (expect ConfigMap changes).
 
+## Loki data sources
+
+If [Loki](../../../argocd-helm-charts/loki/README.md) runs in the `monitoring` namespace of the same cluster:
+
+```jsonnet
+loki: {
+  enable: true,
+  tenants: ['prod', 'staging'],
+},
+```
+
+Each tenant gets a `loki-<tenant>` data source that queries the query-frontend directly with the tenant in
+the `X-Scope-OrgID` header, so no password is needed. Without `tenants` you get one `loki` data source with
+no header, for a Loki with `auth_enabled: false`.
+
+Use `settings` to change the data source, for example the URL in Monolithic mode, which has no query-frontend:
+
+```jsonnet
+loki: {
+  enable: true,
+  settings: { url: 'http://loki.monitoring.svc.cluster.local:3100' },
+},
+```
+
+Use `jsonData+:` in `settings` to add to `jsonData` without replacing it.
+
+## Response compression (gzip)
+
+Grafana can gzip its HTTP responses (the frontend JavaScript, dashboard JSON, query results) before sending
+them to the browser. That saves bandwidth, and costs Grafana memory: every compressed response holds its own
+gzip buffers, and opening Grafana makes the browser fetch the whole frontend in parallel. With Grafana 13,
+which compresses by default, one login takes 50 to 80 MB of extra memory, enough to get the pod OOMKilled.
+
+KubeAid therefore turns compression off (`enable_gzip = false` in the `[server]` section of `grafana.ini`).
+Responses are sent uncompressed, so they are 3 to 4 times larger on the wire. The browser caches the
+frontend files after the first load.
+
+To turn it on for a cluster, set this in the cluster vars file and raise the memory limit with it:
+
+```jsonnet
+grafana_enable_gzip: true,
+grafana_resources: {
+  limits: { memory: '512Mi' },
+  requests: { cpu: '6m', memory: '256Mi' },
+},
+```
+
+Run the build script, push to your kubeaid-config repo, and sync the `kube-prometheus` ArgoCD app.
+
 ## Adding the Alertmanager Secret
 
 Use the [example config](../examples/alertmanager-config/alertmanager-main-slack.yaml) to create your `alertmanager-main` secret.
@@ -32,7 +81,7 @@ Seal it with your Slack URL:
 kubectl create secret generic alertmanager-main \
   --dry-run=client --namespace monitoring \
   --from-literal=slack-url='https://your-slack-channel-url' -o yaml | \
-  kubeseal --controller-namespace system --controller-name sealed-secrets \
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
   --namespace monitoring -o yaml --merge-into alertmanager-main.yaml
 ```
 
@@ -40,7 +89,7 @@ Or generate an empty sealed secret:
 
 ```sh
 kubectl create secret generic alertmanager-main --dry-run=client -o yaml | \
-  kubeseal --controller-namespace system --controller-name sealed-secrets \
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
   --format yaml --merge-into alertmanager-main.yaml
 ```
 
@@ -92,13 +141,13 @@ kubectl create secret docker-registry harbor-pull-secret \
   --docker-server=<HARBOR_URL> \
   --docker-username=<robot-account> \
   --docker-password=<robot-token> \
-  --dry-run=client -o yaml | kubeseal --format yaml > harbor-pull-secret-sealed.yaml
+  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > harbor-pull-secret-sealed.yaml
 
 # Registry credentials for oras pull inside the init container
 kubectl create secret generic harbor-registry-credentials \
   --from-literal=username=<robot-account> \
   --from-literal=password=<robot-token> \
-  --dry-run=client -o yaml | kubeseal --format yaml > harbor-registry-credentials-sealed.yaml
+  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > harbor-registry-credentials-sealed.yaml
 ```
 
 Commit both sealed secret files to your kubeaid-config repo.

@@ -43,6 +43,20 @@ spec:
               protocol: TCP
     {{- end }}
 
+    # DNS: a replica reaches the primary through the -rw Service name. With
+    # the DNS proxy, so the toFQDNs rule for backups can match.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+
     # postgres internal communication
     - toEndpoints:
         - matchLabels:
@@ -118,12 +132,17 @@ spec:
             - port: "8000"
               protocol: TCP
 
-    {{- if (((.Values.global.postgresql).monitoring).prometheus).enabled }}
+    {{- $monitoring := (.Values.global.postgresql).monitoring | default dict }}
+    {{- $prometheus := $monitoring.prometheus | default dict }}
+    {{- if or $monitoring.enablePodMonitor $prometheus.enabled }}
+    {{- if not $prometheus.namespace }}
+    {{- $prometheus = (.Values.global.netpol).prometheus | default dict }}
+    {{- end }}
     # Prometheus scraping (cross-namespace from monitoring ns)
     - fromEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: {{ .Values.global.postgresql.monitoring.prometheus.namespace | quote }}
-            {{- range $key, $value := .Values.global.postgresql.monitoring.prometheus.labels }}
+            k8s:io.kubernetes.pod.namespace: {{ $prometheus.namespace | default "monitoring" | quote }}
+            {{- range $key, $value := ($prometheus.labels | default dict) }}
             {{ $key }}: {{ $value }}
             {{- end }}
       toPorts:

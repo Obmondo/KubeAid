@@ -1,3 +1,4 @@
+{{- $filters := fromYaml (include "namespaceFilters.config" .) }}
 {{- $components := fromYaml (include "components" .) }}
 {{- $configurations := fromYaml (include "configurations" .) }}
 {{- if $components.synchronizer.enabled }}
@@ -15,7 +16,10 @@ data:
   config.json: |
     {
       "inCluster": {
-        {{- if ne .Values.includeNamespaces "" }}
+        {{- if $filters.enabled }}
+        "namespaceFilterConfigMapName": {{ $filters.name | quote }},
+        "namespace": {{ .Values.ksNamespace | quote }},
+        {{- else if ne .Values.includeNamespaces "" }}
         "includeNamespaces": "{{ .Values.includeNamespaces }}",
         {{- else if ne .Values.excludeNamespaces "" }}
         "excludeNamespaces": "{{ .Values.excludeNamespaces }}",
@@ -25,6 +29,12 @@ data:
             "group": "",
             "version": "v1",
             "resource": "services",
+            "strategy": "patch"
+          },
+          {
+            "group": "",
+            "version": "v1",
+            "resource": "serviceaccounts",
             "strategy": "patch"
           },
           {
@@ -154,22 +164,18 @@ data:
             "strategy": "patch"
           },
           {{- if $components.storage.enabled }}
+          {{- if not $configurations.backendStorageEnabled }}
           {
             "group": "spdx.softwarecomposition.kubescape.io",
             "version": "v1beta1",
-            "resource": "applicationprofiles",
+            "resource": "containerprofiles",
             "strategy": "copy"
           },
+          {{- end }}
           {
             "group": "spdx.softwarecomposition.kubescape.io",
             "version": "v1beta1",
             "resource": "knownservers",
-            "strategy": "copy"
-          },
-          {
-            "group": "spdx.softwarecomposition.kubescape.io",
-            "version": "v1beta1",
-            "resource": "networkneighborhoods",
             "strategy": "copy"
           },
           {{- if eq .Values.capabilities.syncSBOM "enable" }}
@@ -269,6 +275,34 @@ data:
             "resource": "operatorcommands",
             "strategy": "copy"
           },
+          {{- if eq .Values.capabilities.sandboxPolicy "enable" }}
+          {
+            "group": "kubescape.io",
+            "version": "v1alpha1",
+            "resource": "sandboxpolicies",
+            "strategy": "copy"
+          },
+          {
+            "group": "kubescape.io",
+            "version": "v1alpha1",
+            "resource": "sandboxpolicyclasses",
+            "strategy": "copy"
+          },
+          {
+            "group": "kubescape.io",
+            "version": "v1alpha1",
+            "resource": "sandboxpolicynodestatuses",
+            "strategy": "copy"
+          },
+          {{- end }}
+          {{- if include "sandboxGateway.enabled" . }}
+          {
+            "group": "kubescape.io",
+            "version": "v1alpha1",
+            "resource": "sandboxgatewaynodestatuses",
+            "strategy": "copy"
+          },
+          {{- end }}
           {
             "group": "kubescape.io",
             "version": "v1",
@@ -302,6 +336,12 @@ data:
             "group": "kubescape.io",
             "version": "v1",
             "resource": "registrystatuses",
+            "strategy": "copy"
+          },
+          {
+            "group": "kubescape.io",
+            "version": "v1",
+            "resource": "aisandboxheartbeats",
             "strategy": "copy"
           }
         ]

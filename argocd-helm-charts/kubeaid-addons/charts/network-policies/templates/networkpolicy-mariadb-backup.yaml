@@ -1,0 +1,71 @@
+{{- if ((.Values.global).netpol).enabled }}
+{{- /* Every entry that runs backup Jobs: logical backup targets plus instances with a replica bootstrap template. */}}
+{{- $entries := dict }}
+{{- range (include "kubeaid-addons.mariadb.backupTargets" . | fromJsonArray) }}
+{{- $_ := set $entries .instanceName . }}
+{{- end }}
+{{- range (include "kubeaid-addons.mariadb.instances" . | fromJsonArray) }}
+{{- if and (.replicaBootstrap).enabled (not (hasKey $entries .instanceName)) }}
+{{- $_ := set $entries .instanceName . }}
+{{- end }}
+{{- end }}
+{{- range $name, $entry := $entries }}
+{{- if $entry.netpol }}
+{{- $port := ($entry.port | default 3306) | toString }}
+{{- $s3 := ((($entry.backup).enabled) | default false) | ternary (($entry.backup).s3 | default dict) dict }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $name }}-mariadb-backup-networkpolicy
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/component: cilium-networkpolicy
+spec:
+  # Labels set through Backup/PhysicalBackup spec.podMetadata by the mariadb subchart.
+  endpointSelector:
+    matchLabels:
+      {{- include "kubeaid-addons.mariadb.backupPodLabels" $entry | nindent 6 }}
+
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $.Release.Namespace }}
+            app.kubernetes.io/name: mariadb
+            app.kubernetes.io/instance: {{ $name }}
+      toPorts:
+        - ports:
+            - port: {{ $port | quote }}
+              protocol: TCP
+
+    # The Jobs connect to MariaDB by DNS name (primary Service or pod FQDN).
+    # toFQDNs below also needs DNS to go through the Cilium DNS proxy.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+
+    {{- with $s3.endpoint }}
+    {{- $hostPort := splitList ":" . }}
+    {{- $host := first $hostPort }}
+    {{- $s3Port := (gt (len $hostPort) 1) | ternary (last $hostPort) ((dig "tls" "enabled" true $s3) | ternary "443" "80") }}
+
+    # S3 endpoint, path style and virtual-host style (<bucket>.<endpoint>).
+    - toFQDNs:
+        - matchName: {{ $host | quote }}
+        - matchPattern: {{ printf "*.%s" $host | quote }}
+      toPorts:
+        - ports:
+            - port: {{ $s3Port | quote }}
+              protocol: TCP
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

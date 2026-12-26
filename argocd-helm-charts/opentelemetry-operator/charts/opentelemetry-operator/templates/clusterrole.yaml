@@ -105,6 +105,15 @@ rules:
       - watch
   - apiGroups:
       - apps
+    resources:
+      - deployments/finalizers
+    verbs:
+      - get
+      - patch
+      - update
+      - watch
+  - apiGroups:
+      - apps
       - extensions
     resources:
       - replicasets
@@ -146,6 +155,8 @@ rules:
     resources:
       - clusterroles
       - clusterrolebindings
+      - roles
+      - rolebindings
     verbs:
       - create
       - delete
@@ -207,6 +218,16 @@ rules:
       - list
       - watch
   - apiGroups:
+      - operators.coreos.com
+    resources:
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
       - coordination.k8s.io
     resources:
       - leases
@@ -222,6 +243,7 @@ rules:
     verbs:
       - get
       - list
+      - watch
   - apiGroups:
       - events.k8s.io
     resources:
@@ -312,6 +334,7 @@ rules:
       {{- if get .Values.manager.featureGatesMap "operator.clusterobservability" }}
       - clusterobservabilities/status
       {{- end}}
+      - instrumentations/status
       - opampbridges/status
     verbs:
       - get

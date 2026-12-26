@@ -8,7 +8,7 @@ appConfig:
     # under the "token" key.
     authTokenSecretName: argocd-project-role-kubeaid-agent
 
-    plainText: false
+    plainText: true
 
   server:
     port: 4000
@@ -20,6 +20,16 @@ appConfig:
       certFile: /etc/kubeaid-agent/obmondo-api/tls.crt
       caCertFile: /etc/kubeaid-agent/obmondo-api/ca.crt
 
+  # -- Prometheus address (host:port) the agent queries. The wait-for-prometheus
+  # initContainer probes the same address.
+  prometheus:
+    url: prometheus-k8s.monitoring:9090
+
+  nodeCount:
+    # -- How often the node count is sent to Obmondo API. Each send carries the
+    # 24h average up to 00:01 UTC that day.
+    fetchInterval: 12h
+
   puppetConfigDetails:
     url:
     facts:
@@ -28,8 +38,12 @@ appConfig:
       - ipaddress
       - hostname
       - domain
+      - virtual
+      - kernelrelease
       - obmondo_customer
       - obmondo_system
+      - obmondo_osquery
+      - snapshot
     runKubeAidPuppetSync: false
 
   kubeaidUpdate:
@@ -42,6 +56,58 @@ appConfig:
     # service window. Short enough to react inside a window's granularity, long
     # enough not to thrash the API when no window is open.
     checkInterval: 15m
+
+  # Security posture: vulnerabilities, least-privilege findings, network
+  # enforcement and runtime detection posture. The agent collects none of this
+  # itself — the security exporter does, and the agent forwards it.
+  securityPosture:
+    # -- When false, the agent neither polls the exporter nor forwards anything
+    # to Obmondo API. This is the switch for clusters that must not ship
+    # vulnerability detail off-site.
+    #
+    # Safe to leave on where the exporter is not installed: the poll fails, a
+    # metric records it, and nothing is submitted.
+    enabled: true
+
+    # -- In-cluster URL of the security exporter. A bare Service name
+    # resolves within the agent's own namespace; qualify it if the two charts
+    # deploy to different namespaces.
+    exporterURL: http://kubeaid-security-exporter
+
+    # -- How often the agent polls the exporter. Cheap, because the exporter
+    # serves a cached snapshot and the agent skips the submit when collectedAt
+    # has not advanced. End-to-end freshness is bounded by the EXPORTER's
+    # collection interval, not by this one.
+    pollInterval: 1h
+
+    # -- Cadence at which the agent checks for a service-window edge, to capture
+    # a before/after pair around maintenance. This bounds how precisely an edge
+    # is timed; a window opening and closing entirely between two checks is
+    # missed. Each check is one Obmondo API call, not a cluster scan.
+    windowCheckInterval: 15m
+
+# Exporters. Each is a subchart, so Helm keys its values by the chart's name and
+# both the switch and the settings live under that key. All three are off by
+# default; the comments on each say what turning it on costs.
+#
+# Renaming one of these charts moves its key, and Helm offers no fallback: a
+# cluster's values must be renamed in the same change that moves it to a
+# release carrying the rename.
+
+# Cluster and image scanning. Off by default: it holds cluster-wide read across
+# eight API groups.
+kubeaid-security-exporter:
+  enabled: false
+
+# Node package CVE scanning, reported to a Vuls server. Off by default: it puts
+# a pod on every node and needs a Vuls server to report to.
+linuxaid-security-exporter:
+  enabled: false
+
+# Backup health. Off by default: every backend it reports on needs S3
+# credentials, so enabling it without those deploys a pod that cannot work.
+kubeaid-backup-exporter:
+  enabled: false
 
 # -- Kubernetes Secret name containing the TLS certificate key-pair, used to communicate with
 # Obmondo API.
@@ -74,8 +140,25 @@ deployment:
 
   image:
     repository: ghcr.io/obmondo/kubeaid-agent
-    tag: v0.4.2
+    # Overrides the image tag. Left empty so it follows the chart appVersion,
+    # which keeps the deployed version in one place rather than two that can
+    # disagree -- as they did until v1.1.2, when appVersion still read 0.0.3.
+    tag: ""
     pullPolicy: Always
+
+  # -- Holds the agent until Prometheus answers /-/ready at appConfig.prometheus.url.
+  # After timeoutSeconds the probe fails and the kubelet restarts it. Turn off on a
+  # cluster without Prometheus.
+  waitForPrometheus:
+    enabled: true
+    image: docker.io/curlimages/curl:8.24.0
+    timeoutSeconds: 300
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        memory: 32Mi
 
   env: []
 
@@ -89,9 +172,11 @@ deployment:
       drop: ["ALL"]
 
   probes:
+    # Process-only probes: do not call Obmondo/Prometheus. An API outage must
+    # not restart kubeaid-agent across every cluster. Use GET /ping.
     readiness:
       httpGet:
-        path: /healthz
+        path: /ping
         port: http
       initialDelaySeconds: 5
       periodSeconds: 10
@@ -100,7 +185,7 @@ deployment:
       successThreshold: 1
     liveness:
       httpGet:
-        path: /healthz
+        path: /ping
         port: http
       initialDelaySeconds: 10
       periodSeconds: 10
@@ -137,3 +222,11 @@ serviceMonitor:
 
   interval: 30s
   scrapeTimeout: 10s
+
+prometheusRule:
+  enabled: true
+
+  # -- Extra labels on the PrometheusRule object, for Prometheus selector
+  # matching.
+  additionalLabels: {}
+  additionalAnnotations: {}

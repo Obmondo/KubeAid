@@ -4,33 +4,29 @@
   "type": "object",
   "default": {},
   "title": "Root Schema",
-  "required": [
-    "replicaCount",
-    "nameOverride",
-    "namespaceOverride",
-    "imagePullSecrets",
-    "clusterDomain",
-    "pdb",
-    "manager",
-    "admissionWebhooks",
-    "crds",
-    "role",
-    "clusterRole",
-    "hostNetwork",
-    "priorityClassName",
-    "securityContext",
-    "testFramework",
-    "additionalLabels",
-    "automountServiceAccountToken"
-  ],
   "additionalProperties": false,
+  "required": [
+    "admissionWebhooks",
+    "clusterRole",
+    "crds",
+    "manager",
+    "pdb",
+    "role",
+    "testFramework"
+  ],
   "properties": {
     "enabled": {
       "description": "Usually used when using Opentelemetry-operator as a subchart.",
       "type": "boolean"
     },
     "global": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "imageRegistry": {
+          "type": "string",
+          "default": ""
+        }
+      }
     },
     "replicaCount": {
       "type": "integer",
@@ -100,11 +96,6 @@
       "type": "object",
       "default": {},
       "title": "The pdb Schema",
-      "required": [
-        "create",
-        "minAvailable",
-        "maxUnavailable"
-      ],
       "additionalProperties": false,
       "properties": {
         "create": {
@@ -167,22 +158,10 @@
         "targetAllocatorImage",
         "autoInstrumentationImage",
         "ports",
-        "env",
-        "extraEnvs",
         "serviceAccount",
         "serviceMonitor",
-        "deploymentAnnotations",
-        "serviceAnnotations",
-        "podAnnotations",
-        "podLabels",
         "prometheusRule",
-        "extraArgs",
         "leaderElection",
-        "verticalPodAutoscaler",
-        "rolling",
-        "securityContext",
-        "ignoreMissingCollectorCRDs",
-        "config",
         "autoInstrumentation",
         "metrics"
       ],
@@ -198,12 +177,16 @@
           ],
           "additionalProperties": false,
           "properties": {
+            "registry": {
+              "type": "string",
+              "default": ""
+            },
             "repository": {
               "type": "string",
               "default": "",
               "title": "The repository Schema",
               "examples": [
-                "ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator"
+                "open-telemetry/opentelemetry-operator/opentelemetry-operator"
               ]
             },
             "tag": {
@@ -225,7 +208,7 @@
           },
           "examples": [
             {
-              "repository": "ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator",
+              "repository": "open-telemetry/opentelemetry-operator/opentelemetry-operator",
               "tag": "v0.93.0"
             }
           ]
@@ -234,12 +217,12 @@
           "type": "object",
           "default": {},
           "title": "The collectorImage Schema",
-          "required": [
-            "repository",
-            "tag"
-          ],
           "additionalProperties": false,
           "properties": {
+            "registry": {
+              "type": "string",
+              "default": ""
+            },
             "repository": {
               "type": "string",
               "default": "",
@@ -268,12 +251,12 @@
           "type": "object",
           "default": {},
           "title": "The opampBridgeImage Schema",
-          "required": [
-            "repository",
-            "tag"
-          ],
           "additionalProperties": false,
           "properties": {
+            "registry": {
+              "type": "string",
+              "default": ""
+            },
             "repository": {
               "type": "string",
               "default": "",
@@ -302,12 +285,12 @@
           "type": "object",
           "default": {},
           "title": "The targetAllocatorImage Schema",
-          "required": [
-            "repository",
-            "tag"
-          ],
           "additionalProperties": false,
           "properties": {
+            "registry": {
+              "type": "string",
+              "default": ""
+            },
             "repository": {
               "type": "string",
               "default": "",
@@ -339,11 +322,13 @@
           "required": [
             "java",
             "nodejs",
+            "php",
             "python",
             "dotnet",
             "go",
             "apacheHttpd",
-            "nginx"
+            "nginx",
+            "ruby"
           ],
           "additionalProperties": false,
           "properties": {
@@ -351,12 +336,12 @@
               "type": "object",
               "default": {},
               "title": "The java Schema",
-              "required": [
-                "repository",
-                "tag"
-              ],
               "additionalProperties": false,
               "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
                 "repository": {
                   "type": "string",
                   "default": "",
@@ -385,12 +370,46 @@
               "type": "object",
               "default": {},
               "title": "The nodejs Schema",
-              "required": [
-                "repository",
-                "tag"
-              ],
               "additionalProperties": false,
               "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
+                "repository": {
+                  "type": "string",
+                  "default": "",
+                  "title": "The repository Schema",
+                  "examples": [
+                    ""
+                  ]
+                },
+                "tag": {
+                  "type": "string",
+                  "default": "",
+                  "title": "The tag Schema",
+                  "examples": [
+                    ""
+                  ]
+                }
+              },
+              "examples": [
+                {
+                  "repository": "",
+                  "tag": ""
+                }
+              ]
+            },
+            "php": {
+              "type": "object",
+              "default": {},
+              "title": "The php Schema",
+              "additionalProperties": false,
+              "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
                 "repository": {
                   "type": "string",
                   "default": "",
@@ -419,12 +438,12 @@
               "type": "object",
               "default": {},
               "title": "The python Schema",
-              "required": [
-                "repository",
-                "tag"
-              ],
               "additionalProperties": false,
               "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
                 "repository": {
                   "type": "string",
                   "default": "",
@@ -453,12 +472,12 @@
               "type": "object",
               "default": {},
               "title": "The dotnet Schema",
-              "required": [
-                "repository",
-                "tag"
-              ],
               "additionalProperties": false,
               "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
                 "repository": {
                   "type": "string",
                   "default": "",
@@ -487,12 +506,12 @@
               "type": "object",
               "default": {},
               "title": "The go Schema",
-              "required": [
-                "repository",
-                "tag"
-              ],
               "additionalProperties": false,
               "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
                 "repository": {
                   "type": "string",
                   "default": "",
@@ -521,12 +540,12 @@
               "type": "object",
               "default": {},
               "title": "The apache-httpd Schema",
-              "required": [
-                "repository",
-                "tag"
-              ],
               "additionalProperties": false,
               "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
                 "repository": {
                   "type": "string",
                   "default": "",
@@ -555,12 +574,50 @@
               "type": "object",
               "default": {},
               "title": "The nginx Schema",
+              "additionalProperties": false,
+              "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
+                "repository": {
+                  "type": "string",
+                  "default": "",
+                  "title": "The repository Schema",
+                  "examples": [
+                    ""
+                  ]
+                },
+                "tag": {
+                  "type": "string",
+                  "default": "",
+                  "title": "The tag Schema",
+                  "examples": [
+                    ""
+                  ]
+                }
+              },
+              "examples": [
+                {
+                  "repository": "",
+                  "tag": ""
+                }
+              ]
+            },
+            "ruby": {
+              "type": "object",
+              "default": {},
+              "title": "The ruby Schema",
               "required": [
                 "repository",
                 "tag"
               ],
               "additionalProperties": false,
               "properties": {
+                "registry": {
+                  "type": "string",
+                  "default": ""
+                },
                 "repository": {
                   "type": "string",
                   "default": "",
@@ -593,6 +650,10 @@
                 "tag": ""
               },
               "nodejs": {
+                "repository": "",
+                "tag": ""
+              },
+              "php": {
                 "repository": "",
                 "tag": ""
               },
@@ -641,10 +702,10 @@
                 false
               ]
             },
-            "operator.golang.flags": {
+            "operator.targetallocator.targetsremainingattributes": {
               "type": "boolean",
               "default": false,
-              "title": "Set GOMEMLIMIT and GOMAXPROCS for collector automatically",
+              "title": "Enable job and namespace attributes for the Target Allocator targets remaining metric",
               "examples": [
                 false
               ]
@@ -664,14 +725,6 @@
               "examples": [
                 false
               ]
-            },
-            "operator.collector.usedefaulttelemetryshape": {
-              "type": "boolean",
-              "default": false,
-              "title": "Use collector defaults for injected Prometheus telemetry metric names",
-              "examples": [
-                false
-              ]
             }
           },
           "examples": [
@@ -682,11 +735,6 @@
           "type": "object",
           "default": {},
           "title": "The ports Schema",
-          "required": [
-            "metricsPort",
-            "webhookPort",
-            "healthzPort"
-          ],
           "additionalProperties": false,
           "properties": {
             "metricsPort": {
@@ -766,10 +814,6 @@
           "type": "object",
           "default": {},
           "title": "The serviceAccount Schema",
-          "required": [
-            "create",
-            "annotations"
-          ],
           "additionalProperties": false,
           "properties": {
             "create": {
@@ -784,7 +828,6 @@
               "type": "object",
               "default": {},
               "title": "The annotations Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -810,14 +853,6 @@
           "type": "object",
           "default": {},
           "title": "The serviceMonitor Schema",
-          "required": [
-            "enabled",
-            "extraLabels",
-            "annotations",
-            "metricsEndpoints",
-            "relabelings",
-            "metricRelabelings"
-          ],
           "properties": {
             "enabled": {
               "type": "boolean",
@@ -831,7 +866,6 @@
               "type": "object",
               "default": {},
               "title": "The extraLabels Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -841,7 +875,6 @@
               "type": "object",
               "default": {},
               "title": "The annotations Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -922,7 +955,6 @@
           "type": "object",
           "default": {},
           "title": "The deploymentAnnotations Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -932,7 +964,6 @@
           "type": "object",
           "default": {},
           "title": "The serviceAnnotations Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -942,7 +973,6 @@
           "type": "object",
           "default": {},
           "title": "The podAnnotations Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -952,7 +982,6 @@
           "type": "object",
           "default": {},
           "title": "The podLabels Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -962,13 +991,6 @@
           "type": "object",
           "default": {},
           "title": "The prometheusRule Schema",
-          "required": [
-            "enabled",
-            "groups",
-            "defaultRules",
-            "extraLabels",
-            "annotations"
-          ],
           "additionalProperties": false,
           "properties": {
             "enabled": {
@@ -992,11 +1014,6 @@
               "type": "object",
               "default": {},
               "title": "The defaultRules Schema",
-              "required": [
-                "enabled",
-                "additionalRuleLabels",
-                "additionalRuleAnnotations"
-              ],
               "properties": {
                 "enabled": {
                   "type": "boolean",
@@ -1010,7 +1027,6 @@
                   "type": "object",
                   "default": {},
                   "title": "The additionalRuleLabels Schema",
-                  "required": [],
                   "properties": {},
                   "examples": [
                     {}
@@ -1020,7 +1036,6 @@
                   "type": "object",
                   "default": {},
                   "title": "The additionalRuleAnnotations Schema",
-                  "required": [],
                   "properties": {},
                   "examples": [
                     {}
@@ -1047,7 +1062,6 @@
               "type": "object",
               "default": {},
               "title": "The extraLabels Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -1057,7 +1071,6 @@
               "type": "object",
               "default": {},
               "title": "The annotations Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -1103,13 +1116,22 @@
             []
           ]
         },
+        "extraVolumes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "extraVolumeMounts": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
         "leaderElection": {
           "type": "object",
           "default": {},
           "title": "The leaderElection Schema",
-          "required": [
-            "enabled"
-          ],
           "additionalProperties": false,
           "properties": {
             "enabled": {
@@ -1131,13 +1153,6 @@
           "type": "object",
           "default": {},
           "title": "The verticalPodAutoscaler Schema",
-          "required": [
-            "enabled",
-            "controlledResources",
-            "maxAllowed",
-            "minAllowed",
-            "updatePolicy"
-          ],
           "additionalProperties": false,
           "properties": {
             "enabled": {
@@ -1161,7 +1176,6 @@
               "type": "object",
               "default": {},
               "title": "The maxAllowed Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -1171,7 +1185,6 @@
               "type": "object",
               "default": {},
               "title": "The minAllowed Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -1201,10 +1214,6 @@
               "type": "object",
               "default": {},
               "title": "The updatePolicy Schema",
-              "required": [
-                "updateMode",
-                "minReplicas"
-              ],
               "properties": {
                 "updateMode": {
                   "type": "string",
@@ -1256,7 +1265,6 @@
           "type": "object",
           "default": {},
           "title": "The securityContext Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -1274,7 +1282,6 @@
           "type": "object",
           "default": {},
           "title": "The config Schema",
-          "required": [],
           "additionalProperties": true,
           "description": "OpenTelemetry Operator manager configuration rendered as a ConfigMap and mounted with --config-file. The operator applies file configuration before CLI flags, so chart-rendered CLI flags take precedence over the same fields set here. The chart always sets the manager metrics address, metrics security, and health probe address with CLI flags. It also sets leader election, pprof, and webhook port flags when those chart values are enabled.",
           "examples": [
@@ -1294,19 +1301,40 @@
                   "description": "Enable Go auto-instrumentation"
                 }
               },
-              "required": [],
+              "additionalProperties": false
+            },
+            "php": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Enable PHP auto-instrumentation"
+                }
+              },
+              "additionalProperties": false
+            },
+            "ruby": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Enable Ruby auto-instrumentation"
+                }
+              },
               "additionalProperties": false
             }
-          }
+          },
+          "required": [
+            "go",
+            "php"
+          ]
         },
         "metrics": {
           "type": "object",
           "default": {},
           "title": "Metrics server configuration",
-          "required": [
-            "secure",
-            "tls"
-          ],
           "additionalProperties": false,
           "properties": {
             "secure": {
@@ -1322,10 +1350,6 @@
               "type": "object",
               "default": {},
               "title": "TLS configuration for metrics server",
-              "required": [
-                "certFile",
-                "keyFile"
-              ],
               "additionalProperties": false,
               "properties": {
                 "certFile": {
@@ -1369,7 +1393,7 @@
       "examples": [
         {
           "image": {
-            "repository": "ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator",
+            "repository": "open-telemetry/opentelemetry-operator/opentelemetry-operator",
             "tag": "v0.93.0"
           },
           "collectorImage": {
@@ -1390,6 +1414,10 @@
               "tag": ""
             },
             "nodejs": {
+              "repository": "",
+              "tag": ""
+            },
+            "php": {
               "repository": "",
               "tag": ""
             },
@@ -1487,22 +1515,9 @@
       "default": {},
       "title": "The admissionWebhooks Schema",
       "required": [
-        "create",
-        "failurePolicy",
-        "secretName",
         "pods",
         "namePrefix",
-        "timeoutSeconds",
-        "namespaceSelector",
-        "objectSelector",
-        "certManager",
-        "autoGenerateCert",
-        "certFile",
-        "keyFile",
-        "caFile",
-        "serviceAnnotations",
-        "secretAnnotations",
-        "secretLabels"
+        "certManager"
       ],
       "additionalProperties": false,
       "properties": {
@@ -1542,9 +1557,6 @@
           "type": "object",
           "default": {},
           "title": "The pods Schema",
-          "required": [
-            "failurePolicy"
-          ],
           "additionalProperties": false,
           "properties": {
             "failurePolicy": {
@@ -1554,12 +1566,88 @@
               "examples": [
                 "Ignore"
               ]
+            },
+            "namespaceSelector": {
+              "type": "object",
+              "default": {},
+              "title": "The namespaceSelector Schema",
+              "properties": {},
+              "examples": [
+                {}
+              ]
+            },
+            "objectSelector": {
+              "type": "object",
+              "default": {},
+              "title": "The objectSelector Schema",
+              "properties": {},
+              "examples": [
+                {}
+              ]
             }
           },
           "examples": [
             {
               "failurePolicy": "Ignore"
             }
+          ]
+        },
+        "instrumentation": {
+          "type": "object",
+          "default": {},
+          "title": "The instrumentation Schema",
+          "additionalProperties": false,
+          "properties": {
+            "namespaceSelector": {
+              "type": "object",
+              "default": {},
+              "title": "The namespaceSelector Schema",
+              "properties": {},
+              "examples": [
+                {}
+              ]
+            },
+            "objectSelector": {
+              "type": "object",
+              "default": {},
+              "title": "The objectSelector Schema",
+              "properties": {},
+              "examples": [
+                {}
+              ]
+            }
+          },
+          "examples": [
+            {}
+          ]
+        },
+        "opentelemetryCollector": {
+          "type": "object",
+          "default": {},
+          "title": "The opentelemetryCollector Schema",
+          "additionalProperties": false,
+          "properties": {
+            "namespaceSelector": {
+              "type": "object",
+              "default": {},
+              "title": "The namespaceSelector Schema",
+              "properties": {},
+              "examples": [
+                {}
+              ]
+            },
+            "objectSelector": {
+              "type": "object",
+              "default": {},
+              "title": "The objectSelector Schema",
+              "properties": {},
+              "examples": [
+                {}
+              ]
+            }
+          },
+          "examples": [
+            {}
           ]
         },
         "namePrefix": {
@@ -1582,7 +1670,6 @@
           "type": "object",
           "default": {},
           "title": "The namespaceSelector Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -1592,7 +1679,6 @@
           "type": "object",
           "default": {},
           "title": "The objectSelector Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -1602,12 +1688,6 @@
           "type": "object",
           "default": {},
           "title": "The certManager Schema",
-          "required": [
-            "enabled",
-            "issuerRef",
-            "certificateAnnotations",
-            "issuerAnnotations"
-          ],
           "additionalProperties": false,
           "properties": {
             "enabled": {
@@ -1622,7 +1702,6 @@
               "type": "object",
               "default": {},
               "title": "The issuerRef Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -1632,7 +1711,6 @@
               "type": "object",
               "default": {},
               "title": "The certificateAnnotations Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -1642,7 +1720,6 @@
               "type": "object",
               "default": {},
               "title": "The issuerAnnotations Schema",
-              "required": [],
               "properties": {},
               "examples": [
                 {}
@@ -1652,7 +1729,6 @@
               "type": "string",
               "default": "",
               "title": "The duration for the Certificate",
-              "required": [],
               "examples": [
                 "2160h"
               ]
@@ -1661,7 +1737,6 @@
               "type": "string",
               "default": "",
               "title": "The renewBefore time for the Certificate",
-              "required": [],
               "examples": [
                 "360h"
               ]
@@ -1680,10 +1755,6 @@
           "type": "object",
           "default": {},
           "title": "The autoGenerateCert Schema",
-          "required": [
-            "enabled",
-            "recreate"
-          ],
           "additionalProperties": false,
           "properties": {
             "enabled": {
@@ -1747,7 +1818,6 @@
           "type": "object",
           "default": {},
           "title": "The serviceAnnotations Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -1757,7 +1827,6 @@
           "type": "object",
           "default": {},
           "title": "The secretAnnotations Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -1767,7 +1836,6 @@
           "type": "object",
           "default": {},
           "title": "The secretLabels Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -1808,9 +1876,6 @@
       "type": "object",
       "default": {},
       "title": "The CRDs Schema",
-      "required": [
-        "create"
-      ],
       "additionalProperties": false,
       "properties": {
         "create": {
@@ -1819,6 +1884,19 @@
           "title": "Create CRDs",
           "examples": [
             true
+          ]
+        },
+        "annotations": {
+          "type": "object",
+          "default": {},
+          "title": "CRD Annotations",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "examples": [
+            {
+              "example.com/managed-by": "opentelemetry-operator-chart"
+            }
           ]
         }
       },
@@ -1832,9 +1910,6 @@
       "type": "object",
       "default": {},
       "title": "The role Schema",
-      "required": [
-        "create"
-      ],
       "additionalProperties": false,
       "properties": {
         "create": {
@@ -1856,9 +1931,6 @@
       "type": "object",
       "default": {},
       "title": "The clusterRole Schema",
-      "required": [
-        "create"
-      ],
       "additionalProperties": false,
       "properties": {
         "create": {
@@ -1880,7 +1952,6 @@
       "type": "object",
       "default": {},
       "title": "The affinity Schema",
-      "required": [],
       "properties": {},
       "examples": [
         {}
@@ -1899,7 +1970,6 @@
       "type": "object",
       "default": {},
       "title": "The nodeSelector Schema",
-      "required": [],
       "properties": {},
       "examples": [
         {}
@@ -1945,7 +2015,6 @@
       "type": "object",
       "default": {},
       "title": "The securityContext Schema",
-      "required": [],
       "properties": {},
       "examples": [
         {}
@@ -1956,19 +2025,61 @@
       "default": {},
       "title": "The testFramework Schema",
       "required": [
-        "image",
-        "securityContext"
+        "certManager",
+        "image"
       ],
       "additionalProperties": false,
       "properties": {
+        "certManager": {
+          "type": "object",
+          "default": {},
+          "title": "The cert-manager test configuration Schema",
+          "additionalProperties": false,
+          "properties": {
+            "env": {
+              "type": "array",
+              "default": [],
+              "title": "Environment variables used by the cert-manager Helm test hook",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "valueFrom": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "examples": [
+            {
+              "env": [
+                {
+                  "name": "CERT_MANAGER_CLUSTERIP",
+                  "value": "cert-manager-webhook.cert-manager"
+                },
+                {
+                  "name": "CERT_MANAGER_PORT",
+                  "value": "443"
+                }
+              ]
+            }
+          ]
+        },
         "image": {
           "type": "object",
           "default": {},
           "title": "The image Schema",
-          "required": [
-            "repository",
-            "tag"
-          ],
           "additionalProperties": false,
           "properties": {
             "repository": {
@@ -1999,7 +2110,6 @@
           "type": "object",
           "default": {},
           "title": "The securityContext Schema",
-          "required": [],
           "properties": {},
           "examples": [
             {}
@@ -2011,6 +2121,18 @@
       },
       "examples": [
         {
+          "certManager": {
+            "env": [
+              {
+                "name": "CERT_MANAGER_CLUSTERIP",
+                "value": "cert-manager-webhook.cert-manager"
+              },
+              {
+                "name": "CERT_MANAGER_PORT",
+                "value": "443"
+              }
+            ]
+          },
           "image": {
             "repository": "busybox",
             "tag": "latest"
@@ -2022,7 +2144,6 @@
       "type": "object",
       "default": {},
       "title": "The additionalLabels Schema",
-      "required": [],
       "properties": {},
       "examples": [
         {}
@@ -2057,7 +2178,7 @@
       },
       "manager": {
         "image": {
-          "repository": "ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator",
+          "repository": "open-telemetry/opentelemetry-operator/opentelemetry-operator",
           "tag": "v0.93.0"
         },
         "collectorImage": {
@@ -2078,6 +2199,10 @@
             "tag": ""
           },
           "nodejs": {
+            "repository": "",
+            "tag": ""
+          },
+          "php": {
             "repository": "",
             "tag": ""
           },
@@ -2211,6 +2336,18 @@
         "fsGroup": 65532
       },
       "testFramework": {
+        "certManager": {
+          "env": [
+            {
+              "name": "CERT_MANAGER_CLUSTERIP",
+              "value": "cert-manager-webhook.cert-manager"
+            },
+            {
+              "name": "CERT_MANAGER_PORT",
+              "value": "443"
+            }
+          ]
+        },
         "image": {
           "repository": "busybox",
           "tag": "latest"
@@ -2223,14 +2360,12 @@
       "type": "object",
       "default": {},
       "title": "The resources Schema",
-      "required": [],
       "additionalProperties": false,
       "properties": {
         "limits": {
           "type": "object",
           "default": {},
           "title": "The limits Schema",
-          "required": [],
           "additionalProperties": true,
           "properties": {
             "cpu": {
@@ -2269,7 +2404,6 @@
           "type": "object",
           "default": {},
           "title": "The requests Schema",
-          "required": [],
           "additionalProperties": true,
           "properties": {
             "cpu": {

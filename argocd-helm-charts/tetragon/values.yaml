@@ -1,5 +1,5 @@
 tetragon:
-  # Upstream defaults are kept as-is.
+  # Upstream defaults are kept, except for what is set below.
   # See https://github.com/cilium/tetragon/blob/main/install/kubernetes/tetragon/values.yaml
   #
   # Notes:
@@ -20,4 +20,58 @@ tetragon:
   # - To route events to a different or internet-facing OpenObserve, add a second
   #   exporter + pipeline in the openobserve-collector values (filter on the Tetragon
   #   namespace) — Tetragon itself is unchanged.
-  {}
+  # TracingPolicy CRs ship with this chart, so their CRDs must too — the upstream
+  # "operator" default creates them at runtime and ArgoCD applies the CRs first.
+  crds:
+    installMethod: helm
+
+  tetragon:
+    # A cluster that sets its own redactionFilters replaces this whole list.
+    redactionFilters: |-
+      {"redact": ["(?i)--?[\\w.-]*(?:pass(?:word|wd|phrase)?|secret|token|api[-_]?key|setup-key|masterauth)[\\w.-]*(?:=\\\\?[\\\"']?([^\\s\\\"'\\\\]+)|\\s+\\\\?[\\\"']?((?:[^\\s\\\"'\\\\-]|-[^\\s\\\"'\\\\-]*(?-i:[A-Z0-9]))[^\\s\\\"'\\\\]*))"]}
+      {"redact": ["(?i)[\\w.-]*(?:password|passwd|_pass|secret|token|api[-_]?key|access_?key)[\\w.-]*=\\\\?[\"']?([^\\s\"'\\\\]+)"]}
+      {"redact": ["(?i)(?:authorization|x-api-key|x-auth-token|private-token|x-vault-token):\\s*(?:(?:bearer|basic|token|apikey)\\s+)?([^\\s\"'\\\\]+)"]}
+      {"redact": ["://[^\\s:/@]*:([^\\s@]+)@", "://([\\w.-]{20,})@"]}
+      {"redact": ["(?:alias|host)\\s+(?:set|add)(?:\\s+--\\S+\\s+\\S+)*\\s+\\S+\\s+https?://\\S+\\s+\\S+\\s+([^\\s\"'\\\\]+)"]}
+      {"redact": ["(?:mysql|mariadb)[\\w-]*\\s(?:(?s:.)*?\\s)??-p\\\\?[\\\"']?([^\\s\\\"'\\\\]+)", "curl\\s(?:(?s:.)*?\\s)??-\\w*u\\s*\\\\?[\\\"']?[^\\s:\\\"']+:([^\\s\\\"'\\\\]+)", "redis-cli\\s(?:(?s:.)*?\\s)??-a\\s*\\\\?[\\\"']?([^\\s\\\"'\\\\]+)", "sshpass\\s+-p\\s*\\\\?[\"']?([^\\s\"'\\\\]+)"]}
+      {"binary_regex": ["(?:^|/)(?:mysql|mariadb)[\\w-]*$"], "redact": ["(?:^|\\s)-p([^\\s]+)"]}
+      {"binary_regex": ["(?:^|/)curl$"], "redact": ["(?:^|\\s)(?:-\\w*u|--user)[\\s=]*[^\\s:]+:([^\\s]+)"]}
+      {"binary_regex": ["(?:^|/)redis-cli$"], "redact": ["(?:^|\\s)-a\\s*([^\\s]+)"]}
+      {"binary_regex": ["(?:^|/)sshpass$"], "redact": ["(?:^|\\s)-p\\s*([^\\s]+)"]}
+      {"redact": ["(eyJ[\\w-]{10,}\\.[\\w-]{10,}(?:\\.[\\w-]*)?)", "((?:gh[pousr]_|glpat-|hvs\\.|xox[abprs]-)[\\w.-]{10,})"]}
+      {"redact": ["(?i)\\\"[\\w.-]*(?:password|passwd|secret|token|api[-_]?key)[\\w.-]*\\\\?\\\"\\s*:\\s*\\\\?\\\"([^\\\"\\\\]+)", "(?i)(?:password|identified by)\\s+\\\\?'([^']+)'"]}
+      {"redact": ["(?:bao|vault)\\s+(?:login|operator\\s+unseal)\\s+(?:-\\S+\\s+)*([^\\s\"\\'\\\\-][^\\s\"\\'\\\\]*)", "(?:^|\\s)(?:add_user|change_password)\\s+\\S+\\s+([^\\s\"\\'\\\\]+)", "(?:^|[\\s\\\"'-])(?:AUTH|requirepass|masterauth)\\s+\\\\?[\\\"']?([^\\s\\\"'\\\\]+)"]}
+      {"binary_regex": ["(?:^|/)(?:bao|vault)$"], "redact": ["(?:^|\\s)(?:login|unseal)\\s+(?:-\\S+\\s+)*([^\\s-]\\S*)"]}
+
+# KubeAid-owned TracingPolicy set.
+#
+# Tetragon ships no TracingPolicy of its own, so without these it is a firehose
+# of process/network/file events with no curated detections. Every policy here
+# is vendored verbatim from Tetragon's CURATED policy library
+# (examples/policylibrary), not the uncurated community examples
+# (examples/tracingpolicy).
+#
+# All are observability-only: none carry a Sigkill or Override action, so
+# nothing is ever blocked. Enforcement stays a deliberate, separate decision.
+kubeaid:
+  tracingPolicies:
+    enabled: true
+
+    policies:
+      # Kernel module loads. Near-zero in normal operation and a common rootkit
+      # step, so the highest signal-to-noise detection available.
+      kernelModules: true
+
+      # capset, unprivileged user-namespace creation, and uid/gid changes to
+      # root. Upstream rate-limits every selector to one message per minute.
+      #
+      # Deliberately supersedes the library's privileges-setuid-root policy,
+      # which is a strict subset — shipping both would double-report every
+      # setuid event.
+      privilegesRaise: true
+
+      # eBPF program and map loads. OFF by default on KubeAid clusters: Cilium
+      # and Tetragon both load eBPF continuously, so this mostly reports the
+      # platform's own activity, and it hooks two very hot kernel paths.
+      # Confirm volume on one cluster before enabling fleet-wide.
+      bpf: false

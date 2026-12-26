@@ -1,4 +1,5 @@
 {{- define "traefik.podTemplate" }}
+  {{- $enabledPorts := (include "traefik.enabledPorts" .) | fromYaml }}
   {{- $version := include "traefik.proxyVersion" $ }}
     metadata:
       annotations:
@@ -9,11 +10,11 @@
       {{- if and (.Values.metrics.prometheus) (not (.Values.metrics.prometheus.serviceMonitor).enabled) }}
         prometheus.io/scrape: "true"
         prometheus.io/path: "/metrics"
-        prometheus.io/port: {{ quote (index .Values.ports .Values.metrics.prometheus.entryPoint).port }}
+        prometheus.io/port: {{ quote (index $enabledPorts .Values.metrics.prometheus.entryPoint).port }}
       {{- end }}
       {{- end }}
       labels:
-      {{- include "traefik.labels" . | nindent 8 -}}
+      {{- include "traefik.podlabels" . | nindent 8 -}}
       {{- with .Values.deployment.podLabels }}
         {{- tpl (toYaml .) $ | nindent 8 }}
       {{- end }}
@@ -25,7 +26,7 @@
         hub-cert-hash: {{ $cert.Hash }}
       {{- end }}
     spec:
-      {{- with .Values.deployment.imagePullSecrets }}
+      {{- with coalesce .Values.deployment.imagePullSecrets .Values.imagePullSecrets (.Values.global).imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -75,18 +76,21 @@
           {{- with .Values.resources }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
-        {{- if (and (empty .Values.ports.traefik) (empty .Values.deployment.healthchecksPort)) }}
+        {{- if (and (not (hasKey $enabledPorts "traefik")) (empty .Values.deployment.healthchecksPort)) }}
           {{- fail "ERROR: When disabling traefik port, you need to specify `deployment.healthchecksPort`" }}
         {{- end }}
-        {{- $healthchecksPort := (default (.Values.ports.traefik).port .Values.deployment.healthchecksPort) }}
-        {{- $healthchecksHost := (default (.Values.ports.traefik).hostIP .Values.deployment.healthchecksHost) }}
+        {{- $healthchecksPort := (default ($enabledPorts.traefik).port .Values.deployment.healthchecksPort) }}
+        {{- $healthchecksHost := .Values.deployment.healthchecksHost }}
+        {{- if and .Values.hostNetwork (not $healthchecksHost) $enabledPorts.traefik }}
+          {{- $healthchecksHost = $enabledPorts.traefik.hostIP }}
+        {{- end }}
         {{- $healthchecksScheme := (default "HTTP" .Values.deployment.healthchecksScheme) }}
         {{- $readinessPath := (default "/ping" .Values.deployment.readinessPath) }}
         {{- $livenessPath := (default "/ping" .Values.deployment.livenessPath) }}
         readinessProbe:
           httpGet:
             {{- with $healthchecksHost }}
-            host: {{ . }}
+            host: {{ . | quote }}
             {{- end }}
             path: {{ $readinessPath }}
             port: {{ $healthchecksPort }}
@@ -95,7 +99,7 @@
         livenessProbe:
           httpGet:
             {{- with $healthchecksHost }}
-            host: {{ . }}
+            host: {{ . | quote }}
             {{- end }}
             path: {{ $livenessPath }}
             port: {{ $healthchecksPort }}
@@ -111,8 +115,7 @@
           {{- end }}
         ports:
         {{- $hostNetwork := .Values.hostNetwork }}
-        {{- range $name, $config := .Values.ports }}
-         {{- if $config }}
+        {{- range $name, $config := $enabledPorts }}
           {{- if and $hostNetwork (and $config.hostPort $config.port) }}
             {{- if ne ($config.hostPort | int) ($config.port | int) }}
               {{- fail "ERROR: All hostPort must match their respective containerPort when `hostNetwork` is enabled" }}
@@ -124,7 +127,7 @@
           hostPort: {{ $config.hostPort }}
           {{- end }}
           {{- if $config.hostIP }}
-          hostIP: {{ $config.hostIP }}
+          hostIP: {{ $config.hostIP | quote }}
           {{- end }}
           protocol: {{ default "TCP" $config.protocol }}
           {{- if ($config.http3).enabled }}
@@ -135,7 +138,6 @@
            {{- end }}
           protocol: UDP
           {{- end }}
-         {{- end }}
         {{- end }}
         {{- if .Values.hub.token }}
           {{- if not .Values.hub.offline }}
@@ -212,11 +214,42 @@
            {{- if .notAppendXForwardedFor }}
           - "--global.notAppendXForwardedFor=true"
            {{- end }}
+           {{- with .aliasHeadersStrategy }}
+          - "--global.aliasHeadersStrategy={{ . }}"
+           {{- end }}
           {{- end }}
-          {{- range $name, $config := .Values.ports }}
-           {{- if $config }}
+          {{- with .Values.serversTransport.forwardingTimeouts }}
+           {{- with .readTimeout }}
+          - "--serversTransport.forwardingTimeouts.readTimeout={{ if kindIs "float64" . }}{{ printf "%.0f" . }}{{ else }}{{ . }}{{ end }}"
+           {{- end }}
+           {{- with .writeTimeout }}
+          - "--serversTransport.forwardingTimeouts.writeTimeout={{ if kindIs "float64" . }}{{ printf "%.0f" . }}{{ else }}{{ . }}{{ end }}"
+           {{- end }}
+          {{- end }}
+          {{- range $path, $tls := dict "serversTransport" .Values.serversTransport "tcpServersTransport.tls" .Values.tcpServersTransport.tls }}
+           {{- with $tls.cipherSuites }}
+          - "--{{ $path }}.cipherSuites={{ join "," . }}"
+           {{- end }}
+           {{- with $tls.minVersion }}
+          - "--{{ $path }}.minVersion={{ . }}"
+           {{- end }}
+           {{- with $tls.maxVersion }}
+          - "--{{ $path }}.maxVersion={{ . }}"
+           {{- end }}
+           {{- with $tls.curvePreferences }}
+          - "--{{ $path }}.curvePreferences={{ join "," . }}"
+           {{- end }}
+          {{- end }}
+          {{- range $name, $config := $enabledPorts }}
             {{- $entryPoints := (empty $config.uplink) | ternary "entryPoints" "hub.uplinkEntryPoints" }}
-          - "--{{$entryPoints}}.{{$name}}.address={{ $config.hostIP }}:{{ $config.port }}/{{ default "tcp" $config.protocol | lower }}"
+            {{- $hostIP := "" }}
+            {{- if $.Values.hostNetwork }}
+              {{- $hostIP = default "" $config.hostIP }}
+            {{- end }}
+            {{- if contains ":" $hostIP }}
+              {{- $hostIP = printf "[%s]" $hostIP }}
+            {{- end }}
+          - "--{{$entryPoints}}.{{$name}}.address={{ $hostIP }}:{{ $config.port }}/{{ default "tcp" $config.protocol | lower }}"
             {{- with $config.asDefault }}
           - "--{{$entryPoints}}.{{$name}}.asDefault={{ . }}"
             {{- end }}
@@ -234,7 +267,6 @@
           - "--{{$entryPoints}}.{{$name}}.observability.traceVerbosity={{ .traceVerbosity }}"
               {{- end }}
             {{- end }}
-           {{- end }}
           {{- end }}
           {{- with .Values.api }}
             {{- $apiConfig := . }}
@@ -253,6 +285,12 @@
           {{- with .Values.core }}
            {{- with .defaultRuleSyntax }}
           - "--core.defaultRuleSyntax={{ . }}"
+           {{- end }}
+           {{- if .strictTLSOptions }}
+          - "--core.strictTLSOptions=true"
+           {{- end }}
+           {{- if .strictHTTPServersTransport }}
+          - "--core.strictHTTPServersTransport=true"
            {{- end }}
           {{- end }}
 
@@ -458,24 +496,19 @@
            {{- if hasKey $plugin "hash" }}
           - "--experimental.plugins.{{ $pluginName }}.hash={{ $plugin.hash }}"
            {{- end }}
-           {{- $settings := (get $plugin "settings") | default dict }}
-           {{- $useUnsafe := (get $settings "useUnsafe") | default false }}
-           {{- if $useUnsafe }}
-          - "--experimental.plugins.{{ $pluginName }}.settings.useUnsafe=true"
-           {{- end }}
+          {{- include "traefik.pluginSettingsArgs" (dict "prefix" (printf "experimental.plugins.%s" $pluginName) "settings" $plugin.settings) }}
           {{- end }}
           {{- range $localPluginName, $localPlugin := .Values.experimental.localPlugins }}
           {{- if not (hasKey $localPlugin "moduleName") }}
             {{- fail  (printf "ERROR: local plugin %s is missing moduleName!" $localPluginName) }}
           {{- end }}
           - "--experimental.localPlugins.{{ $localPluginName }}.moduleName={{ $localPlugin.moduleName }}"
-           {{- $settings := (get $localPlugin "settings") | default dict }}
-           {{- $useUnsafe := (get $settings "useUnsafe") | default false }}
-           {{- if $useUnsafe }}
-          - "--experimental.localPlugins.{{ $localPluginName }}.settings.useUnsafe=true"
-           {{- end }}
+          {{- include "traefik.pluginSettingsArgs" (dict "prefix" (printf "experimental.localPlugins.%s" $localPluginName) "settings" $localPlugin.settings) }}
           {{- end }}
 
+          {{- with .Values.experimental.defaultRuntimeVersion }}
+          - "--experimental.defaultRuntimeVersion={{ . }}"
+          {{- end }}
           {{- if .Values.experimental.abortOnPluginFailure }}
           - "--experimental.abortonpluginfailure={{ .Values.experimental.abortOnPluginFailure }}"
           {{- end }}
@@ -495,6 +528,12 @@
            {{- end }}
            {{- with .Values.providers.kubernetesCRD.crossProviderNamespaces }}
           - "--providers.kubernetescrd.crossProviderNamespaces={{ join "," . }}"
+           {{- end }}
+           {{- with .Values.providers.kubernetesCRD.defaultTLSResourcesNamespace }}
+          - "--providers.kubernetescrd.defaultTLSResourcesNamespace={{ . }}"
+           {{- end }}
+           {{- if ne .Values.providers.kubernetesCRD.safeNaming nil }}
+          - "--providers.kubernetescrd.safeNaming={{ .Values.providers.kubernetesCRD.safeNaming }}"
            {{- end }}
            {{- if .Values.providers.kubernetesCRD.allowExternalNameServices }}
           - "--providers.kubernetescrd.allowExternalNameServices=true"
@@ -524,7 +563,7 @@
           - "--providers.kubernetesingress.allowEmptyServices={{ . }}"
             {{- end }}
            {{- end }}
-           {{- if .Values.providers.kubernetesIngress.publishedService.enabled }}
+           {{- if and .Values.providers.kubernetesIngress.publishedService.enabled (not .Values.providers.kubernetesIngress.reportNodeInternalIPs) }}
             {{- if or .Values.service.enabled .Values.providers.kubernetesIngress.publishedService.pathOverride }}
           - "--providers.kubernetesingress.ingressendpoint.publishedservice={{ template "providers.kubernetesIngress.publishedServicePath" . }}"
             {{- end }}
@@ -549,6 +588,9 @@
            {{- end }}
            {{- if .Values.providers.kubernetesIngress.strictPrefixMatching }}
           - "--providers.kubernetesingress.strictPrefixMatching=true"
+           {{- end }}
+           {{- if ne .Values.providers.kubernetesIngress.reportNodeInternalIPs nil }}
+          - "--providers.kubernetesingress.reportNodeInternalIPs={{ .Values.providers.kubernetesIngress.reportNodeInternalIPs }}"
            {{- end }}
           {{- end }}
           {{- if .Values.experimental.kubernetesGateway.enabled }}
@@ -592,11 +634,25 @@
             {{- with .labelSelector }}
           - "--providers.kubernetesgateway.labelSelector={{ . }}"
             {{- end }}
+            {{- $gatewayClass := .gatewayClass }}
+            {{- if and (not $gatewayClass) $.Values.gatewayClass.enabled (not .labelSelector) (semverCompare ">=v3.8.0-0" $version) }}
+              {{- $gatewayClass = default "traefik" $.Values.gatewayClass.name }}
+            {{- end }}
+            {{- with $gatewayClass }}
+          - "--providers.kubernetesgateway.gatewayClass={{ . }}"
+            {{- end }}
+            {{- range $idx, $gateway := .gateways }}
+          - "--providers.kubernetesgateway.gateways[{{ $idx }}].name={{ $gateway.name }}"
+          - "--providers.kubernetesgateway.gateways[{{ $idx }}].namespace={{ $gateway.namespace | default (include "traefik.namespace" $) }}"
+            {{- end }}
             {{- with .qps }}
           - "--providers.kubernetesgateway.qps={{ . }}"
             {{- end }}
             {{- with .burst }}
           - "--providers.kubernetesgateway.burst={{ . }}"
+            {{- end }}
+            {{- if ne .retryMaxRequestBodyBytes nil }}
+          - "--providers.kubernetesgateway.retryMaxRequestBodyBytes={{ .retryMaxRequestBodyBytes | int64 }}"
             {{- end }}
            {{- end }}
           {{- end }}
@@ -628,7 +684,11 @@
           - "--providers.kubernetesingressnginx.modsec=true"
               {{- include "traefik.yaml2CommandLineArgs" (dict "path" "providers.kubernetesingressnginx.modsec" "content" (omit .modsec "enabled")) | nindent 10 }}
             {{- end }}
-            {{- include "traefik.yaml2CommandLineArgs" (dict "path" "providers.kubernetesingressnginx" "content" (omit . "enabled" "publishService" "watchNamespace" "modsec")) | nindent 10 }}
+            {{- $nginxArgs := omit . "enabled" "publishService" "watchNamespace" "modsec" }}
+            {{- if .disableNonTLSRouters }}
+              {{- $nginxArgs = omit $nginxArgs "httpEntryPoint" }}
+            {{- end }}
+            {{- include "traefik.yaml2CommandLineArgs" (dict "path" "providers.kubernetesingressnginx" "content" $nginxArgs) | nindent 10 }}
            {{- end }}
           {{- end }}
           {{- with .Values.providers.knative }}
@@ -642,23 +702,25 @@
             {{- end }}
            {{- end }}
           {{- end }}
-          {{- range $name, $config := $.Values.ports }}
-          {{- if $config }}
+          {{- range $name, $config := $enabledPorts }}
             {{- $entryPoints := (empty $config.uplink) | ternary "entryPoints" "hub.uplinkEntryPoints" }}
             {{- with $config.http }}
               {{- include "traefik.yaml2CommandLineArgs" (dict "path" (printf "%s.%s.http.encodedCharacters" $entryPoints $name) "content" .encodedCharacters) | nindent 10 }}
               {{- with .maxHeaderBytes }}
           - "--{{$entryPoints}}.{{ $name }}.http.maxHeaderBytes={{ . | int64 }}"
               {{- end }}
+              {{- with .maxHeaderValueCount }}
+          - "--{{$entryPoints}}.{{ $name }}.http.maxHeaderValueCount={{ . | int64 }}"
+              {{- end }}
               {{- with .middlewares }}
           - "--{{$entryPoints}}.{{ $name }}.http.middlewares={{ join "," . }}"
               {{- end }}
               {{- with (.redirections).entryPoint }}
-               {{- if not (hasKey $.Values.ports .to) }}
-                 {{- $errorMsg := printf "ERROR: Cannot redirect %s to %s: entryPoint not found" $name .to }}
+               {{- if not (hasKey $enabledPorts .to) }}
+                 {{- $errorMsg := printf "ERROR: Cannot redirect %s to %s: entryPoint not found (or disabled)" $name .to }}
                  {{- fail $errorMsg }}
                {{- end }}
-               {{- $toPort := index $.Values.ports .to }}
+               {{- $toPort := index $enabledPorts .to }}
                {{- if and (((($toPort).http).tls).enabled) .scheme (ne .scheme "https") }}
                  {{- $errorMsg := printf "ERROR: Cannot redirect %s to %s without setting scheme to https" $name .to }}
                  {{- fail $errorMsg }}
@@ -678,6 +740,12 @@
                {{- with .sanitizePath | toString }}
           - "--{{$entryPoints}}.{{ $name }}.http.sanitizePath={{ . }}"
                {{- end }}
+              {{- end }}
+              {{- with .aliasHeadersStrategy }}
+          - "--{{$entryPoints}}.{{ $name }}.http.aliasHeadersStrategy={{ . }}"
+              {{- end }}
+              {{- with .underscoreHeadersStrategy }}
+          - "--{{$entryPoints}}.{{ $name }}.http.underscoreHeadersStrategy={{ . }}"
               {{- end }}
               {{- if (.tls).enabled }}
           - "--{{$entryPoints}}.{{ $name }}.http.tls=true"
@@ -718,6 +786,9 @@
               {{- if $config.forwardedHeaders.notAppendXForwardedFor }}
           - "--{{$entryPoints}}.{{ $name }}.forwardedHeaders.notAppendXForwardedFor=true"
               {{- end }}
+              {{- if ne $config.forwardedHeaders.addXForwardedSchemeHeaders nil }}
+          - "--{{$entryPoints}}.{{ $name }}.forwardedHeaders.addXForwardedSchemeHeaders={{ $config.forwardedHeaders.addXForwardedSchemeHeaders }}"
+              {{- end }}
             {{- end }}
             {{- if $config.proxyProtocol }}
               {{- if $config.proxyProtocol.trustedIPs }}
@@ -754,7 +825,6 @@
           - "--{{$entryPoints}}.{{ $name }}.transport.keepAliveMaxTime={{ .keepAliveMaxTime }}"
               {{- end }}
             {{- end }}
-          {{- end }}
           {{- end }}
           {{- with .Values.log }}
             {{- with .format }}
@@ -854,6 +924,9 @@
               {{- if .openApi.validateRequestMethodAndPath }}
           - "--hub.apiManagement.openApi.validateRequestMethodAndPath=true"
               {{- end }}
+              {{- with .openApi.refreshInterval }}
+          - "--hub.apiManagement.openApi.refreshInterval={{ . }}"
+              {{- end }}
              {{- end }}
             {{- end }}
             {{- with .aigateway }}
@@ -902,16 +975,44 @@
               {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.tracing.additionalTraceHeaders.traceContext" "content" $.Values.hub.tracing.additionalTraceHeaders.traceContext) | nindent 10 }}
             {{- end }}
             {{- if .providers.consulCatalogEnterprise.enabled }}
+          - "--hub.providers.consulCatalogEnterprise"
               {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.providers.consulCatalogEnterprise" "content" (omit $.Values.hub.providers.consulCatalogEnterprise "enabled")) | nindent 10 }}
             {{- end }}
+            {{- if .providers.ec2.enabled }}
+          - "--hub.providers.ec2"
+              {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.providers.ec2" "content" (omit $.Values.hub.providers.ec2 "enabled" "filters" "securityGroupPortDiscovery")) | nindent 10 }}
+              {{- range $idx, $val := .providers.ec2.filters }}
+                {{- $filterPath := printf "hub.providers.ec2.filters[%d]" $idx }}
+                {{- include "traefik.yaml2CommandLineArgs" (dict "path" $filterPath "content" $val) | nindent 10 }}
+              {{- end }}
+              {{- if .providers.ec2.securityGroupPortDiscovery.enabled }}
+          - "--hub.providers.ec2.securityGroupPortDiscovery"
+                {{- if .providers.ec2.securityGroupPortDiscovery.excludedPorts }}
+                  {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.providers.ec2.securityGroupPortDiscovery" "content" (omit $.Values.hub.providers.ec2.securityGroupPortDiscovery "enabled")) | nindent 10 }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
             {{- if .providers.microcks.enabled }}
+          - "--hub.providers.microcks"
               {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.providers.microcks" "content" (omit $.Values.hub.providers.microcks "enabled")) | nindent 10 }}
             {{- end }}
             {{- if .providers.nutanixPrismCentral.enabled }}
+          - "--hub.providers.nutanixPrismCentral"
               {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.providers.nutanixPrismCentral" "content" (omit $.Values.hub.providers.nutanixPrismCentral "enabled" "allowedVpcs")) | nindent 10 }}
               {{- range $idx, $val := .providers.nutanixPrismCentral.allowedVpcs }}
                 {{- $vpcPath := printf "hub.providers.nutanixPrismCentral.allowedVpcs[%d]" $idx }}
                 {{- include "traefik.yaml2CommandLineArgs" (dict "path" $vpcPath "content" $val) | nindent 10 }}
+              {{- end }}
+            {{- end }}
+            {{- if .providers.vcenter.enabled }}
+          - "--hub.providers.vcenter"
+              {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.providers.vcenter" "content" (omit $.Values.hub.providers.vcenter "enabled" "password" "solutionUser")) | nindent 10 }}
+              {{- if .providers.vcenter.password.secretName }}
+          - "--hub.providers.vcenter.password=$(HUB_VCENTER_PASSWORD)"
+              {{- end }}
+              {{- if .providers.vcenter.solutionUser.secretName }}
+          - "--hub.providers.vcenter.certificate=$(HUB_VCENTER_CERTIFICATE)"
+          - "--hub.providers.vcenter.privateKey=$(HUB_VCENTER_PRIVATE_KEY)"
               {{- end }}
             {{- end }}
             {{- if .providers.multicluster.enabled }}
@@ -927,6 +1028,20 @@
                       {{- $certPath := printf "hub.providers.multicluster.children.%s.serversTransport.certificates[%d]" $childName $idx }}
                       {{- include "traefik.yaml2CommandLineArgs" (dict "path" $certPath "content" $val) | nindent 10 }}
                     {{- end }}
+                  {{- end }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+            {{- with .transparencyLogs }}
+              {{- $drivers := compact (splitList " " (include "traefik.hub.transparencyLogsDrivers" $)) }}
+              {{- if $drivers }}
+                {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.transparencyLogs.driver" "content" (pick .driver (first $drivers))) | nindent 10 }}
+                {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.transparencyLogs" "content" (omit . "driver" "witnessGroup")) | nindent 10 }}
+                {{- with .witnessGroup }}
+                  {{- include "traefik.yaml2CommandLineArgs" (dict "path" "hub.transparencyLogs.witnessGroup" "content" (omit . "witnesses")) | nindent 10 }}
+                  {{- range $idx, $val := .witnesses }}
+                    {{- $witnessPath := printf "hub.transparencyLogs.witnessGroup.witnesses[%d]" $idx }}
+                    {{- include "traefik.yaml2CommandLineArgs" (dict "path" $witnessPath "content" $val) | nindent 10 }}
                   {{- end }}
                 {{- end }}
               {{- end }}
@@ -969,6 +1084,29 @@
                 fieldPath: metadata.namespace
           - name: USER
             value: traefik
+          {{- if .Values.hub.token }}
+          {{- with .Values.hub.providers.vcenter }}
+            {{- if and .enabled .password.secretName }}
+          - name: HUB_VCENTER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: {{ .password.secretName }}
+                key: {{ .password.key }}
+            {{- end }}
+            {{- if and .enabled .solutionUser.secretName }}
+          - name: HUB_VCENTER_CERTIFICATE
+            valueFrom:
+              secretKeyRef:
+                name: {{ .solutionUser.secretName }}
+                key: {{ .solutionUser.certificateKey }}
+          - name: HUB_VCENTER_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: {{ .solutionUser.secretName }}
+                key: {{ .solutionUser.privateKeyKey }}
+            {{- end }}
+          {{- end }}
+          {{- end }}
           {{- if ($.Values.resources.limits).cpu }}
           - name: GOMAXPROCS
             valueFrom:
@@ -1000,10 +1138,12 @@
           persistentVolumeClaim:
             claimName: {{ default (include "traefik.fullname" .) .Values.persistence.existingClaim }}
           {{- else }}
-          emptyDir: {}
+          emptyDir:
+            {{- toYaml (default dict .Values.persistence.emptyDir) | nindent 12 }}
           {{- end }}
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            {{- toYaml (default dict (.Values.deployment.tmpVolume).emptyDir) | nindent 12 }}
         {{- if .Values.hub.token }}
         - name: hub-token
           secret:
@@ -1020,7 +1160,7 @@
           {{- end }}
         {{- end }}
         {{- if .Values.deployment.additionalVolumes }}
-          {{- toYaml .Values.deployment.additionalVolumes | nindent 8 }}
+          {{- tpl (toYaml .Values.deployment.additionalVolumes) . | nindent 8 }}
         {{- end }}
         {{- range $localPluginName, $localPlugin := .Values.experimental.localPlugins }}
         {{- $pluginType := include "traefik.getLocalPluginType" (dict "plugin" $localPlugin "pluginName" $localPluginName) }}

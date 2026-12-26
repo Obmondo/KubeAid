@@ -1,14 +1,14 @@
 groups:
   - name: monitor::domains
     rules:
-    - alert: monitor::domains::cert_expiry
-      expr: |
-        probe_ssl_earliest_cert_expiry - time() < on (certname, domain) 86400 * threshold::monitor::domains::cert_expiry_days
-        and on(certname) obmondo_monitoring{alert_id="monitor::domains::cert_expiry"} > 0
-      for: 15m
-      labels:
-        severity: critical
-        alert_id: monitor::domains::cert_expiry
-      annotations:
-        summary: "SSL certificate will expire soon for domain **{{ $labels.domain }}**"
-        description: Blackbox exporter on {{ $labels.certname }}, domain {{ $labels.domain }} certificate expires in {{ .Value | humanizeDuration }}
+      - alert: monitor::domains::cert_expiry
+        expr: |
+          (last_over_time(probe_ssl_earliest_cert_expiry[1d]) - time()) < on(certname, domain) (86400 * threshold::monitor::domains::cert_expiry_days)
+          and on(certname) obmondo_monitoring{alert_id="monitor::domains::cert_expiry"} > 0
+        for: 0m
+        labels:
+          severity: critical
+          alert_id: monitor::domains::cert_expiry
+        annotations:
+          summary: "SSL certificate will expire soon for domain **{{ $labels.domain }}**"
+          description: Blackbox exporter on {{ $labels.certname }}, domain {{ $labels.domain }} certificate expires in {{ .Value | humanizeDuration }}

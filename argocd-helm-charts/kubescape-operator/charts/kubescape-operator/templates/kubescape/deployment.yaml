@@ -1,3 +1,4 @@
+{{- $filters := fromYaml (include "namespaceFilters.config" .) }}
 {{- $checksums := fromYaml (include "checksums" .) }}
 {{- $components := fromYaml (include "components" .) }}
 {{- if $components.kubescape.enabled }}
@@ -43,24 +44,15 @@ spec:
         {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.kubescape.name "tier" .Values.global.namespaceTier) | nindent 8 }}
         {{- with .Values.kubescape.podLabels }}{{- toYaml . | nindent 8 }}{{- end }}
         kubescape.io/tier: "core"
-      {{- if $components.otelCollector.enabled }}
-        otel: enabled
-      {{- end }}
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       securityContext:
         seccompProfile:
           type: RuntimeDefault
         runAsUser: 65532
+        runAsGroup: 65532
         fsGroup: 65532
       containers:
       - name: kubescape
@@ -70,6 +62,9 @@ spec:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
           runAsNonRoot: true
+          capabilities:
+            drop:
+              - ALL
         ports:
           - name: http
             containerPort: 8080
@@ -87,11 +82,11 @@ spec:
           initialDelaySeconds: 3
           periodSeconds: 3
         env:
+        {{- include "apiauth.serverEnv" . | nindent 8 }}
+        {{- if .Values.kubescape.resources.limits.memory }}
         - name: GOMEMLIMIT
-          valueFrom:
-            resourceFieldRef:
-              resource: limits.memory
-              divisor: '1'
+          value: {{ include "kubescape-operator.gomemlimit" (dict "memory" .Values.kubescape.resources.limits.memory "percentage" .Values.kubescape.gomemlimitPercentage) | quote }}
+        {{- end }}
         - name: KS_LOGGER_LEVEL
           value: "{{ .Values.logger.level }}"
         - name: KS_LOGGER_NAME
@@ -112,8 +107,6 @@ spec:
           value: "{{ .Values.nodeAgent.config.hostSensor.enabled }}"
         - name: KS_SKIP_UPDATE_CHECK
           value: "{{ .Values.kubescape.skipUpdateCheck }}"
-        - name: KS_HOST_SCAN_YAML
-          value: "/home/nonroot/.kubescape/host-scanner.yaml"
         - name: LARGE_CLUSTER_SIZE
           value: "1500"
         {{- if .Values.server }}
@@ -122,7 +115,7 @@ spec:
         {{- end }}
         {{- range .Values.kubescape.env }}
         - name: {{ .name }}
-          value: "{{ .value }}"
+          value: {{ include "kubescape-operator.envValue" .value }}
         {{- end }}
 
         {{- /* Check configuration to use a Secret if provided */}}
@@ -218,26 +211,16 @@ spec:
 
         {{- end }} {{- /* End of if/else for secretRef vs direct values */}}
 
-        {{- if $components.otelCollector.enabled }}
-        - name: ACCOUNT_ID
-          valueFrom:
-            secretKeyRef:
-              name: {{ $components.cloudSecret.name }}
-              key: account
-        - name: OTEL_COLLECTOR_SVC
-          value: "otel-collector:4318"
-        {{- end }}
-        {{- if .Values.configurations.otelUrl }}
-        - name: OTEL_COLLECTOR_SVC
-          value: {{ .Values.configurations.otelUrl }}
-        {{- end }}
         {{- if ne .Values.global.httpsProxy "" }}
         - name: HTTPS_PROXY
           value: "{{ .Values.global.httpsProxy }}"
         - name : no_proxy
           value: "{{ $no_proxy_envar_list }}"
         {{- end }}
-        {{- if ne .Values.includeNamespaces "" }}
+        {{- if $filters.enabled }}
+        - name: KS_NAMESPACE_FILTERS_FILE
+          value: /etc/namespace-filters/namespaceFilters.json
+        {{- else if ne .Values.includeNamespaces "" }}
         - name: KS_INCLUDE_NAMESPACES
           value: "{{ .Values.includeNamespaces }}"
         {{- else if ne .Values.excludeNamespaces "" }}
@@ -253,19 +236,19 @@ spec:
         resources:
 {{ toYaml .Values.kubescape.resources | indent 14 }}
         volumeMounts:
+        {{- if $filters.enabled }}
+        - name: namespace-filters
+          mountPath: /etc/namespace-filters
+          readOnly: true
+        {{- end }}
         - name: {{ $components.cloudSecret.name }}
           mountPath: /etc/credentials
           readOnly: true
+        {{- if and .Values.kubescape.downloadArtifacts (ne .Values.capabilities.kubescapeOffline "enable") }}
         - name: kubescape-volume
-{{- if eq .Values.capabilities.kubescapeOffline "enable" }}
-          mountPath: /home/nonroot/.kubescape/config.json
-{{- else }}
           mountPath: /home/nonroot/.kubescape
-{{- end }}
           subPath: config.json
-        - name: host-scanner-definition
-          mountPath: /home/nonroot/.kubescape/host-scanner.yaml
-          subPath: host-scanner-yaml
+        {{- end }}
         - name: results
           mountPath: /home/nonroot/results
         - name: failed
@@ -298,6 +281,15 @@ spec:
     {{- end }}
 {{- end }}
       volumes:
+      {{- if $filters.enabled }}
+      - name: namespace-filters
+        configMap:
+          name: {{ $filters.name | quote }}
+          optional: false
+          items:
+          - key: namespaceFilters.json
+            path: namespaceFilters.json
+      {{- end }}
       - name: {{ $components.cloudSecret.name }}
         secret:
           secretName: {{ $components.cloudSecret.name }}
@@ -322,11 +314,10 @@ spec:
           items:
           - key: "clusterData"
             path: "clusterData.json"
-      - name: host-scanner-definition
-        configMap:
-          name: host-scanner-definition
+      {{- if and .Values.kubescape.downloadArtifacts (ne .Values.capabilities.kubescapeOffline "enable") }}
       - name: kubescape-volume
         emptyDir: {}
+      {{- end }}
       - name: results
         emptyDir: {}
       - name: failed

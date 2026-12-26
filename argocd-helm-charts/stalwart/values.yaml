@@ -1,0 +1,267 @@
+# Stalwart mail server.
+#
+# Layout (see README.md):
+#   - data + full-text search: CNPG PostgreSQL (global.postgresql, provisioned by kubeaid-addons)
+#   - message blobs:           S3 (RustFS)
+#   - in-memory store + cluster coordinator: Redis (opstree redis-operator, provisioned here)
+#   - login:                   Keycloak via an OIDC directory
+#
+# The HelmForge stalwart chart (`stalwart:` below) runs the StatefulSet, the
+# Services and the Ingress. This chart writes config.json, which holds only the
+# data store, and the plan: everything else is stored in the database and
+# applied by the `plan` Job (stalwart-cli apply) on every Argo CD sync.
+
+# -- Public hostname of the server: MX target, IMAP/SMTP host. The chart adds
+# the WebUI OAuth callbacks for it and for each host in stalwart.ingress.hosts.
+hostname: mail.example.com
+
+# -- Mail domains served. The first one is the default domain.
+# A domain can have aliases: john@example.com then also gets the mail for
+# john@example.net, and can send from that address.
+domains: []
+#  - name: example.com
+#    aliases: [example.net]
+#  - example.org
+
+# Database (CNPG). Provisioned by kubeaid-addons; Stalwart connects to the
+# <instanceName>-pgsql-rw service with the <instanceName>-pgsql-app secret.
+global:
+  postgresql:
+    enabled: true
+    instanceName: stalwart
+    instances: 2
+    database: stalwart
+    owner: stalwart
+    size: 10Gi
+    monitoring:
+      enablePodMonitor: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+    backups:
+      enabled: false
+    logicalbackup:
+      enabled: false
+  # -- Redis primary with two replicas, watched by three Sentinels, from
+  # kubeaid-addons. It replaces the standalone Redis below and needs three
+  # nodes. Keep instanceName different from the release name: the standalone
+  # Redis is <fullname>-redis.
+  redis:
+    enabled: false
+    instanceName: stalwart-ha
+    # https://stalw.art/docs/storage/backends/redis: use volatile-lru or
+    # volatile-lfu, because noeviction makes a full Redis reject writes.
+    additionalConfig:
+      maxmemory: 128mb
+      maxmemory-policy: volatile-lru
+    clients:
+      - selectorLabels:
+          app.kubernetes.io/name: stalwart
+
+database:
+  # -- Override the database host. Defaults to <global.postgresql.instanceName>-pgsql-rw.
+  host: ""
+  port: 5432
+  # -- Override the secret holding the database password (key `password`).
+  # Defaults to <global.postgresql.instanceName>-pgsql-app. Set the same name in
+  # the stalwart.extraEnvFrom entry with the prefix STALWART_DB_.
+  existingSecret: ""
+
+# Redis: in-memory store (locks, rate limits, sessions) and cluster coordinator.
+redis:
+  # -- Provision a standalone Redis via the opstree redis-operator.
+  enabled: true
+  # -- Use an existing Redis instead (e.g. redis://my-redis:6379). Leave empty when enabled.
+  url: ""
+  image: quay.io/opstree/redis:v7.2.6
+  storage: 1Gi
+  # storageClass: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Blob store: message bodies, Sieve scripts, attachments. Disabled, blobs go
+# to the PostgreSQL data store; enabled, they go to this S3 bucket.
+s3:
+  enabled: false
+  bucket: ""
+  # -- S3 endpoint, e.g. https://bucket.obmondo.com
+  endpoint: ""
+  region: us-east-1
+  # -- Optional prefix for every object key.
+  keyPrefix: ""
+
+# Keycloak login through an OIDC directory.
+oidc:
+  enabled: false
+  description: Keycloak
+  # -- Issuer exactly as Keycloak reports it, e.g. https://keycloak.example.com/realms/obmondo
+  issuerUrl: ""
+  claimUsername: preferred_username
+  # -- Appended to usernames without "@" (john -> john@example.com). When empty,
+  # the `email` claim is used instead.
+  usernameDomain: ""
+  # -- Claim with group memberships, e.g. "groups". Empty disables group mapping.
+  claimGroups: ""
+  # -- Public Keycloak client used by the WebUI (Keycloak has no Client ID
+  # Metadata Document support, so a static client id is required).
+  webuiClientId: stalwart-webui
+  # -- Extra values accepted in the token's `aud` claim. webuiClientId is always added.
+  acceptedAudiences: []
+  # -- Access for a token without a Stalwart scope: reject (Stalwart's default),
+  # interoperable (mail, contacts, calendars and files) or full. A webmail that
+  # signs in through its own Keycloak client, such as Bulwark, needs interoperable.
+  unscopedTokens: ""
+  # -- Accept JWT access tokens carrying ID-token claims (nonce/at_hash). Enable
+  # only if the server logs "Token carries ID token claims (nonce or at_hash)".
+  allowIdTokenClaims: false
+
+# TLS certificate for SMTP/IMAP (and the Ingress), issued by cert-manager and
+# mounted into the pod. The pods are restarted by stakater/reloader on renewal.
+tls:
+  enabled: true
+  # -- Mounted through stalwart.extraVolumes; set the same name there.
+  secretName: stalwart-tls
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt
+  # -- Extra SANs besides `hostname` and the Ingress hosts.
+  extraDnsNames: []
+
+# -- DNS records for external-dns, rendered into one DNSEndpoint: for example
+# SPF and DKIM. Needs external-dns with the crd source, and TXT in its managed
+# record types (README, DNS records).
+dnsEndpoints: []
+#  - dnsName: _spf.example.com
+#    recordType: TXT
+#    targets:
+#      - v=spf1 ip4:192.0.2.10 -all
+
+# -- Ingress for JMAP only (/jmap and /.well-known/jmap), rendered when hosts is
+# set. Put it on a webmail's host, so that the browser calls JMAP on the same
+# origin (README, JMAP for a webmail).
+jmapIngress:
+  ingressClassName: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+# Spam filter DNS blocklists to turn off, by rule name and variant (Ip, Domain,
+# Email, Url). Lists that hang or refuse queries from the cluster's resolver delay
+# every SMTP transaction by up to resolver timeout x attempts (10s by default).
+# multi.surbl.org answers SERVFAIL after about 8s through public resolvers.
+spamFilter:
+  disabledDnsbl:
+    - name: STWT_SURBL_DOMAIN
+      type: Domain
+
+# Declarative configuration: rendered into NDJSON and applied with
+# `stalwart-cli apply` by an Argo CD PostSync Job. Every operation is idempotent.
+plan:
+  enabled: true
+  image:
+    repository: stalwartlabs/cli
+    tag: 2.0.0
+  # -- Secret with STALWART_USER + STALWART_PASSWORD (e.g. the recovery admin),
+  # or STALWART_TOKEN (an API key), not both. Required when plan.enabled; the Job
+  # does not start until the Secret exists.
+  existingSecret: stalwart-admin
+  # -- Log level of the stdout tracer (kubectl logs).
+  logLevel: info
+  # -- Extra plan operations appended verbatim, one object per NDJSON line.
+  # See https://stalw.art/docs/management/cli/plan-format
+  extra: []
+  #  - {"@type": "upsert", "object": "Account", "matchOn": ["name"],
+  #     "value": {"acc-postmaster": {"@type": "User", "name": "postmaster", "domainId": "#dom-0"}}}
+
+# HelmForge stalwart chart. The render fails when a Secret name or the TLS mount
+# here no longer matches the values above.
+stalwart:
+  image:
+    tag: v1.3.0
+  persistence:
+    enabled: false
+  config:
+    source: existingConfigMap
+    existingConfigMap:
+      name: stalwart-config
+  statefulSetAnnotations:
+    reloader.stakater.com/auto: "true"
+  # Secret keys become variables named <prefix><key>, e.g. STALWART_DB_password.
+  # stalwart-recovery-admin holds STALWART_RECOVERY_ADMIN (README, Prerequisites).
+  extraEnvFrom:
+    - prefix: STALWART_DB_
+      secretRef:
+        name: stalwart-pgsql-app
+    - prefix: STALWART_REDIS_
+      secretRef:
+        name: stalwart-redis
+        optional: true
+    - prefix: STALWART_S3_
+      secretRef:
+        name: stalwart-s3
+        optional: true
+    - secretRef:
+        name: stalwart-recovery-admin
+        optional: true
+  extraVolumes:
+    - name: tls
+      secret:
+        secretName: stalwart-tls
+        optional: true
+    # The WebUI bundle unpacks to /tmp.
+    - name: tmp
+      emptyDir: {}
+  extraVolumeMounts:
+    - name: tls
+      mountPath: /etc/stalwart/tls
+      readOnly: true
+    - name: tmp
+      mountPath: /tmp
+  # Mail on 25, 465, 993 and 4190 only; the Ingress reaches the HTTP listener on 8080.
+  ports:
+    submission:
+      enabled: false
+    imap:
+      enabled: false
+    pop3:
+      enabled: false
+    pop3s:
+      enabled: false
+    https:
+      enabled: false
+  # Must keep the client IP for SPF/DNSBL/rate limits: externalTrafficPolicy:
+  # Local works with MetalLB and hostNetwork-like setups; behind a proxying LB
+  # (e.g. Hetzner LB), enable PROXY protocol on the LB and on the Stalwart
+  # listeners instead (README).
+  service:
+    mail:
+      type: LoadBalancer
+      externalTrafficPolicy: Local
+  # TLS terminates at the ingress.
+  ingress:
+    enabled: true
+    hosts:
+      - host: mail.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+            portName: management
+    tls:
+      - secretName: stalwart-tls
+        hosts:
+          - mail.example.com
+  pdb:
+    maxUnavailable: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi

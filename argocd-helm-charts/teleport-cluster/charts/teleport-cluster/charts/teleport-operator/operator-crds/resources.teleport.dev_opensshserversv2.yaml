@@ -1,6 +1,8 @@
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
+  annotations:
+    resources.teleport.dev/scoped: "true"
   name: teleportopensshserversv2.resources.teleport.dev
 spec:
   group: resources.teleport.dev
@@ -23,6 +25,10 @@ spec:
       jsonPath: .spec.addr
       name: Address
       type: string
+    - description: Resource's scope.
+      jsonPath: .scope
+      name: scope
+      type: string
     - description: The age of this resource
       jsonPath: .metadata.creationTimestamp
       name: Age
@@ -44,12 +50,43 @@ spec:
             type: string
           metadata:
             type: object
+          scope:
+            description: The advertized scope of the server which can not change once
+              assigned.
+            type: string
+            x-kubernetes-validations:
+            - message: Scope is immutable. To create the resource in a different scope
+                you must delete it first.
+              rule: self == oldSelf
           spec:
             description: OpenSSHServer resource definition v2 from Teleport
             properties:
               addr:
                 description: Addr is a host:port address where this server can be
                   reached.
+                type: string
+              bouncer_connection_mode:
+                description: How the bouncer authenticates to SSH servers reachable
+                  through a bouncer, "openssh" for OpenSSH certificates, "x509_ssh"
+                  for X.509 certificates. Required when bouncer_target is set, and
+                  only valid with it.
+                type: string
+              bouncer_known_hosts:
+                description: Optional host keys the bouncer trusts for SSH servers
+                  reachable through a bouncer. Depending on the connection mode they
+                  may be used as a fallback.
+                items:
+                  properties:
+                    ssh:
+                      description: An SSH public key in authorized_keys line form.
+                      type: string
+                  type: object
+                nullable: true
+                type: array
+              bouncer_target:
+                description: The host:port address the bouncer connects to for SSH
+                  servers reachable through a bouncer. Requires use_tunnel, bouncer_connection_mode,
+                  and a UUID as the resource name.
                 type: string
               cloud_metadata:
                 description: CloudMetadata contains info about the cloud instance
@@ -91,6 +128,13 @@ spec:
                   server represents a GitHub organization.
                 nullable: true
                 properties:
+                  allow_protocols:
+                    description: AllowProtocols is the list of allowed protocols (e.g.
+                      "ssh", "http").
+                    items:
+                      type: string
+                    nullable: true
+                    type: array
                   integration:
                     description: Integration is the integration that is associated
                       with this Server.
@@ -268,6 +312,10 @@ spec:
                 type: integer
             type: object
         type: object
+        x-kubernetes-validations:
+        - message: Scope is immutable. To create the resource in a different scope
+            you must delete it first.
+          rule: has(self.scope) == has(oldSelf.scope)
     served: true
     storage: true
     subresources:

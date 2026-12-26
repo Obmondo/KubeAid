@@ -15,13 +15,15 @@ Read our detailed guide on **[GitOps Drift Detection and Alerting](./gitops-drif
 
 ### Auto-scaling for all cloud Kubernetes clusters and easy scaling for physical servers
 
-We currently have working autoscale for Amazon Web Services (AWS).
+We currently have working autoscale for Amazon Web Services (AWS). On AKS, agent pools are scaled by AKS's
+built-in cluster autoscaler.
 
-**TODO:** Get autoscaling working for Azure Kubernetes Service (AKS) and Google Cloud Platform (GCP).
+KubeAid also supports the managed control planes on EKS and AKS: it can bootstrap and delete such clusters, and
+upgrades are done as a version bump in your GitOps repository.
 
-### Manage an ever-growing list of Open Source Kubernetes applications (see
+### Manage an ever-growing list of Open Source Kubernetes applications
 
-[`argocd-helm-charts`](../../argocd-helm-charts/) folder for a list)
+See the [`argocd-helm-charts`](../../argocd-helm-charts/) folder for the full list of applications.
 
 We use upstream Helm charts preferably - and use the Helm Umbrella pattern in ArgoCD - so the 'root' application,
 manages the rest of the applications in a cluster.
@@ -47,10 +49,6 @@ See our **[Prometheus Configuration Guide](./prometheus-configuration.md)** for 
 
 We currently have CI support for GitLab and GitHub Actions.
 
-**TODO:** Implement Robusta to automate handling of trivial tasks, like increasing size of a PVC (and running disk
-cleanup
-scripts first to try and avoid it), or scaling up instead.
-
 ### Regular application updates with security and bug fixes, ready to be issued to your cluster(s) at will
 
 We update this repository with updated versions of the applications, and improvements - which you will get automatically
@@ -64,14 +62,17 @@ can go view exact diff this update will cause on your cluster (`app diff`) or ju
 We maintain a copy of everything needed to set up your cluster (or do full recovery) in this repo, and run regular
 backups of PVCs.
 
-**TODO:** Maintain copy of all used Docker images and override images on all charts used to use that instead.
+Container images are redirected to your own Harbor registry by the `harbor-proxy-cache-mutate` Kyverno policy
+(shipped in the kyverno chart), which mutates image references at admission time - no per-chart image overrides
+needed. A fully disconnected install (every image pre-mirrored, with no upstream access at all) is on the
+[roadmap](../../ROADMAP.md).
 
 ### Cluster security
 
 Ensuring least privilege between applications in your clusters, via resource limits and per-namespace/per-pod
 firewalling.
 
-We use Calico and NetworkPolicy resources to firewall each pod, so they cannot access anything in the cluster that they
+We use Cilium and NetworkPolicy resources to firewall each pod, so they cannot access anything in the cluster that they
 do not need to.
 
 This protects against a pod compromise and WHEN we block traffic from a pod, it triggers an event in the namespace that
@@ -84,25 +85,27 @@ We use Velero to do regular backups of cluster and PVC data.
 
 On AWS we have snapshot scripts to do regular and quick PVC backups.
 
-**TODO:** Get live cluster migration working - hopefully Calico team will soon enable multi-cluster mesh - so we can get
-start writing it.
+**TODO:** Get live cluster migration working - for example built on Cilium's Cluster Mesh multi-cluster support.
 
 ### Major cluster upgrades, via a shadow Kubernetes setup utilising the recovery and live-migration features
 
-**TODO:** Get live cluster migration working - hopefully Calico team will soon enable multi-cluster mesh - so we can get
-start writing it.
+**TODO:** Get live cluster migration working - for example built on Cilium's Cluster Mesh multi-cluster support.
 
 ### Supply chain attack protection and discovery - and security scans of all software used in the clusters
 
-We currently store all Helm charts from upstream in the [KubeAid repository](https://github.com/Obmondo/KubeAid). Upon
-updates to newer versions, we generate a `git diff`, which we review for any unexpected changes. This means that we
-would ONLY be vulnerable to supply chain attacks when downloading charts, but we have CI comparing OUR copy of the
-charts in the version we run to the upstream chart repo version (which we download and diff regularly) - that way we
-will detect if anyone has changed the upstream chart code compared to the version we run - which could indicate a supply
-chain attack on the chart repo.
+We store all upstream Helm charts vendored in the [KubeAid repository](https://github.com/Obmondo/KubeAid). Chart
+updates arrive as a pull request whose `git diff` is reviewed for unexpected changes before merging, and clusters
+deploy from your own mirror — so what runs is exactly the code that was reviewed, never something fetched live from
+an upstream registry at deploy time. The window for a supply-chain attack is limited to the moment a chart update is
+downloaded, and the update diff review is the checkpoint that catches it.
 
-**TODO:** Add something like Threadmapper - to scan clusters for security issues
+Complementing this, in-cluster scanning ships as charts:
 
-**TODO:** Add detection of in-use Docker images in cluster and cache all in local registry
-
-**TODO:** Add vulnerability scanning of Docker images used
+- [trivy-operator](../../argocd-helm-charts/trivy-operator/README.md) with
+  [version-checker](../../argocd-helm-charts/version-checker/README.md) scans running images for vulnerabilities and
+  alerts when a fixable CVE has an upgrade available (`cluster.security.vulnerabilityScanning`).
+- [kubescape-operator](../../argocd-helm-charts/kubescape-operator/README.md) scans cluster configuration and
+  workloads for security issues.
+- [Harbor](../../argocd-helm-charts/harbor/README.md) with the
+  [kyverno](../../argocd-helm-charts/kyverno/README.md) proxy-cache policy caches in-use images in your own
+  registry, on clusters that deploy Harbor.

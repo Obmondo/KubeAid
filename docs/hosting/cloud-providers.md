@@ -13,16 +13,16 @@ All cloud providers require:
   with write access)
 - [Docker](https://www.docker.com/products/docker-desktop/) running locally
 
-## Install KubeAid CLI
+## Install ClusterAid
 
 ```bash
-KUBEAID_CLI_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/kubeaid-cli/releases/latest" | jq -r .tag_name)
+CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
 OS=$([ "$(uname -s)" = "Linux" ] && echo "linux" || echo "darwin")
 CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
 
-wget "https://github.com/Obmondo/kubeaid-cli/releases/download/${KUBEAID_CLI_VERSION}/kubeaid-cli-${KUBEAID_CLI_VERSION}-${OS}-${CPU_ARCHITECTURE}"
-sudo mv kubeaid-cli-${KUBEAID_CLI_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/kubeaid-cli
-sudo chmod +x /usr/local/bin/kubeaid-cli
+wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE}"
+sudo mv clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/clusteraid
+sudo chmod +x /usr/local/bin/clusteraid
 ```
 
 ---
@@ -47,30 +47,39 @@ Provisions a KubeAid-managed Kubernetes cluster in AWS with:
 ```bash
 aws ec2 create-key-pair \
   --key-name kubeaid-demo \
-  --query 'KeyMaterial' --output text --region <aws-region> > ./outputs/<cluster-name>.pem
+  --query 'KeyMaterial' --output text --region <aws-region> > ./<cluster-name>.pem
 ```
 
 ### AWS Setup
 
 ```bash
-# Generate configuration
-kubeaid-cli config generate aws
+# Generate configuration (interactive prompt; select aws when asked for a provider)
+clusteraid config generate
 
-# Edit outputs/configs/general.yaml and secrets.yaml
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
 
 # Bootstrap the cluster
-kubeaid-cli cluster bootstrap
+clusteraid cluster bootstrap --cluster-name <cluster>
 
 # Access the cluster
-export KUBECONFIG=./outputs/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
+
+### AWS EKS (managed control plane)
+
+Set `cloud.aws.eks: true` to get an AWS-managed (EKS) control plane instead of the self-managed
+CAPA one. `cluster bootstrap` and `cluster delete` work as above; `cluster upgrade` refuses on EKS
+clusters - bump `global.kubernetes.version` in the kubeaid-config repo's `values-capi-cluster.yaml`
+instead and let ArgoCD/CAPA roll the control plane and node-groups. `cluster recover` isn't
+supported yet for EKS. See [Pre-Configuration](../getting-started/pre-configuration.md#aws-eks-managed-control-plane)
+for the full field list.
 
 ### AWS Cleanup
 
 ```bash
-kubeaid-cli cluster delete main
-kubeaid-cli cluster delete management
+clusteraid cluster delete main --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 ---
@@ -109,31 +118,43 @@ Provisions a KubeAid-managed Kubernetes cluster in Azure with:
 ### Azure Setup
 
 ```bash
-# Generate configuration
-kubeaid-cli config generate azure
+# Generate configuration (interactive prompt; select azure when asked for a provider)
+clusteraid config generate
 
-# Edit outputs/configs/general.yaml and secrets.yaml
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
 
 # Bootstrap the cluster
-kubeaid-cli cluster bootstrap
+clusteraid cluster bootstrap --cluster-name <cluster>
 
 # Access the cluster
-export KUBECONFIG=./outputs/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
+### Azure AKS (managed control plane)
+
+Set `cloud.azure.aks: true` to get an Azure-managed (AKS) control plane instead of the self-managed
+CAPZ one. `cluster bootstrap` and `cluster delete` work as above; `cluster upgrade` refuses on AKS
+clusters - bump `global.kubernetes.version` in the kubeaid-config repo's `values-capi-cluster.yaml`
+instead and let ArgoCD/CAPZ roll the control plane and agent pools. `cluster recover` isn't
+supported yet for AKS. See [Pre-Configuration](../getting-started/pre-configuration.md#azure-aks-managed-control-plane)
+for the full field list.
+
 ### Azure Upgrade
 
+There are no `--new-k8s-version` / `--new-image-offer` flags. Edit `cluster.k8sVersion` (and the
+machine image fields) in `general.yaml`, then run:
+
 ```bash
-kubeaid-cli cluster upgrade --new-k8s-version v1.32.0
-# Add --new-image-offer for OS upgrade
+clusteraid cluster upgrade --cluster-name <cluster>
+# --skip-pr-workflow pushes changes directly instead of opening a PR
 ```
 
 ### Azure Cleanup
 
 ```bash
-kubeaid-cli cluster delete main
-kubeaid-cli cluster delete management
+clusteraid cluster delete main --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 ---
@@ -150,7 +171,9 @@ Hetzner supports three deployment modes:
 
 All modes include:
 
-- [Cilium](https://cilium.io) CNI in [kube-proxyless mode](https://cilium.io/use-cases/kube-proxy/)
+- [Cilium](https://cilium.io) CNI in [kube-proxyless mode](https://cilium.io/use-cases/kube-proxy/) with **VXLAN tunnel
+  routing** (pod traffic is encapsulated over the node network - no routes programmed in HCloud)
+- [CAPH](https://github.com/syself/cluster-api-provider-hetzner) **v1.1.14** with default OS image **Ubuntu 26.04**
 - GitOps with [ArgoCD](https://argoproj.github.io/cd/), [Sealed
   Secrets](https://github.com/bitnami-labs/sealed-secrets), [ClusterAPI](https://cluster-api.sigs.k8s.io)
 - Monitoring with [KubePrometheus](https://prometheus-operator.dev)
@@ -165,9 +188,10 @@ All modes include:
 #### HCloud Setup
 
 ```bash
-kubeaid-cli config generate hetzner hcloud
-# Edit outputs/configs/general.yaml and secrets.yaml
-kubeaid-cli cluster bootstrap
+# Interactive prompt; select hetzner, then hcloud, when asked
+clusteraid config generate
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
 ---
@@ -191,17 +215,22 @@ For each server:
 - **Level 1 SWRAID** across specified disk WWNs
 - **25G LVG** named `vg0` with 10G root volume
 
-Configure further via `diskLayoutSetupCommands`. Recommendations:
+Configure further via `installImage.vg0.{size,rootVolumeSize}` and `wipeDisks`. Recommendations:
 
 - Allocate HDDs/SSDs to **Ceph**
 - Allocate NVMes to a **ZPool** (mirror mode) for ContainerD, logs, and OpenEBS ZFS LocalPV
 
+> **Provider IDs:** Bare-metal nodes use the canonical `hrobot://<server-id>` provider-ID format (enabled
+> via the `capi.syself.com/use-hrobot-provider-id-for-baremetal` annotation on the HetznerCluster). This
+> aligns CAPH's Machine providerID with the upstream Hetzner CCM robot provider.
+
 #### Bare Metal Setup
 
 ```bash
-kubeaid-cli config generate hetzner bare-metal
-# Edit outputs/configs/general.yaml and secrets.yaml
-kubeaid-cli cluster bootstrap
+# Interactive prompt; select hetzner, then bare-metal, when asked
+clusteraid config generate
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
 ---
@@ -209,6 +238,30 @@ kubeaid-cli cluster bootstrap
 ### Hybrid Mode
 
 Combines HCloud control plane with mixed HCloud + Bare Metal workers.
+
+#### Hybrid Cloud Controller Manager (CCM) Architecture
+
+Hybrid clusters run **two CCM instances** from the same upstream chart, because the Hetzner CCM cannot
+enable its route controller (networking) and Robot bare-metal support at the same time:
+
+| CCM Instance | Purpose | Scope |
+| ------------ | ------- | ----- |
+| `ccm-hcloud` | Networking (`HCLOUD_NETWORK`), InternalIP assignment, LoadBalancers, routes | HCloud nodes only |
+| `ccm-hetzner` | Robot provider-ID (`hrobot://`), node lifecycle | Bare-metal nodes only (controllers: `cloud-node`, `cloud-node-lifecycle`) |
+
+The HCloud CCM provides the `InternalIP` for the private-only control-plane nodes - without it, the
+apiserver cannot reach the kubelet and control-plane scale-up stalls on etcd health checks. The robot
+CCM is scoped to `cloud-node` + `cloud-node-lifecycle` only so it does not fight `ccm-hcloud` over
+LoadBalancers.
+
+> **Pure HCloud or pure Bare Metal clusters** use a single CCM instance.
+
+#### Floating IPs on Control-Plane Nodes
+
+Control-plane nodes can bind HCloud **Floating IPs** via netplan for a stable public endpoint. The
+[hcloud-fip-controller](../../argocd-helm-charts/hcloud-fip-controller/README.md) chart handles IP
+failover across nodes (leader-elected, ~15 s failover). The node-side IP binding (cloud-init/netplan)
+is the operator's responsibility.
 
 #### Hybrid Prerequisites
 
@@ -218,9 +271,10 @@ Combines HCloud control plane with mixed HCloud + Bare Metal workers.
 #### Hybrid Setup
 
 ```bash
-kubeaid-cli config generate hetzner hybrid
-# Edit outputs/configs/general.yaml and secrets.yaml
-kubeaid-cli cluster bootstrap
+# Interactive prompt; select hetzner, then hybrid, when asked
+clusteraid config generate
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
 ---
@@ -230,8 +284,8 @@ kubeaid-cli cluster bootstrap
 All modes:
 
 ```bash
-kubeaid-cli cluster delete main
-kubeaid-cli cluster delete management
+clusteraid cluster delete main --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 ---
@@ -241,11 +295,11 @@ kubeaid-cli cluster delete management
 ### Access Cluster
 
 ```bash
-export KUBECONFIG=./outputs/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
-Logs are saved in `outputs/.log`. Access the ArgoCD and Grafana dashboards for monitoring.
+Logs are saved in `~/.config/clusteraid/<cluster>/logs`. Access the ArgoCD and Grafana dashboards for monitoring.
 
 ## See Also
 

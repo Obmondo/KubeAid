@@ -54,6 +54,7 @@ istio:
   segmentedRouting:
     enabled: false
     localSite: ''
+    headerName: x-ox-segment
     sites: []
     appsuitePaths:
     - "/api"
@@ -66,10 +67,14 @@ istio:
     - "/chronos"
     - "/preliminary"
     - "/userfeedback"
+    - "/account-recovery"
     - "/servlet"
     - "/realtime"
     - "/infostore"
     - "/webservices"
+    - "/scim/"
+    - "/prov/"
+    - "/mcp"
     davPaths:
     - "/"
     businessmobilityPaths:
@@ -130,6 +135,10 @@ ingress:
       enabled: true
       annotations: {}
       annotationMode: Add
+    rest-routes-account-recovery:
+      enabled: true
+      annotations: {}
+      annotationMode: Add
     static-routes-servlet:
       enabled: true
       annotations: {}
@@ -143,6 +152,18 @@ ingress:
       annotations: {}
       annotationMode: Add
     static-routes-webservices:
+      enabled: true
+      annotations: {}
+      annotationMode: Add
+    rest-routes-scim:
+      enabled: true
+      annotations: {}
+      annotationMode: Add
+    rest-routes-mcp:
+      enabled: true
+      annotations: {}
+      annotationMode: Add
+    rest-routes-provisioning:
       enabled: true
       annotations: {}
       annotationMode: Add
@@ -311,22 +332,22 @@ core-mw:
   createCommonEnv: false
   image:
     repository: appsuite/middleware
-    tag: 8.48.86
+    tag: 8.55.447
   update:
     image:
       repository: appsuite/middleware
-      tag: 8.48.86
+      tag: 8.55.447
     defaultRegistry: registry.open-xchange.com
     podAnnotations:
-      commit.open-xchange.com/core: e3210c94e5f482edd01c8ba14db1a355aa307929
-      commit.open-xchange.com/guard: bfd97ca54526c90a3b0a3af75605f2a810f76262
-      commit.open-xchange.com/office: d6ac1d69f55a79a0991951471a83239122bf2915
-      commit.open-xchange.com/weakforced: 7a3d63dfece8ba3fbfec8b9f2e0e60e47567d4bf
+      commit.open-xchange.com/core: 5259974b5fb6d8b6b1b7a9dff701968b5cc3dcc3
+      commit.open-xchange.com/guard: af7b26a92f2feea2a4a042d6b1a8e97c8c9e3257
+      commit.open-xchange.com/office: 0c72e135111575d7bc881c3a6db546b8a71195f7
+      commit.open-xchange.com/weakforced: 8d2574daa9dc8afb64a45027d1e49f4e58ae8b03
   podAnnotations:
-    commit.open-xchange.com/core: e3210c94e5f482edd01c8ba14db1a355aa307929
-    commit.open-xchange.com/guard: bfd97ca54526c90a3b0a3af75605f2a810f76262
-    commit.open-xchange.com/office: d6ac1d69f55a79a0991951471a83239122bf2915
-    commit.open-xchange.com/weakforced: 7a3d63dfece8ba3fbfec8b9f2e0e60e47567d4bf
+    commit.open-xchange.com/core: 5259974b5fb6d8b6b1b7a9dff701968b5cc3dcc3
+    commit.open-xchange.com/guard: af7b26a92f2feea2a4a042d6b1a8e97c8c9e3257
+    commit.open-xchange.com/office: 0c72e135111575d7bc881c3a6db546b8a71195f7
+    commit.open-xchange.com/weakforced: 8d2574daa9dc8afb64a45027d1e49f4e58ae8b03
   defaultRegistry: registry.open-xchange.com
   packages:
     status:
@@ -340,131 +361,140 @@ core-mw:
   gotenberg:
     image:
       repository: registry.open-xchange.com/appsuite/gotenberg
-      tag: 8.15.3
+      tag: 8.40.0
     podAnnotations: {}
   collabora-online:
     image:
       repository: registry.open-xchange.com/appsuite/collabora-online@sha256
-      tag: '0686d50956c3ef1baa44f91165186fcbe1663f98f298010058f12e39f6abab40'
+      tag: 808410e77b8695a35b93c7638fbba07c10cf0ba8307141b460248f18ab6e5c55
     podAnnotations: {}
+bookingservice:
+  enabled: false
+  image:
+    repository: appsuite/booking
+    tag: 0.8.2
+  defaultRegistry: registry.open-xchange.com
+  booking:
+    mysql:
+      host: ''
+      database: bookingdb
+      auth:
+        user: ''
+        password: ''
+    poll: {}
+  podAnnotations:
+    commit.open-xchange.com/booking: 912119b7bcf75b5bef2cb8695c568daefdef7b75
 core-user-guide:
   enabled: true
   image:
     repository: appsuite/core-user-guide
-    tag: 8.48.2468440163
+    tag: 8.55.3137861650
   podAnnotations:
-    commit.open-xchange.com/user-guide: 3f1e304bd3c88efbc078f782a3c38794c7061855
+    commit.open-xchange.com/user-guide: ff0e7af4ea76ce03b4bc465f06d937f372b93fc0
   defaultRegistry: registry.open-xchange.com
 core-cacheservice:
   enabled: true
   image:
     repository: appsuite/cacheservice
-    tag: 8.48.2120
+    tag: 8.55.2294
   podAnnotations:
-    commit.open-xchange.com/cacheservice: 4a412b688870d53be7f80a3a3a00609d0b8963da
+    commit.open-xchange.com/cacheservice: dd0e13ad28b90d1fb79dac83cc16626a12c145e0
   defaultRegistry: registry.open-xchange.com
 core-documentconverter:
   enabled: true
   createCommonEnv: false
   image:
     repository: appsuite/documentconverter
-    tag: 8.48.2083
+    tag: 8.55.2237
   podAnnotations:
-    commit.open-xchange.com/documentconverter: c0ea90926f408851836d5f1fa879fa7ef148c001
+    commit.open-xchange.com/documentconverter: 5ce3b48f3fbac60383e8bb2d31e375756d4c7f48
   defaultRegistry: registry.open-xchange.com
 core-documents-collaboration:
   enabled: true
   image:
     repository: appsuite/documents-collaboration
-    tag: 8.48.705
+    tag: 8.55.3102567531
   podAnnotations:
-    commit.open-xchange.com/documents-collaboration: f46ee71fad0536b9ce3d73868ce02db3d3887cfb
+    commit.open-xchange.com/documents-collaboration: 26d273770742b6d7f7fa399cecee752124227db7
   defaultRegistry: registry.open-xchange.com
 core-imageconverter:
   enabled: true
   createCommonEnv: false
   image:
     repository: appsuite/imageconverter
-    tag: 8.48.2582
+    tag: 8.55.2678
   podAnnotations:
-    commit.open-xchange.com/imageconverter: 1a6b681a9a8c19c752aa66accc35133c8ee97e36
+    commit.open-xchange.com/imageconverter: 651c11082ddebb0481c8e1a74c2ee1e0f93c7f09
   defaultRegistry: registry.open-xchange.com
 core-spellcheck:
   enabled: true
   image:
     repository: appsuite/spellcheck
-    tag: 8.48.1023
+    tag: 8.55.3078689418
   podAnnotations:
-    commit.open-xchange.com/spellcheck: 44069c90db1a839b2a47e4af037b515083ea2ad7
+    commit.open-xchange.com/spellchecker: 6935d8c8bad6ce5bca99d1cbf36add0df8ce8bb5
   defaultRegistry: registry.open-xchange.com
 office-web:
   enabled: true
   image:
     repository: appsuite/office-web
-    tag: 8.48.1797343
+    tag: 8.55.3142136798
   podAnnotations:
-    commit.open-xchange.com/office-web: 935e3f1989873a1dc21a845313aaeedee734f9fc
+    commit.open-xchange.com/office-web: d76e8f8e6d466e46e6764fbaa4803163bc08eadd
   defaultRegistry: registry.open-xchange.com
 office-user-guide:
   enabled: true
   image:
     repository: appsuite/office-user-guide
-    tag: 8.48.1797342
+    tag: 8.55.3094299751
   podAnnotations:
-    commit.open-xchange.com/office-user-guide: 777947e971e21130932828185551e03360689a43
+    commit.open-xchange.com/user-guide: 508847cac56edfbfc8b3ab6e22c6ac9ac67910e5
   defaultRegistry: registry.open-xchange.com
 core-ui:
   enabled: true
   image:
     repository: appsuite/core-ui
-    tag: 8.48.5
+    tag: 8.55.4
   podAnnotations:
-    commit.open-xchange.com/ui: 7b488939a506d64b7201c5b0b690d1b678dbd590
+    commit.open-xchange.com/ui: ba8d15a40018a818c97d153eb3426b4046c6a611
   defaultRegistry: registry.open-xchange.com
 core-ui-middleware:
   enabled: true
   image:
     repository: appsuite/core-ui-middleware
-    tag: 2.3.3
+    tag: 3.1.5
   podAnnotations:
-    commit.open-xchange.com/ui-service: d7e243e044b79f20cf1ff2ca46203538c89094e5
+    commit.open-xchange.com/ui-service: cef2bd01713654f13aef5c61fa799c2940114674
   existingConfigMap: "{{ .Release.Name }}-core-ui-middleware"
   defaultRegistry: registry.open-xchange.com
   redis:
     enabled: false
 extraUIManifestURLs: []
 overridableExtraUIManifestURLs: {}
-core-guidedtours:
-  enabled: true
-  image:
-    repository: appsuite/core-guidedtours
-    tag: 8.7.4
-  podAnnotations:
-    commit.open-xchange.com/guidedtours: 64d52474a6695de59c48ec792ba06760615e7ae9
-  defaultRegistry: registry.open-xchange.com
 guard-ui:
   enabled: true
   image:
     repository: appsuite/guard-ui
-    tag: 8.48.0
+    tag: 8.55.1
   podAnnotations:
-    commit.open-xchange.com/guard-ui: 99b5ab7144f5ecc3a036f7563f05146dea27837d
+    commit.open-xchange.com/guard-ui: 113d5bfd2af79b79e161179d2b17435d83bcf0d7
   defaultRegistry: registry.open-xchange.com
 core-drive-help:
   enabled: true
   image:
     repository: appsuite/core-drive-help
-    tag: 8.13.1471173
+    tag: 8.13.3103775248
   podAnnotations:
-    commit.open-xchange.com/core-drive-help: 32f82b52757e1e9fd03f68edf45f07019ae7e04a
+    commit.open-xchange.com/core-drive-help: 7188794031f9c07d76b11cfbb2120c49c7a5158e
+    commit.open-xchange.com/drive-help: 7188794031f9c07d76b11cfbb2120c49c7a5158e
   defaultRegistry: registry.open-xchange.com
 switchboard:
   enabled: true
   image:
     repository: appsuite/switchboard
-    tag: 5.3.2
+    tag: 5.4.5
   podAnnotations:
-    commit.open-xchange.com/switchboard: ea2b152ed4cdf499cb7071d1fda6c1ab9fd32478
+    commit.open-xchange.com/switchboard: b911618678ecff242c558d0bbad3a3d376527a3d
   defaultRegistry: registry.open-xchange.com
 extras:
   monitoring:
@@ -489,13 +519,13 @@ appsuite-toolkit:
   defaultRegistry: registry.open-xchange.com
   image:
     repository: appsuite/appsuite-toolkit
-    tag: 1.16.1781328
+    tag: 1.21.2120356
   mwctl:
     image:
       repository: appsuite/middleware-debug
-      tag: 2.0.1868825
+      tag: 2.0.3082893814
     defaultRegistry: registry.open-xchange.com
     podAnnotations:
-      commit.open-xchange.com/middleware-debug: add5352b6ac00aea6e59f9d26e8403a7ca415982
+      commit.open-xchange.com/middleware-debug: de51ca3dbd18e525fbfa81e66f4b80030b19abf1
   podAnnotations:
-    commit.open-xchange.com/appsuite-toolkit: 017faad1450f3fe6593778fdcf45ad0a46138dab
+    commit.open-xchange.com/appsuite-toolkit: e45e82a9c459e486cede223ba14b24133c660025

@@ -1,0 +1,245 @@
+{{- $components := fromYaml (include "components" .) }}
+{{- $s := fromYaml (include "fenceSelector.config" .) }}
+{{- if and $components.nodeAgent.enabled $s.enabled }}
+{{- if not (semverCompare ">=1.30.0-0" .Capabilities.KubeVersion.Version) }}
+{{- fail (printf "fenceSelector requires Kubernetes 1.30 or newer (admissionregistration.k8s.io/v1 ValidatingAdmissionPolicy); the target is %s" .Capabilities.KubeVersion.Version) }}
+{{- end }}
+{{- $writer := "f3-private-helm-writer" }}
+{{- $platform := "f3-private-helm-platform" }}
+{{- $observer := "f3-private-helm-observer" }}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: fenceselectorintents.kubescape.io
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+  annotations:
+    helm.sh/resource-policy: keep
+    meta.helm.sh/release-name: {{ .Release.Name | quote }}
+    meta.helm.sh/release-namespace: {{ .Release.Namespace | quote }}
+spec:
+  group: kubescape.io
+  names:
+    kind: FenceSelectorIntent
+    listKind: FenceSelectorIntentList
+    plural: fenceselectorintents
+    singular: fenceselectorintent
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    schema:
+      openAPIV3Schema:
+        type: object
+        required: ["spec"]
+        x-kubernetes-validations:
+        - rule: self.metadata.name == 'f3-preflight'
+          message: the only intent is f3-preflight
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            required: ["step", "phase", "prevDigest", "body", "signature", "bodySHA256", "mandate", "scope"]
+            x-kubernetes-validations:
+            - rule: "self.phase == ['', '', 'close', 'pause', 'stage', 'activate', 'register', 'reopen', 'dispatch', 'reclose'][self.step]"
+              message: phase must match step
+            - rule: "has(self.selector) == (self.step >= 3 && self.step <= 5)"
+              message: selector bytes are present exactly for pause, stage and activate
+            - rule: "!has(self.commit) || self.commit == self.step"
+              message: commit names the current step
+            properties:
+              step:
+                type: integer
+                minimum: 2
+                maximum: 9
+              phase:
+                type: string
+                enum: ["close", "pause", "stage", "activate", "register", "reopen", "dispatch", "reclose"]
+              prevDigest:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+              bodySHA256:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+              body:
+                type: string
+                format: byte
+                maxLength: 21848
+              signature:
+                type: string
+                format: byte
+                maxLength: 88
+              mandate:
+                type: string
+                format: byte
+                maxLength: 10924
+              scope:
+                type: string
+                format: byte
+                maxLength: 87384
+              selector:
+                type: string
+                format: byte
+                maxLength: 10924
+              commit:
+                type: integer
+                minimum: 2
+                maximum: 9
+          status:
+            type: object
+            properties:
+              appliedStep:
+                type: integer
+                minimum: 1
+                maximum: 9
+              appliedDigest:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+              selectorSHA256:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+              reservation:
+                type: string
+                enum: ["reserved", "confirmed", "refused"]
+              reservedStep:
+                type: integer
+                minimum: 2
+                maximum: 9
+              graphBirth:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+              bootID:
+                type: string
+                maxLength: 36
+              node:
+                type: string
+                maxLength: 253
+              retired:
+                type: boolean
+              observedGeneration:
+                type: integer
+                format: int64
+              message:
+                type: string
+                maxLength: 1024
+---
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: {{ printf "%s-fence-selector" .Values.nodeAgent.name }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.nodeAgent.name "tier" .Values.global.namespaceTier) | nindent 4 }}
+rules:
+- apiGroups: ["kubescape.io"]
+  resources: ["fenceselectorintents"]
+  resourceNames: ["f3-preflight"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["kubescape.io"]
+  resources: ["fenceselectorintents/status"]
+  resourceNames: ["f3-preflight"]
+  verbs: ["patch"]
+---
+kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: {{ printf "%s-fence-selector" .Values.nodeAgent.name }}
+  labels:
+    {{- include "kubescape-operator.labels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.nodeAgent.name "tier" .Values.global.namespaceTier) | nindent 4 }}
+subjects:
+- kind: ServiceAccount
+  name: {{ .Values.nodeAgent.name }}
+  namespace: {{ .Values.ksNamespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ printf "%s-fence-selector" .Values.nodeAgent.name }}
+---
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: f3-intent-writer
+rules:
+- apiGroups: ["kubescape.io"]
+  resources: ["fenceselectorintents"]
+  resourceNames: ["f3-preflight"]
+  verbs: ["patch"]
+---
+kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: f3-intent-writer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: User
+  name: {{ $writer }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: f3-intent-writer
+---
+# The original watches status for the two-phase handshake as the observer (design r2 04: observer reads, writer writes).
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: f3-intent-observer
+rules:
+- apiGroups: ["kubescape.io"]
+  resources: ["fenceselectorintents"]
+  resourceNames: ["f3-preflight"]
+  verbs: ["get", "list", "watch"]
+---
+kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: f3-intent-observer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: User
+  name: {{ $observer }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: f3-intent-observer
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: f3-intent-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["kubescape.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["fenceselectorintents", "fenceselectorintents/status"]
+  validations:
+  - expression: "request.operation != 'DELETE'"
+    message: fenceselectorintents are never deleted
+  - expression: "request.?subResource.orValue('') in ['', 'status']"
+    message: only the main resource and status are writable
+  - expression: "request.?name.orValue('') == 'f3-preflight'"
+    message: the only intent is f3-preflight
+  - expression: "request.operation != 'CREATE' || (request.?subResource.orValue('') == '' && request.userInfo.username == '{{ $platform }}')"
+    message: only the platform actor creates the intent
+  - expression: "request.operation != 'UPDATE' || request.?subResource.orValue('') != '' || request.userInfo.username == '{{ $writer }}'"
+    message: only the helm writer edits spec
+  - expression: "request.operation != 'UPDATE' || request.?subResource.orValue('') != 'status' || request.userInfo.username == '{{ $s.agentUser }}'"
+    message: only the node-agent service account edits status
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: f3-intent-guard-b
+spec:
+  policyName: f3-intent-guard
+  validationActions: ["Deny"]
+{{- end }}

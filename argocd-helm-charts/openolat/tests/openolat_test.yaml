@@ -1,0 +1,134 @@
+suite: openolat chart
+release:
+  name: openolat
+  namespace: openolat
+tests:
+  - it: runs one Tomcat with the Recreate strategy and reads the CNPG app secret
+    template: charts/openolat/templates/deployment.yaml
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - equal:
+          path: spec.template.spec.initContainers[0].env[3].valueFrom.secretKeyRef.name
+          value: openolat-pgsql-app
+      - equal:
+          path: spec.template.spec.initContainers[0].env[4].valueFrom.secretKeyRef.key
+          value: password
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: frentix/openolat:19.1.6
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: data
+            mountPath: /home/openolat/olatdata
+
+  - it: writes the public address, languages and database into olat.local.properties
+    template: charts/openolat/templates/configmap.yaml
+    set:
+      openolat.url.host: lms.example.com
+      openolat.url.port: 0
+      openolat.url.sslPort: 443
+      openolat.language.default: da
+      openolat.language.enabled: "da,en"
+      openolat.extraProperties:
+        smtp.user: mailer
+    asserts:
+      - matchRegex:
+          path: data["olat.local.properties.tpl"]
+          pattern: "server.domainname=lms.example.com\nserver.port=0\nserver.port.ssl=443\n"
+      - matchRegex:
+          path: data["olat.local.properties.tpl"]
+          pattern: "defaultlang=da\nenabledLanguages=da,en\nfallbacklang=en\n"
+      - matchRegex:
+          path: data["olat.local.properties.tpl"]
+          pattern: "db.host=openolat-pgsql-rw\n"
+      - matchRegex:
+          path: data["olat.local.properties.tpl"]
+          pattern: "smtp.user=mailer"
+      - matchRegex:
+          path: data["ROOT.xml.tpl"]
+          pattern: 'url="jdbc:postgresql://openolat-pgsql-rw:5432/openolat"'
+
+  - it: fails when the fallback language is not en or de
+    # The deployment renders the config map first (checksum annotation), so the error surfaces there.
+    template: charts/openolat/templates/deployment.yaml
+    set:
+      openolat.language.fallback: da
+    asserts:
+      - failedTemplate:
+          errorPattern: "openolat.language.fallback must be en or de"
+
+  - it: creates the data volume claim unless an existing claim is given
+    template: charts/openolat/templates/pvc.yaml
+    asserts:
+      - isKind:
+          of: PersistentVolumeClaim
+      - equal:
+          path: metadata.name
+          value: openolat-data
+      - equal:
+          path: spec.resources.requests.storage
+          value: 20Gi
+
+  - it: skips the claim when an existing claim is given
+    template: charts/openolat/templates/pvc.yaml
+    set:
+      openolat.persistence.existingClaim: my-data
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no ingress by default
+    template: charts/openolat/templates/ingress.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an ingress with TLS when enabled
+    template: charts/openolat/templates/ingress.yaml
+    set:
+      openolat.ingress.enabled: true
+      openolat.ingress.className: traefik
+      openolat.ingress.host: lms.example.com
+      openolat.ingress.tls.enabled: true
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: traefik
+      - equal:
+          path: spec.rules[0].host
+          value: lms.example.com
+      - equal:
+          path: spec.tls[0].secretName
+          value: openolat-tls
+
+  - it: fails when the ingress has no host
+    template: charts/openolat/templates/ingress.yaml
+    set:
+      openolat.ingress.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: ingress.host is required when ingress.enabled is true
+
+  - it: provisions the CNPG cluster with an openolat database and owner
+    template: charts/kubeaid-addons/templates/postgresql-cluster.yaml
+    documentSelector:
+      path: kind
+      value: Cluster
+    asserts:
+      - equal:
+          path: metadata.name
+          value: openolat-pgsql
+      - equal:
+          path: spec.bootstrap.initdb.database
+          value: openolat
+      - equal:
+          path: spec.bootstrap.initdb.owner
+          value: openolat

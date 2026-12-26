@@ -1,0 +1,179 @@
+kind: StatefulSet
+replicaCount: 1
+autocert:
+  enabled: false
+bootstrap:
+  enabled: false
+ca:
+  db:
+      enabled: true
+      persistent: false
+inject:
+  enabled: true
+  config:
+    files:
+      ca.json:
+        root: /home/step/certs/root_ca.crt
+        federateRoots: []
+        crt: /home/step/certs/intermediate_ca.crt
+        key: /home/step/secrets/intermediate_ca_key
+        address: 0.0.0.0:9000
+        dnsNames: ["ca.example.com","mysteprelease-step-certificates.default.svc.cluster.local","127.0.0.1"]
+        logger:
+          format: json
+        db:
+          type: badgerv2
+          dataSource: /home/step/db
+        authority:
+          claims:
+            minTLSCertDuration: 5m
+            maxTLSCertDuration: 24h
+            defaultTLSCertDuration: 24h
+            disableRenewal: false
+            minHostSSHCertDuration: 5m
+            maxHostSSHCertDuration: 1680h
+            defaultHostSSHCertDuration: 720h
+            minUserSSHCertDuration: 5m
+            maxUserSSHCertDuration: 24h
+            defaultUserSSHCertDuration: 24h
+          provisioners:
+            - type: ACME
+              name: acme
+              forceCN: true
+              claims: {}
+            - type: SSHPOP
+              name: sshpop
+              claims:
+                enableSSHCA: true
+            - type: JWK
+              name: admin
+              key: 
+                alg: "ES256"
+                crv: "P-256"
+                kid: "6zpwVY341LYdepEomeothkdK3OU3QgG4D2q9zyfap68"
+                kty: "EC"
+                use: "sig"
+                x: "M72F67zbatp81QsVjJZQt1Vt6fZJREuV8TkUS06ceZE"
+                'y': "ra2Wz7v-An8cIZFN2MvAMFk6FIEr4cgFPiQ3WM3HBMI"
+              encryptedKey: "eyJhbGciOiJQQkVTMi1IUzI1NitBMTI4S1ciLCJjdHkiOiJqd2sranNvbiIsImVuYyI6IkEyNTZHQ00iLCJwMmMiOjEwMDAwMCwicDJzIjoiZVdWQWpnck81T2REcVBtOE9URWZhUSJ9.-xiSVuFhifEcDc3H0V_JBWq08kJH4tmhDH6txarcCZ15m6V8KuxdVw.lxI3SP6jMFvrl-HF.P5ZQr2D0yqVBHoBSqbHdw_y55el2v_puk2iBZ8eDgRZJJ6IE49V7gwerrz1lcTx2okNFm12WwiMbweE-M8ltngmCVVYdk9JQAjl8_qGBMdDcjqElO6y6vbzrzss5TvhthMGN8z7QwUDjbCFF7T_Fj2p7BbEvmx931RybSkLrN9Spf_AaPbR276Qcp4Hhjq_dVmXsexdyx7d_cQU2HD1BglsuHgu297_a92OwCpkAIL7oDHH1dpaipPvdR07lFhIvRUetu2-zE3Zs4sNFRsQ40lm8vdcW3YP4YK85rwGfIdmSy8V7V40fopa3L-j-Njj5noZKnAEbk33n-Ktq1xw.oPDPySim2ZimYYfbzyFEIg"
+              claims:
+                enableSSHCA: true
+        tls:
+          cipherSuites:
+            - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
+            - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+            - TLS_AES_128_GCM_SHA256
+          minVersion: 1.2
+          maxVersion: 1.3
+          renegotiation: false
+      defaults.json:
+        ca-url: mysteprelease-step-certificates.default.svc.cluster.local
+        ca-config: /home/step/config/ca.json
+        fingerprint: d238d754fa899138f5498528332bd96568baef3e81bd1cdd036484fafd4a82b8
+        root: /home/step/certs/root_ca.crt
+    templates:
+      x509_leaf.tpl: |
+        {
+          "subject": {{ toJson .Subject }},
+          "sans": {{ toJson .SANs }},
+        {{- if typeIs "*rsa.PublicKey" .Insecure.CR.PublicKey }}
+          "keyUsage": ["keyEncipherment", "digitalSignature"],
+        {{- else }}
+          "keyUsage": ["digitalSignature"],
+        {{- end }}
+          "extKeyUsage": ["serverAuth", "clientAuth"]
+        }
+      ssh.tpl: |
+        {
+          "type": {{ toJson .Type }},
+          "keyId": {{ toJson .KeyID }},
+          "principals": {{ toJson .Principals }},
+          "extensions": {{ toJson .Extensions }},
+          "criticalOptions": {{ toJson .CriticalOptions }}
+        }
+  certificates:
+    intermediate_ca: |
+        -----BEGIN CERTIFICATE-----
+        MIIBoDCCAUagAwIBAgIQP8uyggbOrFKR2FZQSJ6kbDAKBggqhkjOPQQDAjAaMRgw
+        FgYDVQQDEw9leGFtcGxlLXJvb3QtY2EwHhcNMjMwMTIwMTg1MTI3WhcNMjUwMTI5
+        MTg1MTI3WjAiMSAwHgYDVQQDExdleGFtcGxlLWludGVybWVkaWF0ZS1jYTBZMBMG
+        ByqGSM49AgEGCCqGSM49AwEHA0IABODGToZA9lwT/QElwloKGLOJJuVl4rESPbmr
+        iMjyUb0XcabtrlxKnBH4xk7MJkkbNAsc3VV8GME7BvzqjDXr+WujZjBkMA4GA1Ud
+        DwEB/wQEAwIBBjASBgNVHRMBAf8ECDAGAQH/AgEBMB0GA1UdDgQWBBQgI8ffejCU
+        4bWXWDpCStOg6yNiWjAfBgNVHSMEGDAWgBQI60tppbTcF+ctdSnuo5twn6BwFjAK
+        BggqhkjOPQQDAgNIADBFAiAEFBV96qYIunS4f3eNlPYBNDxmEbi9e+Bd3P7yxOrI
+        PQIhAOdA/Mc5jNnW1EL65dKNPP1b33D1JL5v43LqT0hF3Gso
+        -----END CERTIFICATE-----
+    root_ca: |
+        -----BEGIN CERTIFICATE-----
+        MIIBeTCCAR6gAwIBAgIRAKgbRlRD+mlzbCdQymj8cbUwCgYIKoZIzj0EAwIwGjEY
+        MBYGA1UEAxMPZXhhbXBsZS1yb290LWNhMB4XDTIzMDEyMDE4NTEyN1oXDTI4MDIx
+        ODE4NTEyN1owGjEYMBYGA1UEAxMPZXhhbXBsZS1yb290LWNhMFkwEwYHKoZIzj0C
+        AQYIKoZIzj0DAQcDQgAEgEnPRfE8Ms0Y23GMYgSom8aNV2gPG9xUbohU2cghlunq
+        a1Nb19SiJ8lpz2d6ie/g4KGCz8Ys5TO4dHZDp5fLI6NFMEMwDgYDVR0PAQH/BAQD
+        AgEGMBIGA1UdEwEB/wQIMAYBAf8CAQEwHQYDVR0OBBYEFAjrS2mltNwX5y11Ke6j
+        m3CfoHAWMAoGCCqGSM49BAMCA0kAMEYCIQCHTEHorjssd1+1PVYNydR/nIJw93RM
+        65xwLbtXetpPxgIhAKeIAWi2PV6FDFB6k1ZLwWGrnxJCR018YGWevZcFTXLI
+        -----END CERTIFICATE-----
+    ssh_host_ca: "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHaqajO+PvqZ8Hjahwa8YGQ0CN0dk55IjxkkDM6f+J+N/7YCQ3FP10Hxq+6Fj1W/gTlp8OwLq+cpFIeC5EDBzfA= SSH Host Key"
+    ssh_user_ca: "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBOwMcdoAaFCnAldJbCcBPVu1eruF22OeBaO7BXr3OHmr6r3ZhlFHS6o44rchXrn7SQX/BY2xXee+JtvzDKGUCN0= SSH User Key"
+  secrets:
+    ca_password: "ZW1BbycnSEdxcTpXW34ofEtIQGdoUnJ6Q1pDSz4qXU1WJTpuZ2c+VXFbYyVJOHNAPXhtTkFDKiVZRHVDaFMxTw=="
+    provisioner_password: "OVlbNFQ5LHFaPCZ3ckQ3QUZ7WW8vYDMnLEhbIk48NC8qXVEpVFlLUmtOXWNLcGpBOnR4S2E9JF5od2RCfD4oSA=="
+    certificate_issuer:
+      enabled: false
+    x509:
+      enabled: true
+      intermediate_ca_key: |
+        -----BEGIN EC PRIVATE KEY-----
+        Proc-Type: 4,ENCRYPTED
+        DEK-Info: AES-256-CBC,5b7eba53e7dab33b47edcddc2432ac1c
+        
+        nhaUDl8rCVMwRLWGs2FSBcCDJ6FuaMg6fCepfwwNiSD4OwaB91T5PlnqaPScQLZj
+        aVzqdm1mrzSYUr0Y0tiXUKy5kamLU+eRl0p6PhYzUWFc2BbMRaZTBq+5ULHgMbmq
+        TEw0loP/VFFYcpcdKGfn1IyiazKz9BW9CUKPz+zGKHk=
+        -----END EC PRIVATE KEY-----
+      root_ca_key: |
+        -----BEGIN EC PRIVATE KEY-----
+        Proc-Type: 4,ENCRYPTED
+        DEK-Info: AES-256-CBC,674a8f21c5499aa69c5edf8847fff1fe
+        
+        LuLgFR6AU7QpJHtww72NXZ6WgHP2/gADpeovFdIJLcsWVnWa/xo6yh8ViZIGs6M1
+        BJOenUhWyuKq4RMTgylJhygtmT4/jJ+vpehKkylQnVRsnX89lKksmbrfcTAt1wpZ
+        VkL0qXBdDKgKNe9tYLYA7vKj1RY8iJjB5e046/t8p5M=
+        -----END EC PRIVATE KEY-----
+    ssh:
+      enabled: true
+      host_ca_key: |
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABC3FOGVs7
+        HiHjXUKfl2V0UUAAAAEAAAAAEAAABoAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlz
+        dHAyNTYAAABBBHaqajO+PvqZ8Hjahwa8YGQ0CN0dk55IjxkkDM6f+J+N/7YCQ3FP10Hxq+
+        6Fj1W/gTlp8OwLq+cpFIeC5EDBzfAAAACw7lLnbRUJevGLVSX1DaAWIJk8Q8hKbIotJhlZ
+        do4MUonk7URIoXZkP+Wrm5vAyycrio5zAx0yfW7XaG/yuQki7ff6mX7iUKhPBajKymzKDD
+        jp9MmjWuqW/xfegZr7e7bIR6rkIFdBNbzeq/Dcb7CL8pQYap8WA9yRQats8Joj1YohLtnj
+        H6NybTkPQ87yP3RXIbk44XKhEJ+hOy6Q8jZFpospfxwkRCuVE21eg/Tg0Eo=
+        -----END OPENSSH PRIVATE KEY-----
+      host_ca_password: "PSk0VU5hWllGSi1yI3FdVVIwNV1maFZsKjZBc3pJQEsiUThmYVlLT1dtcm5sVHooeVRPYFNMaCosdDdAWkpCZwo="
+      user_ca_key: |
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABDos6HuV5
+        MI0Vx+p9Wq6XecAAAAEAAAAAEAAABoAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlz
+        dHAyNTYAAABBBOwMcdoAaFCnAldJbCcBPVu1eruF22OeBaO7BXr3OHmr6r3ZhlFHS6o44r
+        chXrn7SQX/BY2xXee+JtvzDKGUCN0AAACwe85LNs+04LWl2olnoMUYeEk9WoiURc0Kthct
+        PBFb8qzoU4B8lt31IcPuzBlf1ZhvAwzxIfs3lUp4JyHupYv7/Oe/VHrNRCfUi4B+I7XuTv
+        0zFaAKGQQaabbccye8z9k3lXiGb5IA1ZzpWCtR/sjlqBfdfus3g9XQ0FKXa1J5+XR/+cBL
+        hSydcO5QJD/2lCyb66i2FweLd71Zyyb//BV8u2FIEKv8/W4Egy0oBooxakM=
+        -----END OPENSSH PRIVATE KEY-----
+      user_ca_password: "VkxGKlV6P34kSkp8JjYzJEY5QGM8VFAwWWsxP3tBOjFeMG1gcTxYeF5weEpkfnJTSyQxejtOTUM+TmYmfmNYUAo="
+service:
+  type: ClusterIP
+  port: 443
+  targetPort: 9000
+  nodePort: 32400
+ingress:
+  enabled: false
+  annotations: {}
+  hosts: []
+  tls: []
+

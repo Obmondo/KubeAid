@@ -1,5 +1,2232 @@
 # Change Log
 
+## 43.3.1  ![AppVersion: v3.8.2](https://img.shields.io/static/v1?label=AppVersion&message=v3.8.2&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-12-17
+
+* feat(hub): support traefik hub v3.21.16
+* chore(release): publish 43.3.1
+
+
+
+## 43.3.0  ![AppVersion: v3.8.2](https://img.shields.io/static/v1?label=AppVersion&message=v3.8.2&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-12-14
+
+* feat(serversTransport): ✨ support TLS options for HTTP and TCP servers transports
+* feat(deps): update traefik docker tag to v3.8.2
+* feat(core): ✨ support strictHTTPServersTransport
+* chore(release): 🚀 publish 43.3.0
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index c851356..ca96df6 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -143,6 +143,8 @@ core:  # @schema additionalProperties: false
+   defaultRuleSyntax: ""
+   # -- Disables the unsafe fallback to default TLS options on conflict, mitigating [GHSA-g55h-rg46-x9c5](https://github.com/traefik/traefik/security/advisories/GHSA-g55h-rg46-x9c5). Requires traefik v3.7.11+.
+   strictTLSOptions: false
++  # -- Puts routers in error instead of using the default TLS config on invalid servers transports. Requires traefik v3.7.22+ or v3.8.2+.
++  strictHTTPServersTransport: false
+ 
+ # Traefik experimental features
+ experimental:
+@@ -946,6 +948,27 @@ serversTransport:
+     # -- Timeout for transmitting a request to the proxied server (v3.8+). `0` disables it.
+     # @default -- 0s
+     writeTimeout:
++  # -- Cipher suites used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+.
++  cipherSuites: []
++  # -- Minimum TLS version used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+.
++  minVersion:  # @schema enum:["VersionTLS10", "VersionTLS11", "VersionTLS12", "VersionTLS13", null]; type:[string, null]
++  # -- Maximum TLS version used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+.
++  maxVersion:  # @schema enum:["VersionTLS10", "VersionTLS11", "VersionTLS12", "VersionTLS13", null]; type:[string, null]
++  # -- Key exchanges offered to backend servers. Requires traefik v3.7.22+ or v3.8.2+.
++  curvePreferences: []
++
++# @schema additionalProperties: false
++tcpServersTransport:
++  # @schema additionalProperties: false
++  tls:
++    # -- Cipher suites used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+.
++    cipherSuites: []
++    # -- Minimum TLS version used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+.
++    minVersion:  # @schema enum:["VersionTLS10", "VersionTLS11", "VersionTLS12", "VersionTLS13", null]; type:[string, null]
++    # -- Maximum TLS version used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+.
++    maxVersion:  # @schema enum:["VersionTLS10", "VersionTLS11", "VersionTLS12", "VersionTLS13", null]; type:[string, null]
++    # -- Key exchanges offered to TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+.
++    curvePreferences: []
+ 
+ # -- Additional arguments to be passed at Traefik's binary
+ # See [CLI Reference](https://docs.traefik.io/reference/static-configuration/cli/)
+```
+
+
+## 43.2.0  ![AppVersion: v3.8.1](https://img.shields.io/static/v1?label=AppVersion&message=v3.8.1&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-12-10
+
+* feat(plugins): support experimental.defaultRuntimeVersion
+* feat(plugins): support envs, mounts and fileMapping settings
+* feat(hub): 🚀 support traefik hub v3.21.15
+* feat(deps): update traefik docker tag to v3.8.1
+* feat(CRDs): ✨ add TLS options to ServersTransport and ServersTransportTCP
+* docs(rbac): IngressClass limit with namespaced RBAC
+* docs(providers): document how to reject all cross-provider references
+* docs(gateway): fix ListenerTLSConfig link in values
+* chore(release): 🚀 publish 43.2.0
+* chore(deps): update jnorwood/helm-docs docker tag to v1.15.1
+
+**Upgrade Notes**
+
+1. This release includes a CRD update. See chart [UPGRADING](https://github.com/traefik/traefik-helm-chart?tab=readme-ov-file#upgrading) instructions. ([#2161](https://github.com/traefik/traefik-helm-chart/pull/2161))
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 8e89351..c851356 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -148,6 +148,8 @@ core:  # @schema additionalProperties: false
+ experimental:
+   # -- Defines whether all plugins must be loaded successfully for Traefik to start
+   abortOnPluginFailure: false
++  # -- Yaegi version (`v1` or `v2`) for plugins whose manifest does not set `runtimeVersion`. Requires traefik v3.8.0+.
++  defaultRuntimeVersion:  # @schema enum:["v1", "v2", null]; type:[string, null]
+   fastProxy:
+     # -- Enables the FastProxy implementation.
+     enabled: false
+@@ -205,7 +207,7 @@ gateway:
+     #   protocol: HTTPS
+     #   # -- Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#fromnamespaces)
+     #   namespacePolicy:
+-    #   # -- Add certificates for TLS or HTTPS protocols. See [GatewayTLSConfig](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#gatewaytlsconfig)
++    #   # -- Add certificates for TLS or HTTPS protocols. See [ListenerTLSConfig](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#listenertlsconfig)
+     #   certificateRefs:
+     #   # -- TLS behavior for the TLS session initiated by the client. See [TLSModeType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#tlsmodetype).
+     #   mode:
+@@ -327,7 +329,7 @@ providers:
+     allowExternalNameServices: false
+     # -- Allows to return 503 when there are no endpoints available
+     allowEmptyServices: true
+-    # -- List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references. Requires traefik v3.7.1+.
++    # -- List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references. Requires traefik v3.7.1+. Set `[""]` to reject all (v3.7.21+, v3.8.1+).
+     crossProviderNamespaces: []
+     # -- Restricts the namespace where the cluster-wide TLSOption and TLSStore named `default` can be defined. When empty, any namespace is allowed. Requires traefik v3.7.11+.
+     defaultTLSResourcesNamespace: ""
+@@ -350,7 +352,7 @@ providers:
+     allowExternalNameServices: false
+     # -- Allows to return 503 when there are no endpoints available
+     allowEmptyServices: true
+-    # -- List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references. Requires traefik v3.7.1+.
++    # -- List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references. Requires traefik v3.7.1+. Set `[""]` to reject all (v3.7.21+, v3.8.1+).
+     crossProviderNamespaces: []
+     # -- Only for Traefik v3.0, Deprecated since v3.1. See [upstream documentation](https://doc.traefik.io/traefik/v3.0/providers/kubernetes-ingress/#disableingressclasslookup)
+     disableIngressClassLookup: false
+@@ -384,7 +386,7 @@ providers:
+   kubernetesGateway:
+     # -- Enable Traefik Gateway provider for Gateway API
+     enabled: false
+-    # -- List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references. Requires traefik v3.7.1+.
++    # -- List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references. Requires traefik v3.7.1+. Set `[""]` to reject all (v3.7.21+, v3.8.1+).
+     crossProviderNamespaces: []
+     # -- Toggles support for Experimental Channel resources. Required for TCPRoute before Proxy v3.8.
+     experimentalChannel: false
+@@ -1266,7 +1268,8 @@ rbac:  # @schema additionalProperties: false
+   # -- When set to true: <br />
+   # 1. It switches respectively the use of `ClusterRole` and `ClusterRoleBinding` to `Role` and `RoleBinding`.<br />
+   # 2. It adds `disableClusterScopeResources` on Ingress and CRD (Kubernetes) providers<br />
+-  # **NOTE**: `IngressClass`, `NodePortLB` and **Gateway** provider cannot be used with namespaced RBAC. <br />
++  # **NOTE**: `NodePortLB` and **Gateway** provider cannot be used with namespaced RBAC. <br />
++  # **NOTE**: Traefik cannot read `IngressClass`, so Ingresses with `spec.ingressClassName` are ignored. With the Ingress provider, use the `kubernetes.io/ingress.class: traefik` annotation instead. <br />
+   # **NOTE**: with Traefik Hub, a cluster-scoped `ValidatingAdmissionPolicy` is deployed by default but can be opt-out. See `hub.restrictSecretTypes`. <br />
+   # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-ingress/#opt-providers-kubernetesIngress-disableClusterScopeResources) for more details.
+   namespaced: false
+```
+
+
+## 43.1.0  ![AppVersion: v3.8.0](https://img.shields.io/static/v1?label=AppVersion&message=v3.8.0&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-12-04
+
+* feat(vks): add the VMware VKS add-on definition
+* chore(release): 🚀 publish 43.1.0
+
+
+
+## 43.0.1  ![AppVersion: v3.8.0](https://img.shields.io/static/v1?label=AppVersion&message=v3.8.0&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-12-04
+
+* fix(servicemonitor): only set jobLabel when configured
+* fix(rbac): only allow reading pods in the release namespace
+* fix(pdb): fail when minAvailable and maxUnavailable are both set
+* feat(hub): :rocket: support traefik hub v3.21.14
+* feat(CRDs): update Traefik Hub to v1.37.0
+* ci(renovate): stop updating test files
+* chore(release): 🚀 publish 43.0.1
+
+**Upgrade Notes**
+
+1. This release includes a CRD update. See chart [UPGRADING](https://github.com/traefik/traefik-helm-chart?tab=readme-ov-file#upgrading) instructions. ([#2132](https://github.com/traefik/traefik-helm-chart/pull/2132))
+2. **PodDisruptionBudget**: setting both `podDisruptionBudget.minAvailable` and `podDisruptionBudget.maxUnavailable` now fails. Keep only one. ([#2140](https://github.com/traefik/traefik-helm-chart/pull/2140))
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 698525a..8e89351 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -124,7 +124,9 @@ deployment:
+ # @default -- See _values.yaml_
+ podDisruptionBudget:  # @schema additionalProperties: false
+   enabled: false
++  # -- (string/int) Maximum number or percentage of pods that can be unavailable.
+   maxUnavailable:  # @schema type:[string, integer, null];minimum:0
++  # -- (string/int) Minimum number or percentage of pods that must stay available.
+   minAvailable:    # @schema type:[string, integer, null];minimum:0
+   # -- Set [unhealthy pod eviction policy](https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy). When unset, Kubernetes uses IfHealthyBudget.
+   unhealthyPodEvictionPolicy:  # @schema enum:[IfHealthyBudget, AlwaysAllow, null]; type:[string, null]
+@@ -721,6 +723,7 @@ metrics:
+       apiVersion: "monitoring.coreos.com/v1"
+       metricRelabelings: []
+       relabelings: []
++      # -- Name of a label on the scraped Service whose value is used as the Prometheus job label. Defaults to the Service name.
+       jobLabel: ""
+       interval: ""
+       honorLabels: false
+```
+
+
+## 43.0.0  ![AppVersion: v3.8.0](https://img.shields.io/static/v1?label=AppVersion&message=v3.8.0&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-11-24
+
+* refactor(chart)!: support only Proxy v3.7+ & Hub v3.21+
+* feat(pdb): support unhealthyPodEvictionPolicy
+* feat(gateway-api): add support for ListenerSets
+* feat(deps): update traefik docker tag to v3.8.0
+* docs(gateway): update Gateway API references to v1.7 (#2101)
+* fix(ports): add enabled option to ports (#2004)
+* chore: merge v42.4.3 into master for release v42.4.3
+* chore(release): publish 43.0.0
+
+**Upgrade Notes**
+
+1. This release includes a CRD update. See chart [UPGRADING](https://github.com/traefik/traefik-helm-chart?tab=readme-ov-file#upgrading) instructions and upstream [migration guide](https://doc.traefik.io/traefik/v3.7/migrate/v3/#v3710).
+2. This release supports **only** Traefik Proxy v3.7.0+ and Traefik Hub v3.21.0+. ([#2114](https://github.com/traefik/traefik-helm-chart/pull/2114))
+3. **Gateway API.** Before upgrading to Proxy v3.8, install the [Gateway API v1.7.0 CRDs](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.7.0) and update `TCPRoute` manifests to `gateway.networking.k8s.io/v1`. 
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 02a529a..698525a 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -126,6 +126,8 @@ podDisruptionBudget:  # @schema additionalProperties: false
+   enabled: false
+   maxUnavailable:  # @schema type:[string, integer, null];minimum:0
+   minAvailable:    # @schema type:[string, integer, null];minimum:0
++  # -- Set [unhealthy pod eviction policy](https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy). When unset, Kubernetes uses IfHealthyBudget.
++  unhealthyPodEvictionPolicy:  # @schema enum:[IfHealthyBudget, AlwaysAllow, null]; type:[string, null]
+ 
+ ingressClass:  # @schema additionalProperties: false
+   # -- Create a default IngressClass for Traefik
+@@ -175,16 +177,19 @@ gateway:
+   # -- Configure this Gateway as a [Default Gateway](https://kubernetes.io/blog/2025/11/06/gateway-api-v1-4/#introducing-default-gateways)
+   # by setting the `defaultScope` field (e.g. `All` or `Namespace`).
+   defaultScope:  # @schema enum:["All", "None", null]; type:[string, null]; default: null
++  # -- Namespaces allowed to attach [ListenerSets](https://gateway-api.sigs.k8s.io/guides/user-guides/listener-set/) to this Gateway (Traefik >= v3.8).
++  # The Gateway API default (`from: None`) rejects every ListenerSet. See [AllowedListeners](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#allowedlisteners).
++  allowedListeners:  # @schema type:[object, null]
+   listeners:
+     web:
+       # -- Port is the network port. Multiple listeners may use the same port, subject to the Listener compatibility rules.
+       # The port must match a port declared in ports section.
+       port: 8000
+-      # -- Optional hostname. See [Hostname](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#hostname)
++      # -- Optional hostname. See [Hostname](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#hostname)
+       hostname: ""
+-      # Specify expected protocol on this listener. See [ProtocolType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#protocoltype)
++      # Specify expected protocol on this listener. See [ProtocolType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#protocoltype)
+       protocol: HTTP
+-      # -- (object) Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#fromnamespaces)
++      # -- (object) Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#fromnamespaces)
+       namespacePolicy:  # @schema type:[object, null]
+     # websecure listener is disabled by default because certificateRefs needs to be added,
+     # or you may specify TLS protocol with Passthrough mode.
+@@ -192,15 +197,15 @@ gateway:
+     #   # -- Port is the network port. Multiple listeners may use the same port, subject to the Listener compatibility rules.
+     #   # The port must match a port declared in ports section.
+     #   port: 8443
+-    #   # -- Optional hostname. See [Hostname](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#hostname)
++    #   # -- Optional hostname. See [Hostname](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#hostname)
+     #   hostname:
+-    #   # Specify expected protocol on this listener See [ProtocolType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#protocoltype)
++    #   # Specify expected protocol on this listener See [ProtocolType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#protocoltype)
+     #   protocol: HTTPS
+-    #   # -- Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#fromnamespaces)
++    #   # -- Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#fromnamespaces)
+     #   namespacePolicy:
+-    #   # -- Add certificates for TLS or HTTPS protocols. See [GatewayTLSConfig](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#gatewaytlsconfig)
++    #   # -- Add certificates for TLS or HTTPS protocols. See [GatewayTLSConfig](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#gatewaytlsconfig)
+     #   certificateRefs:
+-    #   # -- TLS behavior for the TLS session initiated by the client. See [TLSModeType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#tlsmodetype).
++    #   # -- TLS behavior for the TLS session initiated by the client. See [TLSModeType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.7/spec/#tlsmodetype).
+     #   mode:
+ 
+ gatewayClass:  # @schema additionalProperties: false
+@@ -214,7 +219,7 @@ gatewayClass:  # @schema additionalProperties: false
+ api:  # @schema additionalProperties: false
+   # -- Enable the dashboard
+   dashboard: true
+-  # -- Custom name for the dashboard (v3.7+).
++  # -- Custom name for the dashboard.
+   dashboardName: ""  # @schema type:[string, null]
+   # -- (bool) Disable the advertisement from the dashboard.
+   disableDashboardAd:  # @schema type:[boolean, null]
+@@ -379,7 +384,7 @@ providers:
+     enabled: false
+     # -- List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references. Requires traefik v3.7.1+.
+     crossProviderNamespaces: []
+-    # -- Toggles support for Experimental Channel resources. Required for TCPRoute before Proxy v3.8 and TLSRoute before v3.7.
++    # -- Toggles support for Experimental Channel resources. Required for TCPRoute before Proxy v3.8.
+     experimentalChannel: false
+     # -- Array of namespaces to watch. If left empty, Traefik watches all namespaces. kubernetesGateway provider requires ClusterRole and as a consequence `rbac.namespaced` is not supported.
+     namespaces: []
+@@ -513,7 +518,7 @@ providers:
+     httpsEntryPoint: "websecure"
+     # @schema additionalProperties: false
+     modsec:
+-      # -- Enable ModSec engine. Requires Traefik Hub >= v3.20.0-ea.8.
++      # -- Enable ModSec engine. Requires Traefik Hub.
+       enabled: false
+       # -- Enable OWASP Core Rules.
+       owaspCoreRules: false
+@@ -625,7 +630,7 @@ accessLog:
+     minDuration: ""
+   # -- Enables accessLogs for internal resources. Default: false.
+   addInternals: false
+-  # -- Enables access log output alongside OTLP (v3.7+).
++  # -- Enables access log output alongside OTLP.
+   dualOutput: false
+   fields:
+     # -- Set default mode for fields.names
+@@ -900,7 +905,7 @@ global:
+   # -- Please take time to consider whether or not you wish to share anonymous data with us
+   # See https://doc.traefik.io/traefik/contributing/data-collection/
+   sendAnonymousUsage: false
+-  # -- Disable appending RemoteAddr to X-Forwarded-For header globally (v3.7+).
++  # -- Disable appending RemoteAddr to X-Forwarded-For header globally.
+   notAppendXForwardedFor: false
+   # -- Default strategy for request headers with non-alphanumeric characters in their names, applied to entry points without their own `http.aliasHeadersStrategy` or `http.underscoreHeadersStrategy` (v3.7.17+).
+   # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#aliasheadersstrategy)
+@@ -954,6 +959,8 @@ envFrom: []
+ ports:
+   # @schema additionalProperties: false
+   traefik:
++    # -- Set to false to disable this entryPoint
++    enabled: true
+     port: 8080
+     # -- (int) Use hostPort if set.
+     hostPort:  # @schema type:[integer, null]; minimum:0
+@@ -984,6 +991,8 @@ ports:
+       # -- Defines the tracing verbosity level for routers attached to this EntryPoint.
+       traceVerbosity:  # @schema enum:[minimal, detailed, null]; type:[string, null]; default: minimal
+   web:
++    # -- Set to false to disable this entryPoint
++    enabled: true
+     # -- (bool) Enable this entrypoint as a default entrypoint. When a service doesn't explicitly set an entrypoint it will only use this entrypoint.
+     asDefault:  # @schema type: [boolean, null]; default: null
+     port: 8000
+@@ -1011,7 +1020,7 @@ ports:
+       # -- Trust forwarded headers information (X-Forwarded-*).
+       trustedIPs: []
+       insecure: false
+-      # -- Disable appending RemoteAddr to X-Forwarded-For header (v3.7+).
++      # -- Disable appending RemoteAddr to X-Forwarded-For header.
+       notAppendXForwardedFor: false
+       # -- (bool) Add the X-Forwarded-Scheme and X-Scheme headers (v3.8+).
+       addXForwardedSchemeHeaders:  # @schema type:[boolean, null]
+@@ -1046,6 +1055,8 @@ ports:
+       # -- Defines the tracing verbosity level for this entryPoint.
+       traceVerbosity:  # @schema enum:[minimal, detailed, null]; type:[string, null]; default: minimal
+   websecure:
++    # -- Set to false to disable this entryPoint
++    enabled: true
+     ## -- Enable this entrypoint as a default entrypoint. When a service doesn't explicitly set an entrypoint it will only use this entrypoint.
+     # asDefault: true
+     port: 8443
+@@ -1110,7 +1121,7 @@ ports:
+         # -- Trust forwarded headers information (X-Forwarded-*).
+       trustedIPs: []
+       insecure: false
+-      # -- Disable appending RemoteAddr to X-Forwarded-For header (v3.7+).
++      # -- Disable appending RemoteAddr to X-Forwarded-For header.
+       notAppendXForwardedFor: false
+       # -- (bool) Add the X-Forwarded-Scheme and X-Scheme headers (v3.8+).
+       addXForwardedSchemeHeaders:  # @schema type:[boolean, null]
+@@ -1142,6 +1153,8 @@ ports:
+       # -- Defines the tracing verbosity level for this entryPoint.
+       traceVerbosity:  # @schema enum:[minimal, detailed, null]; type:[string, null]; default: minimal
+   metrics:
++    # -- Set to false to disable this entryPoint
++    enabled: true
+     # -- When using hostNetwork, use another port to avoid conflict with node exporter:
+     # https://github.com/prometheus/prometheus/wiki/Default-port-allocations
+     port: 9100
+@@ -1344,8 +1357,7 @@ fullnameOverride: ""
+ 
+ # Traefik Hub configuration. See https://doc.traefik.io/traefik-hub/
+ hub:  # @schema additionalProperties: false
+-  # -- (bool) Install Traefik Hub. Without `hub.token`, it runs in proxy mode: a drop-in Traefik
+-  # Proxy, which requires Traefik Hub >= v3.21.0-ea.
++  # -- (bool) Install Traefik Hub. Without `hub.token`, it runs in proxy mode: a drop-in Traefik Proxy.
+   # @default -- `true` when `hub.token` is set
+   enabled:  # @schema type:[boolean, null]
+   # -- Name of `Secret` with key 'token' set to a valid license token.
+@@ -1354,7 +1366,7 @@ hub:  # @schema additionalProperties: false
+   # -- Mount path for token secret.
+   tokenMountPath: "/etc/secrets"
+   # -- Use the hardened image variant. It appends `-hardened` to the tag and defaults the image
+-  # to `registry.traefik.io/traefik-hub`. Requires `hub.enabled` and Traefik Hub >= v3.21.0-ea.
++  # to `registry.traefik.io/traefik-hub`. Requires `hub.enabled`.
+   hardened: false
+   # -- (bool) Disables all external network connections.
+   offline:  # @schema type:[boolean, null]
+@@ -1719,7 +1731,7 @@ hub:  # @schema additionalProperties: false
+ 
+   # @schema additionalProperties: false
+   # -- Tamper-evident transparency logs. It's enabled as soon as a `driver` is configured.
+-  # Requires a valid license token and Traefik Hub >= v3.21.
++  # Requires a valid license token.
+   # @default -- See _values.yaml_
+   transparencyLogs:
+     # @schema additionalProperties: false
+```
+
+
+## 42.4.3  ![AppVersion: v3.7.20](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.20&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-11-24
+
+* feat(deps): update traefik docker tag to v3.7.20
+* chore(release): publish 42.4.3
+
+
+
+## 42.4.2  ![AppVersion: v3.7.19](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.19&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-11-23
+
+* fix(ports): only use hostIP for entrypoint binding with hostNetwork
+* fix(labels): keep the chart version out of the pod labels
+* feat(hub): :rocket: support traefik hub v3.21.13
+* chore(release): 🚀 publish 42.4.2
+
+**Upgrade Notes**
+
+1. **Pod labels**: `helm.sh/chart` is removed from pods. Pod selectors on `helm.sh/chart` must use `app.kubernetes.io/name` and `app.kubernetes.io/instance` instead, with PR https://github.com/traefik/traefik-helm-chart/pull/2075.
+2. **hostIP**: `ports.<name>.hostIP` binds the entrypoint and probes only with `hostNetwork` enabled, with PR https://github.com/traefik/traefik-helm-chart/pull/2110.
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 8e5f521..02a529a 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -40,7 +40,7 @@ deployment:
+   # @default -- `ports.traefik.port`
+   healthchecksPort:  # @schema type:[string, integer, null]; minimum:0
+   # -- Override the liveness/readiness host. Useful for getting ping to respond on non-default entryPoint.
+-  # @default -- `ports.traefik.hostIP` if set, otherwise Pod IP
++  # @default -- `ports.traefik.hostIP` when `hostNetwork` is enabled and set, otherwise Pod IP
+   healthchecksHost: ""
+   # -- Override the liveness/readiness scheme. Useful for getting ping to
+   # respond on websecure entryPoint.
+@@ -957,10 +957,9 @@ ports:
+     port: 8080
+     # -- (int) Use hostPort if set.
+     hostPort:  # @schema type:[integer, null]; minimum:0
+-    # -- Use hostIP if set. If not set, Kubernetes will default to 0.0.0.0, which
+-    # means it's listening on all your interfaces and all your IPs. You may want
+-    # to set this value if you need traefik to listen on specific interface
+-    # only.
++    # -- With hostNetwork enabled, bind Traefik's entrypoint listener to this IP.
++    # Otherwise, only set the Kubernetes container port's hostIP field (typically
++    # with hostPort); Traefik listens on all pod interfaces.
+     hostIP:  # @schema type:[string, null]
+ 
+     # Defines whether the port is exposed if service.type is LoadBalancer or
+```
+
+
+## 42.4.1  ![AppVersion: v3.7.19](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.19&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-11-17
+
+* fix(poddisruptionbudget): keep minAvailable and maxUnavailable when set to 0
+* fix(daemonset): keep revisionHistoryLimit when set to 0
+* feat(hub): :rocket: support traefik hub v3.21.12
+* feat(deps): update traefik docker tag to v3.7.19
+* chore(release): publish 42.4.1
+* chore(deps): update github actions
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 2305126..8e5f521 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -1274,7 +1274,7 @@ serviceAccountAnnotations: {}
+ resources: {}
+ 
+ # -- This example pod anti-affinity forces the scheduler to put traefik pods
+-# -- on nodes where no other traefik pods are scheduled.
++# on nodes where no other traefik pods are scheduled.
+ # It should be used when hostNetwork: true to prevent port conflicts
+ affinity: {}
+ #  podAntiAffinity:
+```
+
+
+## 42.4.0  ![AppVersion: v3.7.18](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.18&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-11-12
+
+* test(unittest): replace vacuous notMatchRegexRaw asserts on deployment templates
+* test(hub): 🚨 drop Proxy version gate tests duplicated for Hub
+* style(values): use empty values for nil defaults
+* fix(hub): :bug: stop rendering hard-coded hub provider defaults
+* fix(hub): :bug: stop rendering default insecureSkipVerify on hub providers
+* feat(serverstransport): :sparkles: add forwardingTimeouts readTimeout and writeTimeout values
+* feat(ports): keep accepting requests for 5s on shutdown by default
+* feat(ingress-nginx): :sparkles: add disableNonTLSRouters value
+* feat(ingress): :sparkles: add reportNodeInternalIPs value
+* feat(hub): :sparkles: support VMware vCenter provider
+* feat(hub): :sparkles: add nutanixPrismCentral tenantName value
+* feat(hub): :rocket: support traefik hub v3.22.0-ea.1
+* feat(hub): :rocket: support traefik hub v3.21.11 and v3.22.0-ea.2
+* feat(global): add imageRegistry value
+* feat(gateway): :sparkles: add retryMaxRequestBodyBytes value
+* feat(entrypoints): :sparkles: add forwardedHeaders.addXForwardedSchemeHeaders value
+* feat(deps): update traefik docker tag to v3.7.18
+* feat(deployment): allow templating the additionalVolumes configuration
+* feat(CRDs): update for Traefik Hub v3.22
+* chore(release): publish 42.4.0
+
+**Upgrade Notes**
+
+1. **Graceful shutdown**: `ports.web` and `ports.websecure` now keep accepting requests for 5s after SIGTERM (`transport.lifeCycle.requestAcceptGraceTimeout: 5s`), so Kubernetes can remove the pod from Service endpoints before new requests stop. Pod termination takes 5s longer. Set it to `0` to restore the previous behavior, with PR https://github.com/traefik/traefik-helm-chart/pull/2083.
+2. **Traefik Hub v3.22 CRDs**: Helm does not upgrade CRDs. Apply them before using Hub v3.22.0-ea.2.
+3. **Gateway API**: Proxy v3.8.0-rc.1 and Hub v3.22.0-ea.2 need Gateway API v1.7.0 CRDs. Proxy v3.7.18 and Hub v3.21.11 stay on v1.6.3.
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 9aac9ac..2305126 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -3,7 +3,7 @@
+ # Declare variables to be passed into templates
+ 
+ image:  # @schema additionalProperties: false
+-  # -- Traefik image host registry. Defaults to `docker.io` for Traefik Proxy and `ghcr.io` for Traefik Hub (when `hub.enabled` is true).
++  # -- Traefik image host registry. Defaults to `global.imageRegistry` when set, otherwise `docker.io` for Traefik Proxy and `ghcr.io` for Traefik Hub (when `hub.enabled` is true).
+   registry:  # @schema type:[string, null]
+   # -- Traefik image repository. Defaults to `traefik` for Traefik Proxy and `traefik/traefik-hub` for Traefik Hub (when `hub.enabled` is true).
+   repository:  # @schema type:[string, null]
+@@ -70,7 +70,8 @@ deployment:
+   #   volumeMounts:
+   #     - name: dsdsocket
+   #       mountPath: /socket
+-  # -- Additional volumes available for use with initContainers and additionalContainers
++  # -- Additional volumes available for use with initContainers and additionalContainers.
++  # It supports templating. One can set it with values like name: '{{ .Release.Name }}-config'
+   additionalVolumes: []
+   # - name: dsdsocket
+   #   hostPath:
+@@ -173,7 +174,7 @@ gateway:
+   infrastructure: {}
+   # -- Configure this Gateway as a [Default Gateway](https://kubernetes.io/blog/2025/11/06/gateway-api-v1-4/#introducing-default-gateways)
+   # by setting the `defaultScope` field (e.g. `All` or `Namespace`).
+-  defaultScope: null  # @schema enum:["All", "None", null]; type:[string, null]; default: null
++  defaultScope:  # @schema enum:["All", "None", null]; type:[string, null]; default: null
+   listeners:
+     web:
+       # -- Port is the network port. Multiple listeners may use the same port, subject to the Listener compatibility rules.
+@@ -369,6 +370,8 @@ providers:
+     nativeLBByDefault: false
+     # -- Defines whether to make prefix matching strictly comply with the Kubernetes Ingress specification.
+     strictPrefixMatching: false
++    # -- (bool) Report node internal IPs in Ingress status (v3.8+). When true, it replaces publishedService and cannot be used with ingressEndpoint or rbac.namespaced.
++    reportNodeInternalIPs:  # @schema type:[boolean, null]
+ 
+   # @schema additionalProperties: false
+   kubernetesGateway:
+@@ -395,6 +398,8 @@ providers:
+     qps:  # @schema type:[integer, null]
+     # -- (int) Maximum burst of requests to the Kubernetes API server (v3.7.3+). Defaults to 100.
+     burst:  # @schema type:[integer, null]
++    # -- (int) Maximum request body size in bytes buffered for HTTPRoute retries. A negative value disables the limit (v3.8+). Defaults to 2097152.
++    retryMaxRequestBodyBytes:  # @schema type:[integer, null]
+     statusAddress:
+       # -- This IP will get copied to the Gateway status.addresses, and currently only supports one IP value (IPv4 or IPv6).
+       ip: ""
+@@ -454,13 +459,13 @@ providers:
+     # -- Kubernetes bearer token (not needed for in-cluster client). It accepts either a token value or a file path to the token
+     token: ""
+     # -- (bool) Defines whether to enable request buffering (default: false)
+-    proxyRequestBuffering: null  # @schema type:[boolean, null]
++    proxyRequestBuffering:  # @schema type:[boolean, null]
+     # -- (int) Default buffer size for reading client request body in bytes (default: 16384)
+     clientBodyBufferSize:  # @schema type:[integer, null]
+     # -- (int) Default maximum size of a client request body in bytes (default: 1048576)
+     proxyBodySize:  # @schema type:[integer, null]
+     # -- (bool) Defines whether to enable response buffering (default: false)
+-    proxyBuffering: null  # @schema type:[boolean, null]
++    proxyBuffering:  # @schema type:[boolean, null]
+     # -- (int) Default buffer size for reading the response body in bytes (default: 8192)
+     proxyBufferSize:  # @schema type:[integer, null]
+     # -- (int) Default number of buffers for reading a response (default: 4)
+@@ -482,7 +487,7 @@ providers:
+     # -- (int) Defines the idle timeout for keep-alive connections to upstream servers. Unitless, in seconds (default: 60)
+     upstreamKeepaliveTimeout:  # @schema type:[integer, null]
+     # -- (bool) Allow Ingress to reference resources (e.g. ConfigMaps, Secrets) in different namespaces (default: false)
+-    allowCrossNamespaceResources: null  # @schema type:[boolean, null]
++    allowCrossNamespaceResources:  # @schema type:[boolean, null]
+     # -- List of allowed response headers inside the custom headers annotations
+     globalAllowedResponseHeaders: []
+     # -- URL to the service that provides authentication for all the locations. Per ingress auth-url annotation has precedence over this option.
+@@ -497,11 +502,13 @@ providers:
+       # -- IPv6 subnet size used to group IPv6 addresses when checking the allow list. 0 disables subnet grouping.
+       ipv6Subnet: 0
+     # -- (bool) Enables parsing and adding -snippet annotations/directives (default: false)
+-    allowSnippetAnnotations: null  # @schema type:[boolean, null]
++    allowSnippetAnnotations:  # @schema type:[boolean, null]
+     # -- (bool) Defines whether to reject the entire ingress when any path contains regex characters and pathType is Prefix or Exact (default: true)
+-    strictValidatePathType: null  # @schema type:[boolean, null]
++    strictValidatePathType:  # @schema type:[boolean, null]
+     # -- Defines the EntryPoint to use for HTTP requests
+     httpEntryPoint: "web"
++    # -- (bool) Disables the creation of non-TLS routers for Ingress resources (v3.8+). When true, httpEntryPoint is not set (default: false)
++    disableNonTLSRouters:  # @schema type:[boolean, null]
+     # -- Defines the EntryPoint to use for HTTPS requests
+     httpsEntryPoint: "websecure"
+     # @schema additionalProperties: false
+@@ -898,6 +905,8 @@ global:
+   # -- Default strategy for request headers with non-alphanumeric characters in their names, applied to entry points without their own `http.aliasHeadersStrategy` or `http.underscoreHeadersStrategy` (v3.7.17+).
+   # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#aliasheadersstrategy)
+   aliasHeadersStrategy:  # @schema enum:[keep, delete, reject, null]; type:[string, null]
++  # -- Registry for the Traefik image, e.g. a mirror. `image.registry` takes precedence over it. Leave empty to keep the default registry.
++  imageRegistry: ""  # @schema type:[string, null]
+   # -- Pull secrets for fetching traefik container image when `deployment.imagePullSecrets` and `imagePullSecrets` are empty
+   imagePullSecrets: []
+   # -- Required for Azure Marketplace integration.
+@@ -915,6 +924,19 @@ global:
+         tag: latest
+         registry: ghcr.io/traefik
+ 
++# @schema additionalProperties: false
++serversTransport:
++  # @schema additionalProperties: false
++  forwardingTimeouts:
++    # @schema type:[string, integer, null]
++    # -- Timeout for reading a response from the proxied server (v3.8+). `0` disables it.
++    # @default -- 0s
++    readTimeout:
++    # @schema type:[string, integer, null]
++    # -- Timeout for transmitting a request to the proxied server (v3.8+). `0` disables it.
++    # @default -- 0s
++    writeTimeout:
++
+ # -- Additional arguments to be passed at Traefik's binary
+ # See [CLI Reference](https://docs.traefik.io/reference/static-configuration/cli/)
+ # Use curly braces to pass values: `helm install --set="additionalArguments={--providers.kubernetesingress.ingressclass=traefik-internal,--log.level=DEBUG}"`
+@@ -992,6 +1014,8 @@ ports:
+       insecure: false
+       # -- Disable appending RemoteAddr to X-Forwarded-For header (v3.7+).
+       notAppendXForwardedFor: false
++      # -- (bool) Add the X-Forwarded-Scheme and X-Scheme headers (v3.8+).
++      addXForwardedSchemeHeaders:  # @schema type:[boolean, null]
+     proxyProtocol:
+       # -- Enable the Proxy Protocol header parsing for the entry point
+       trustedIPs: []
+@@ -1004,7 +1028,9 @@ ports:
+         writeTimeout:  # @schema type:[string, integer, null]
+         idleTimeout:   # @schema type:[string, integer, null]
+       lifeCycle:
+-        requestAcceptGraceTimeout:  # @schema type:[string, integer, null]
++        # -- Keep accepting requests this long after SIGTERM, while Kubernetes removes the pod from Service endpoints.
++        # Avoids connection errors during rollouts. Set to 0 to stop accepting immediately.
++        requestAcceptGraceTimeout: 5s  # @schema type:[string, integer, null]
+         graceTimeOut:               # @schema type:[string, integer, null]
+       keepAliveMaxRequests:         # @schema type:[integer, null]; minimum:0
+       keepAliveMaxTime:             # @schema type:[string, integer, null]
+@@ -1087,6 +1113,8 @@ ports:
+       insecure: false
+       # -- Disable appending RemoteAddr to X-Forwarded-For header (v3.7+).
+       notAppendXForwardedFor: false
++      # -- (bool) Add the X-Forwarded-Scheme and X-Scheme headers (v3.8+).
++      addXForwardedSchemeHeaders:  # @schema type:[boolean, null]
+     proxyProtocol:
+       # -- Enable the Proxy Protocol header parsing for the entry point
+       trustedIPs: []
+@@ -1099,7 +1127,9 @@ ports:
+         writeTimeout:  # @schema type:[string, integer, null]
+         idleTimeout:   # @schema type:[string, integer, null]
+       lifeCycle:
+-        requestAcceptGraceTimeout:  # @schema type:[string, integer, null]
++        # -- Keep accepting requests this long after SIGTERM, while Kubernetes removes the pod from Service endpoints.
++        # Avoids connection errors during rollouts. Set to 0 to stop accepting immediately.
++        requestAcceptGraceTimeout: 5s  # @schema type:[string, integer, null]
+         graceTimeOut:               # @schema type:[string, integer, null]
+       keepAliveMaxRequests:         # @schema type:[integer, null]; minimum:0
+       keepAliveMaxTime:             # @schema type:[string, integer, null]
+@@ -1373,16 +1403,20 @@ hub:  # @schema additionalProperties: false
+     consulCatalogEnterprise:
+       # -- Enable Consul Catalog Enterprise backend with default settings.
+       enabled: false
+-      # -- Use local agent caching for catalog reads.
+-      cache: false
+-      # -- Enable Consul Connect support.
+-      connectAware: false
+-      # -- Consider every service as Connect capable by default.
+-      connectByDefault: false
++      # -- (bool) Use local agent caching for catalog reads.
++      # @default -- false
++      cache:  # @schema type:[boolean, null]
++      # -- (bool) Enable Consul Connect support.
++      # @default -- false
++      connectAware:  # @schema type:[boolean, null]
++      # -- (bool) Consider every service as Connect capable by default.
++      # @default -- false
++      connectByDefault:  # @schema type:[boolean, null]
+       # -- Constraints is an expression that Traefik matches against the container's labels
+       constraints: ""
+       # -- Default rule.
+-      defaultRule: "Host(`{{ normalize .Name }}`)"
++      # @default -- "Host(`{{ normalize .Name }}`)"
++      defaultRule: ""
+       endpoint:
+         # -- The address of the Consul server
+         address: ""
+@@ -1402,32 +1436,41 @@ hub:  # @schema additionalProperties: false
+           ca: ""
+           # -- TLS cert
+           cert: ""
+-          # -- TLS insecure skip verify
+-          insecureSkipVerify: false
++          # -- (bool) TLS insecure skip verify
++          # @default -- false
++          insecureSkipVerify:  # @schema type:[boolean, null]
+           # -- TLS key
+           key: ""
+         # -- Token is used to provide a per-request ACL token which overrides the agent's
+         token: ""
+-      # -- Expose containers by default.
+-      exposedByDefault: true
++      # -- (bool) Expose containers by default.
++      # @default -- true
++      exposedByDefault:  # @schema type:[boolean, null]
+       # -- Sets the namespaces used to discover services (Consul Enterprise only).
+       namespaces: ""
+       # -- Sets the partition used to discover services (Consul Enterprise only).
+       partition: ""
+       # -- Prefix for consul service tags.
+-      prefix: "traefik"
+-      # -- Interval for checking Consul API.
+-      refreshInterval: 15
+-      # -- Forces the read to be fully consistent.
+-      requireConsistent: false
++      # @default -- "traefik"
++      prefix: ""
++      # -- (int) Interval for checking Consul API.
++      # @default -- 15
++      refreshInterval:  # @schema type:[integer, null]
++      # -- (bool) Forces the read to be fully consistent.
++      # @default -- false
++      requireConsistent:  # @schema type:[boolean, null]
+       # -- Name of the Traefik service in Consul Catalog (needs to be registered via the
+-      serviceName: "traefik"
+-      # -- Use stale consistency for catalog reads.
+-      stale: false
++      # @default -- "traefik"
++      serviceName: ""
++      # -- (bool) Use stale consistency for catalog reads.
++      # @default -- false
++      stale:  # @schema type:[boolean, null]
+       # -- A list of service health statuses to allow taking traffic.
+-      strictChecks: "passing, warning"
+-      # -- Watch Consul API events.
+-      watch: false
++      # @default -- "passing, warning"
++      strictChecks: ""
++      # -- (bool) Watch Consul API events.
++      # @default -- false
++      watch:  # @schema type:[boolean, null]
+     # @schema additionalProperties: false
+     ec2:
+       # -- Enable AWS EC2 provider.
+@@ -1440,10 +1483,12 @@ hub:  # @schema additionalProperties: false
+       secretAccessKey: ""
+       # -- AWS session token, required with temporary credentials (Hub v3.21.7+). Readable from the Pod spec: prefer IRSA, the instance role or `env`.
+       sessionToken: ""
+-      # -- Expose instances by default. When false, only instances with the `traefik.enable=true` tag are exposed.
+-      exposedByDefault: true
+-      # -- Polling interval, in seconds, for the EC2 API.
+-      refreshSeconds: 15
++      # -- (bool) Expose instances by default. When false, only instances with the `traefik.enable=true` tag are exposed.
++      # @default -- true
++      exposedByDefault:  # @schema type:[boolean, null]
++      # -- (int) Polling interval, in seconds, for the EC2 API.
++      # @default -- 15
++      refreshSeconds:  # @schema type:[integer, null]
+       # -- Default rule applied to instances that do not define a router rule tag.
+       defaultRule: ""
+       # -- Expression matched against instance tags to determine whether to create routes for an instance.
+@@ -1472,26 +1517,31 @@ hub:  # @schema additionalProperties: false
+         token: ""
+       # -- Microcks API endpoint.
+       endpoint: ""
+-      # -- Polling interval for Microcks API.
+-      pollInterval: 30
+-      # -- Polling timeout for Microcks API.
+-      pollTimeout: 5
++      # -- (int) Polling interval for Microcks API.
++      # @default -- 30
++      pollInterval:  # @schema type:[integer, null]
++      # -- (int) Polling timeout for Microcks API.
++      # @default -- 5
++      pollTimeout:  # @schema type:[integer, null]
+       tls:
+         # -- TLS CA
+         ca: ""
+         # -- TLS cert
+         cert: ""
+-        # -- TLS insecure skip verify
+-        insecureSkipVerify: false
++        # -- (bool) TLS insecure skip verify
++        # @default -- false
++        insecureSkipVerify:  # @schema type:[boolean, null]
+         # -- TLS key
+         key: ""
+     multicluster:
+       # -- Enable Multi-cluster provider.
+       enabled: false
+-      # -- Polling interval for Multi-cluster.
+-      pollInterval: 5
+-      # -- Polling timeout for Multi-cluster.
+-      pollTimeout: 5
++      # -- (int) Polling interval for Multi-cluster.
++      # @default -- 5
++      pollInterval:  # @schema type:[integer, null]
++      # -- (int) Polling timeout for Multi-cluster.
++      # @default -- 5
++      pollTimeout:  # @schema type:[integer, null]
+       # @schema mergeProperties: true
+       # -- Child cluster configurations, keyed by a unique name.
+       # @default -- {}
+@@ -1570,14 +1620,19 @@ hub:  # @schema additionalProperties: false
+       password: ""
+       # -- Prism Central API key.
+       apiKey: ""
++      # -- SP Central tenant name. When set, back ends are discovered as this SP Central tenant.
++      tenantName: ""
+       # -- Base configuration file path.
+       filename: ""
+-      # -- Polling interval for Nutanix Prism Central API.
+-      pollInterval: 30
+-      # -- Polling timeout for Nutanix Prism Central API.
+-      pollTimeout: 5
++      # -- (int) Polling interval for Nutanix Prism Central API.
++      # @default -- 30
++      pollInterval:  # @schema type:[integer, null]
++      # -- (int) Polling timeout for Nutanix Prism Central API.
++      # @default -- 5
++      pollTimeout:  # @schema type:[integer, null]
+       # -- Category key used to derive the service name.
+-      serviceNameCategoryKey: "TraefikServiceName"
++      # @default -- "TraefikServiceName"
++      serviceNameCategoryKey: ""
+       # -- Filter VMs by VPCs. List of `{ uuid: "<vpc-uuid>" }` entries.
+       allowedVpcs: []
+       tls:
+@@ -1587,8 +1642,49 @@ hub:  # @schema additionalProperties: false
+         cert: ""
+         # -- TLS key
+         key: ""
+-        # -- TLS insecure skip verify
+-        insecureSkipVerify: false
++        # -- (bool) TLS insecure skip verify
++        # @default -- false
++        insecureSkipVerify:  # @schema type:[boolean, null]
++    # @schema additionalProperties: false
++    vcenter:
++      # -- Enable VMware vCenter provider.
++      enabled: false
++      # -- vCenter or ESXi endpoint (host, host:port or URL).
++      endpoint: ""
++      # -- vCenter username. Use it with `password`.
++      username: ""
++      # @schema additionalProperties: false
++      password:
++        # -- Name of the Secret that holds the vCenter password.
++        secretName: ""
++        # -- Key of the vCenter password in the Secret.
++        key: "password"
++      # @schema additionalProperties: false
++      solutionUser:
++        # -- Name of the Secret that holds the certificate and the private key of the vCenter SSO solution user.
++        secretName: ""
++        # -- Key of the certificate in the Secret.
++        certificateKey: "tls.crt"
++        # -- Key of the private key in the Secret.
++        privateKeyKey: "tls.key"
++      # @schema additionalProperties: false
++      tls:
++        # -- TLS CA
++        ca: ""
++        # -- TLS cert
++        cert: ""
++        # -- TLS key
++        key: ""
++        # -- (bool) TLS insecure skip verify. Default: false.
++        insecureSkipVerify:  # @schema type:[boolean, null]
++      # -- Limits discovery to one branch of the vSphere inventory.
++      inventoryPath: ""
++      # -- (bool) Expose VMs by default. A VM needs a port label to get a route. Default: false.
++      exposedByDefault:  # @schema type:[boolean, null]
++      # -- Expression that Traefik matches against the VM labels to create routes.
++      constraints: ""
++      # -- (string) Default backend IP mode: `ipv4` or `ipv6`. Default: `ipv4`.
++      ipMode:  # @schema enum:[ipv4, ipv6, null]; type:[string, null]
+ 
+   redis:
+     # -- (bool) Enable Redis Cluster. Default: true.
+```
+
+
+## 42.3.2  ![AppVersion: v3.7.17](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.17&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-11-10
+
+* feat(hub): :rocket: support traefik hub v3.21.10
+* chore(release): publish 42.3.2
+
+
+
+## 42.3.1  ![AppVersion: v3.7.17](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.17&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-11-06
+
+* fix(service): reject removed service.type value
+* fix(providers): update CRD safeNaming to reflect warning language
+* feat: support traefik v3.8-rc1
+* feat(hub): :rocket: support traefik hub v3.21.8
+* chore(release): publish 42.3.1
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index d59840c..9aac9ac 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -186,7 +186,7 @@ gateway:
+       # -- (object) Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#fromnamespaces)
+       namespacePolicy:  # @schema type:[object, null]
+     # websecure listener is disabled by default because certificateRefs needs to be added,
+-    # or you may specify TLS protocol with Passthrough mode and add "--providers.kubernetesGateway.experimentalChannel=true" in additionalArguments section.
++    # or you may specify TLS protocol with Passthrough mode.
+     # websecure:
+     #   # -- Port is the network port. Multiple listeners may use the same port, subject to the Listener compatibility rules.
+     #   # The port must match a port declared in ports section.
+@@ -331,8 +331,8 @@ providers:
+     namespaces: []
+     # -- Defines whether to use Native Kubernetes load-balancing mode by default.
+     nativeLBByDefault: false
+-    # -- Enables collision-safe naming. ⚠️ It can be breaking, see [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-crd/#safenaming). Requires traefik v3.7.11+.
+-    safeNaming: false
++    # -- (bool) Enables collision-safe naming. Unset: Traefik default (logs a warning).  `false`: Explicitly opt out of safe naming (suppresses warning). `true`: Opt in to safe naming. ⚠️ It can be breaking, see [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-crd/#safenaming). Requires traefik v3.7.11+.
++    safeNaming:  # @schema type:[boolean, null]
+ 
+   # @schema additionalProperties: false
+   kubernetesIngress:
+@@ -376,12 +376,15 @@ providers:
+     enabled: false
+     # -- List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references. Requires traefik v3.7.1+.
+     crossProviderNamespaces: []
+-    # -- Toggles support for the Experimental Channel resources (Gateway API release channels documentation).
+-    # This option currently enables support for TCPRoute and TLSRoute.
++    # -- Toggles support for Experimental Channel resources. Required for TCPRoute before Proxy v3.8 and TLSRoute before v3.7.
+     experimentalChannel: false
+     # -- Array of namespaces to watch. If left empty, Traefik watches all namespaces. kubernetesGateway provider requires ClusterRole and as a consequence `rbac.namespaced` is not supported.
+     namespaces: []
+-    # -- A label selector can be defined to filter on specific GatewayClass objects only.
++    # -- Name of the GatewayClass to watch (v3.8+)
++    # Defaults to the class created by this chart when gatewayClass.enabled is true and labelSelector is not set.
++    # Cannot be used with labelSelector.
++    gatewayClass: ""
++    # -- A label selector can be defined to filter on specific GatewayClass objects only. Deprecated in Proxy v3.8 in favor of gatewayClass; the two options are mutually exclusive.
+     labelSelector: ""
+     # -- Scopes the provider to specific Gateways, as a list of `name` and `namespace` (defaults to the release namespace) (v3.7.14+).
+     # If left empty, Traefik processes all Gateways.
+@@ -1141,7 +1144,7 @@ tlsOptions: {}
+ # This is useful if you want to set a default certificate. See EXAMPLE.md for details.
+ tlsStore: {}
+ 
+-service:
++service:  # @schema additionalProperties: false
+   enabled: true
+   # -- Override the default Service name. Useful for adopting an existing Service (e.g., during migration from another ingress controller).
+   nameOverride: ""  # @schema type:[string, null]
+@@ -1162,7 +1165,7 @@ service:
+     type: LoadBalancer
+   # -- Can be used to create multiple Service.
+   # See EXAMPLES.md for more details.
+-  additionalServices: {}
++  additionalServices: {}  # @schema additionalProperties: {"type": "object", "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}, "single": {"type": "boolean"}, "spec": {"type": "object"}, "labels": {"type": "object"}, "annotations": {"type": "object"}, "annotationsTCP": {"type": "object"}, "annotationsUDP": {"type": "object"}}}
+ 
+ autoscaling:  # @schema additionalProperties: false
+   # -- Create HorizontalPodAutoscaler object.
+```
+
+
+## 42.3.0  ![AppVersion: v3.7.17](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.17&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-11-02
+
+* feat(labels): add app.kubernetes.io/version to resource metadata
+* feat(deps): update traefik docker tag to v3.7.17
+* docs(gateway): fix dead Gateway API spec links in values
+* chore(release): 🚀 publish v42.3.0
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index ece68f1..d59840c 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -179,11 +179,11 @@ gateway:
+       # -- Port is the network port. Multiple listeners may use the same port, subject to the Listener compatibility rules.
+       # The port must match a port declared in ports section.
+       port: 8000
+-      # -- Optional hostname. See [Hostname](https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.Hostname)
++      # -- Optional hostname. See [Hostname](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#hostname)
+       hostname: ""
+-      # Specify expected protocol on this listener. See [ProtocolType](https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.ProtocolType)
++      # Specify expected protocol on this listener. See [ProtocolType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#protocoltype)
+       protocol: HTTP
+-      # -- (object) Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.FromNamespaces
++      # -- (object) Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#fromnamespaces)
+       namespacePolicy:  # @schema type:[object, null]
+     # websecure listener is disabled by default because certificateRefs needs to be added,
+     # or you may specify TLS protocol with Passthrough mode and add "--providers.kubernetesGateway.experimentalChannel=true" in additionalArguments section.
+@@ -191,15 +191,15 @@ gateway:
+     #   # -- Port is the network port. Multiple listeners may use the same port, subject to the Listener compatibility rules.
+     #   # The port must match a port declared in ports section.
+     #   port: 8443
+-    #   # -- Optional hostname. See [Hostname](https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.Hostname)
++    #   # -- Optional hostname. See [Hostname](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#hostname)
+     #   hostname:
+-    #   # Specify expected protocol on this listener See [ProtocolType](https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.ProtocolType)
++    #   # Specify expected protocol on this listener See [ProtocolType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#protocoltype)
+     #   protocol: HTTPS
+-    #   # -- Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.FromNamespaces)
++    #   # -- Routes are restricted to namespace of the gateway [by default](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#fromnamespaces)
+     #   namespacePolicy:
+-    #   # -- Add certificates for TLS or HTTPS protocols. See [GatewayTLSConfig](https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io%2fv1.GatewayTLSConfig)
++    #   # -- Add certificates for TLS or HTTPS protocols. See [GatewayTLSConfig](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#gatewaytlsconfig)
+     #   certificateRefs:
+-    #   # -- TLS behavior for the TLS session initiated by the client. See [TLSModeType](https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.TLSModeType).
++    #   # -- TLS behavior for the TLS session initiated by the client. See [TLSModeType](https://gateway-api.sigs.k8s.io/reference/api-spec/1.6/spec/#tlsmodetype).
+     #   mode:
+ 
+ gatewayClass:  # @schema additionalProperties: false
+```
+
+
+## 42.2.0  ![AppVersion: v3.7.16](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.16&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-10-30
+
+* feat(ports): :sparkles: add http.maxHeaderValueCount value
+* feat(hub): :sparkles: add ec2 sessionToken value
+* feat(hub): :rocket: support traefik hub v3.20.20 and v3.21.7
+* feat(global): :sparkles: add aliasHeadersStrategy value
+* chore(release): publish 42.2.0
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index f9940eb..ece68f1 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -892,6 +892,9 @@ global:
+   sendAnonymousUsage: false
+   # -- Disable appending RemoteAddr to X-Forwarded-For header globally (v3.7+).
+   notAppendXForwardedFor: false
++  # -- Default strategy for request headers with non-alphanumeric characters in their names, applied to entry points without their own `http.aliasHeadersStrategy` or `http.underscoreHeadersStrategy` (v3.7.17+).
++  # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#aliasheadersstrategy)
++  aliasHeadersStrategy:  # @schema enum:[keep, delete, reject, null]; type:[string, null]
+   # -- Pull secrets for fetching traefik container image when `deployment.imagePullSecrets` and `imagePullSecrets` are empty
+   imagePullSecrets: []
+   # -- Required for Azure Marketplace integration.
+@@ -1048,6 +1051,8 @@ ports:
+         allowEncodedHash:  # @schema type:[boolean, null]
+       # -- (int) Maximum size of request headers in bytes. Default: 1048576 (1 MB)
+       maxHeaderBytes:  # @schema type:[integer, null]; minimum:0
++      # -- (int) Maximum number of request header values (v3.7.17+). Default: 500
++      maxHeaderValueCount:  # @schema type:[integer, null]; minimum:0
+       # -- See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#httpmiddlewares)
+       middlewares: []  # @schema type: [array, null]
+       # -- (bool) See [upstream documentation](https://doc.traefik.io/traefik/security/request-path/#path-sanitization)
+@@ -1430,6 +1435,8 @@ hub:  # @schema additionalProperties: false
+       accessKeyID: ""
+       # -- AWS secret access key, set together with accessKeyID. Readable from the Pod spec: prefer IRSA, the instance role or `env`.
+       secretAccessKey: ""
++      # -- AWS session token, required with temporary credentials (Hub v3.21.7+). Readable from the Pod spec: prefer IRSA, the instance role or `env`.
++      sessionToken: ""
+       # -- Expose instances by default. When false, only instances with the `traefik.enable=true` tag are exposed.
+       exposedByDefault: true
+       # -- Polling interval, in seconds, for the EC2 API.
+```
+
+
+## 42.1.3  ![AppVersion: v3.7.16](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.16&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-10-22
+
+* feat(hub): :rocket: support traefik hub v3.20.19 and v3.21.6
+* chore(release): 🚀 publish 42.1.3
+
+
+
+## 42.1.2  ![AppVersion: v3.7.16](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.16&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-10-21
+
+* feat(hub): :rocket: support traefik hub v3.20.18 and v3.21.5
+* chore(release): 🚀 publish 42.1.2
+
+
+
+## 42.1.1  ![AppVersion: v3.7.16](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.16&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-10-21
+
+* feat(deps): update traefik docker tag to v3.7.16
+* chore(release): 🚀 publish 42.1.1
+
+
+
+## 42.1.0  ![AppVersion: v3.7.15](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.15&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-10-20
+
+* fix(gateway): remove unnecessary blank lines from generated Gateway
+* feat(hub): :rocket: support traefik hub v3.20.17 and v3.21.4
+* feat(deps): update traefik docker tag to v3.7.15
+* feat(chart): support top-level and global imagePullSecrets
+* chore(release): 🚀 publish 42.1.0
+
+**Upgrade Notes**
+
+> [!IMPORTANT]
+> This release requires a CRD update for Gateway API (v1.6.3). See chart [UPGRADING](https://github.com/traefik/traefik-helm-chart?tab=readme-ov-file#upgrading) instructions and upstream [migration guide](https://doc.traefik.io/traefik/v3.7/migrate/v3/#v3715).
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index c71de17..f9940eb 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -15,6 +15,9 @@ image:  # @schema additionalProperties: false
+   # -- Traefik image pull policy
+   pullPolicy: IfNotPresent
+ 
++# -- Pull secrets for fetching traefik container image when `deployment.imagePullSecrets` is empty
++imagePullSecrets: []
++
+ # -- Add additional label to all resources
+ commonLabels: {}
+ 
+@@ -95,7 +98,7 @@ deployment:
+   dnsConfig: {}
+   # -- Custom [host aliases](https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/)
+   hostAliases: []
+-  # -- Pull secret for fetching traefik container image
++  # -- Pull secrets for fetching traefik container image. Takes precedence over `imagePullSecrets` and `global.imagePullSecrets`
+   imagePullSecrets: []
+   # -- Pod lifecycle actions
+   lifecycle: {}
+@@ -889,6 +892,8 @@ global:
+   sendAnonymousUsage: false
+   # -- Disable appending RemoteAddr to X-Forwarded-For header globally (v3.7+).
+   notAppendXForwardedFor: false
++  # -- Pull secrets for fetching traefik container image when `deployment.imagePullSecrets` and `imagePullSecrets` are empty
++  imagePullSecrets: []
+   # -- Required for Azure Marketplace integration.
+   # See https://learn.microsoft.com/en-us/partner-center/marketplace-offers/azure-container-technical-assets-kubernetes?tabs=linux,linux2#update-the-helm-chart
+   # @default -- See _values.yaml_
+```
+
+
+## 42.0.0  ![AppVersion: v3.7.14](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.14&color=success&logo=) ![Kubernetes: >=1.30.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.30.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-10-15
+
+* fix(tlogs)!: empty witness config
+* fix(rbac)!: 🐛 scope Traefik Hub secret write permissions to release namespace
+* feat(hub): restrict Secret types written by Traefik Hub
+* feat(hub): :rocket: support traefik hub v3.20.16 and v3.21.3
+* feat(chart)!: require Kubernetes v1.30 or higher
+* chore(release): 🚀 publish 42.0.0
+
+## :warning: Breaking changes
+
+There are 3 breaking changes in this release
+
+**Upgrade Notes**
+
+1. **Kubernetes v1.30+**: The chart now requires Kubernetes v1.30 or higher with PR https://github.com/traefik/traefik-helm-chart/pull/2030.
+2. **Traefik Hub Secret RBAC**: Write verbs on Secrets (`create`, `update`, `delete`) are no longer granted cluster-wide.
+   * A `Role` now grants them in the release namespace only, where Traefik Hub writes its Secrets, with PR https://github.com/traefik/traefik-helm-chart/pull/2028.
+3. **Transparency logs witnesses**: With PR https://github.com/traefik/traefik-helm-chart/pull/2018:
+   * `hub.transparencyLogs.witnessGroup.witnesses` now defaults to `null` and `threshold` must be at least `1`.
+   * Setting `threshold`, `timeout` or `failOpen` without any witness now fails.
+
+> [!NOTE]
+> With `hub.token`, the chart now deploys a cluster-scoped `ValidatingAdmissionPolicy` that only allows Traefik Hub to write `Opaque` and `kubernetes.io/tls` Secrets.
+> Set `hub.restrictSecretTypes: false` if the installer cannot create cluster-scoped resources.
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 7006d07..c71de17 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -1135,7 +1135,7 @@ service:
+   enabled: true
+   # -- Override the default Service name. Useful for adopting an existing Service (e.g., during migration from another ingress controller).
+   nameOverride: ""  # @schema type:[string, null]
+-  # -- Single service is using `MixedProtocolLBService` feature gate.
++  # -- Single service exposing both TCP and UDP ports.
+   # When set to false, it will create two Service, one for TCP and one for UDP.
+   single: true
+   # -- Additional annotations applied to both TCP and UDP services (e.g. for cloud provider specific config)
+@@ -1209,6 +1209,7 @@ rbac:  # @schema additionalProperties: false
+   # 1. It switches respectively the use of `ClusterRole` and `ClusterRoleBinding` to `Role` and `RoleBinding`.<br />
+   # 2. It adds `disableClusterScopeResources` on Ingress and CRD (Kubernetes) providers<br />
+   # **NOTE**: `IngressClass`, `NodePortLB` and **Gateway** provider cannot be used with namespaced RBAC. <br />
++  # **NOTE**: with Traefik Hub, a cluster-scoped `ValidatingAdmissionPolicy` is deployed by default but can be opt-out. See `hub.restrictSecretTypes`. <br />
+   # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-ingress/#opt-providers-kubernetesIngress-disableClusterScopeResources) for more details.
+   namespaced: false
+   # -- Enable user-facing roles
+@@ -1317,6 +1318,10 @@ hub:  # @schema additionalProperties: false
+   offline:  # @schema type:[boolean, null]
+   # -- By default, Traefik Hub provider watches all namespaces. When using `rbac.namespaced`, it will watch helm release namespace and namespaces listed in this array.
+   namespaces: []  # @schema required:true
++  # -- Deploy a `ValidatingAdmissionPolicy` that only allows Traefik Hub to write `Opaque` and `kubernetes.io/tls` Secrets.
++  # It prevents Traefik Hub from creating `kubernetes.io/service-account-token` Secrets. Requires `hub.token`.
++  # **NOTE**: it is a cluster-scoped resource, also deployed with `rbac.namespaced`. Disable it only if the chart installer cannot create it.
++  restrictSecretTypes: true
+   apimanagement:
+     # -- Set to true in order to enable API Management. Requires a valid license token.
+     enabled: false
+@@ -1646,14 +1651,14 @@ hub:  # @schema additionalProperties: false
+     # @default -- See _values.yaml_
+     witnessGroup:
+       # -- (int) Minimum number of witnesses that must cosign for the group to be satisfied. It cannot exceed the number of configured witnesses. Default: 1.
+-      threshold:  # @schema type:[integer, null]; minimum:0
++      threshold:  # @schema type:[integer, null]; minimum:1
+       # -- Maximum time to wait for witnesses to cosign a checkpoint, as a Go duration.
+       # @default -- `5s` when unset
+       timeout: ""
+       # -- (bool) Publish checkpoints even when the witness policy cannot be satisfied. Intended only for a non-blocking adoption of witnessing. Default: false.
+       failOpen:  # @schema type:[boolean, null]
+-      # -- Witnesses cosigning each checkpoint. At least one is required when `threshold` is set. List of `{ url: "<url>", key: "<path-or-content>" }` entries.
+-      witnesses: []  # @schema item:object
++      # -- (list) Witnesses cosigning each checkpoint. At least one is required when `threshold`, `timeout` or `failOpen` is set. List of `{ url: "<url>", key: "<path-or-content>" }` entries.
++      witnesses:  # @schema type:[array, null]; item:object; minItems:1
+ 
+   tracing:
+     additionalTraceHeaders:
+```
+
+
+## 41.7.1  ![AppVersion: v3.7.14](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.14&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-10-09
+
+* feat(hub): :rocket: support traefik hub v3.20.15 and v3.21.2
+* chore(release): 🚀 publish 41.7.1
+
+
+
+## 41.7.0  ![AppVersion: v3.7.14](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.14&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-10-08
+
+* feat(gateway): support scoping the provider to specific Gateways
+* feat(deps): update traefik to v3.7.14 and traefik-hub to v3.21.1
+* chore(release): 🚀 publish 41.7.0 and and hub-manager 1.0.1
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index d3132ec..7006d07 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -380,6 +380,9 @@ providers:
+     namespaces: []
+     # -- A label selector can be defined to filter on specific GatewayClass objects only.
+     labelSelector: ""
++    # -- Scopes the provider to specific Gateways, as a list of `name` and `namespace` (defaults to the release namespace) (v3.7.14+).
++    # If left empty, Traefik processes all Gateways.
++    gateways: []
+     # -- Defines whether to use Native Kubernetes load-balancing mode by default.
+     nativeLBByDefault: false
+     # -- (int) Maximum QPS to the Kubernetes API server. A negative value disables client-side ratelimiting (v3.7.3+). Defaults to 50.
+```
+
+
+## 41.6.1  ![AppVersion: v3.7.13](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.13&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-09-30
+
+* feat(hub): :rocket: support traefik hub v3.21.0
+* chore(release): 🚀 publish 41.6.1
+
+
+
+## 41.6.0  ![AppVersion: v3.7.13](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.13&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-09-16
+
+* fix: use kubeversion to determine PDB apiVersion
+* feat(hub): support transparency logs
+* chore(release): 🚀 publish 41.6.0
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 6bef216..d3132ec 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -1599,6 +1599,59 @@ hub:  # @schema additionalProperties: false
+   # -- (bool) Enable export of error logs to the platform. Default: true.
+   sendlogs:  # @schema type:[boolean, null]
+ 
++  # @schema additionalProperties: false
++  # -- Tamper-evident transparency logs. It's enabled as soon as a `driver` is configured.
++  # Requires a valid license token and Traefik Hub >= v3.21.
++  # @default -- See _values.yaml_
++  transparencyLogs:
++    # @schema additionalProperties: false
++    # -- Storage backend for the transparency log tree. Exactly one of `posix`, `gcp` or `aws` can be set.
++    driver:
++      # @schema additionalProperties: false
++      posix:
++        # -- Local filesystem path where the transparency log is stored.
++        path: ""
++      # @schema additionalProperties: false
++      gcp:
++        # -- Name of the GCS bucket used to store log state.
++        bucket: ""
++        # -- Prefix prepended to all log resource paths, to store multiple logs in one bucket.
++        bucketPrefix: ""
++        # -- GCP resource URI of the Spanner database instance to use.
++        spanner: ""
++      # @schema additionalProperties: false
++      aws:
++        # -- Name of the S3 bucket used to store log state.
++        bucket: ""
++        # -- Prefix prepended to all log resource paths, to store multiple logs in one bucket.
++        bucketPrefix: ""
++        # -- DSN of the MySQL instance to use. It carries the database password: treat it as a secret.
++        dsn: ""
++        # -- (int) Maximum number of open connections to the MySQL database.
++        maxOpenConns:  # @schema type:[integer, null]; minimum:0
++        # -- (int) Maximum number of idle connections in the MySQL connection pool.
++        maxIdleConns:  # @schema type:[integer, null]; minimum:0
++    # -- Private key used to sign each checkpoint, as a file path. It's required as soon as a `driver` is set and it needs to be mounted in the pod, see EXAMPLES.md.
++    signerPrivateKey: ""
++    # -- Interval between checkpoint writes, as a Go duration. Must be at least `100ms`.
++    # @default -- `1s` when unset
++    checkpointInterval: ""
++    # -- (bool) Also store the full rendered log line, not only its hash. Not recommended in production. Default: false.
++    debug:  # @schema type:[boolean, null]
++    # @schema additionalProperties: false
++    # -- Witnesses cosigning each checkpoint.
++    # @default -- See _values.yaml_
++    witnessGroup:
++      # -- (int) Minimum number of witnesses that must cosign for the group to be satisfied. It cannot exceed the number of configured witnesses. Default: 1.
++      threshold:  # @schema type:[integer, null]; minimum:0
++      # -- Maximum time to wait for witnesses to cosign a checkpoint, as a Go duration.
++      # @default -- `5s` when unset
++      timeout: ""
++      # -- (bool) Publish checkpoints even when the witness policy cannot be satisfied. Intended only for a non-blocking adoption of witnessing. Default: false.
++      failOpen:  # @schema type:[boolean, null]
++      # -- Witnesses cosigning each checkpoint. At least one is required when `threshold` is set. List of `{ url: "<url>", key: "<path-or-content>" }` entries.
++      witnesses: []  # @schema item:object
++
+   tracing:
+     additionalTraceHeaders:
+       # -- Tracing headers to duplicate.
+```
+
+
+## 41.5.0  ![AppVersion: v3.7.13](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.13&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-09-07
+
+* fix: grant ConfigMap write verbs to namespaced role
+* feat(deps): update traefik docker tag to v3.7.13
+* feat(deps): update ghcr.io/traefik/traefik-hub docker tag to v3.20.13
+* feat(CRDs): update Traefik Hub to v1.34.0
+* chore(release): 🚀 publish 41.5.0
+
+
+
+## 41.4.0  ![AppVersion: v3.7.12](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.12&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-08-27
+
+* fix: :bug: hub/proxy mapping
+* fix(rbac): restore secretResourceNames for namespaced role
+* feat: deprecate `underscoreHeadersStrategy` value
+* feat: add `aliasHeadersStrategy` value
+* feat(hub): :sparkles: support apiManagement OpenAPI refresh interval
+* feat(deps): update traefik docker tag to v3.7.12
+* feat(deps): update ghcr.io/traefik/traefik-hub docker tag to v3.20.12
+* chore(release): 🚀 publish 41.4.0
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 54a55eb..6bef216 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -1044,9 +1044,13 @@ ports:
+       middlewares: []  # @schema type: [array, null]
+       # -- (bool) See [upstream documentation](https://doc.traefik.io/traefik/security/request-path/#path-sanitization)
+       sanitizePath:  # @schema type:[boolean, null]
+-      # -- Defines how request headers with underscores in their names are handled (v3.7.6+).
++      # -- Defines how request headers with non-alphanumeric characters in their names are handled (v3.7.12+).
++      # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#aliasheadersstrategy)
++      aliasHeadersStrategy:  # @schema enum:[keep, delete, reject, null]; type:[string, null]
++      # -- Defines how request headers with underscores in their names are handled (v3.7.6-v3.7.11).
++      # Replaced by the aliasHeadersStrategy option for Traefik v3.7.12+.
+       # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#underscoreheadersstrategy)
+-      underscoreHeadersStrategy:  # @schema enum:[keep, delete, reject, null]; type:[string, null]
++      underscoreHeadersStrategy:  # @schema deprecated; enum:[keep, delete, reject, null]; type:[string, null]
+       tls:
+         # -- See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#opt-http-tls)
+         # @default -- true
+@@ -1207,6 +1211,8 @@ rbac:  # @schema additionalProperties: false
+   # -- Enable user-facing roles
+   # https://kubernetes.io/docs/reference/access-authn-authz/rbac/#user-facing-roles
+   aggregateTo: []
++  # -- List of Kubernetes secrets that are accessible for Traefik when `rbac.namespaced` is true. If empty, then access is granted to every secret. Ignored when `rbac.namespaced` is false (ClusterRole), since Kubernetes RBAC does not support `resourceNames` on cluster-scoped list/watch rules.
++  secretResourceNames: []
+ 
+ # -- The service account the pods will use to interact with the Kubernetes API
+ serviceAccount:  # @schema additionalProperties: false
+@@ -1327,6 +1333,9 @@ hub:  # @schema additionalProperties: false
+     openApi:
+       # -- When set to true, it will only accept paths and methods that are explicitly defined in its OpenAPI specification
+       validateRequestMethodAndPath: false
++      # -- Interval to refresh the OpenAPI specification, as a Go duration. Must be at least `1m`.
++      # @default -- `1m` when unset
++      refreshInterval: ""
+ 
+   mcpgateway:
+     # -- Set to true in order to enable AI MCP Gateway. Requires a valid license token.
+```
+
+
+## 41.3.0  ![AppVersion: v3.7.11](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.11&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-08-19
+
+* feat: add new options for traefik v3.7.11
+* feat(deps): ✨ update traefik-hub to v3.20.11
+* feat(deps): update traefik to v3.7.11 and traefik-hub to v3.20.10
+* chore(release): 🚀 publish 41.3.0
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 86ab414..54a55eb 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -133,6 +133,8 @@ core:  # @schema additionalProperties: false
+   # -- Can be used to use globally v2 router syntax. Deprecated since v3.4 /!\.
+   # See https://doc.traefik.io/traefik/v3.0/migration/v2-to-v3/#new-v3-syntax-notable-changes
+   defaultRuleSyntax: ""
++  # -- Disables the unsafe fallback to default TLS options on conflict, mitigating [GHSA-g55h-rg46-x9c5](https://github.com/traefik/traefik/security/advisories/GHSA-g55h-rg46-x9c5). Requires traefik v3.7.11+.
++  strictTLSOptions: false
+ 
+ # Traefik experimental features
+ experimental:
+@@ -316,6 +318,8 @@ providers:
+     allowEmptyServices: true
+     # -- List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references. Requires traefik v3.7.1+.
+     crossProviderNamespaces: []
++    # -- Restricts the namespace where the cluster-wide TLSOption and TLSStore named `default` can be defined. When empty, any namespace is allowed. Requires traefik v3.7.11+.
++    defaultTLSResourcesNamespace: ""
+     # -- When the parameter is set, only resources containing an annotation with the same value are processed. Otherwise, resources missing the annotation, having an empty value, or the value traefik are processed. It will also set required annotation on Dashboard and Healthcheck IngressRoute when enabled.
+     ingressClass: ""
+     # -- See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-ingress/#opt-providers-kubernetesIngress-labelselector)
+@@ -324,6 +328,8 @@ providers:
+     namespaces: []
+     # -- Defines whether to use Native Kubernetes load-balancing mode by default.
+     nativeLBByDefault: false
++    # -- Enables collision-safe naming. ⚠️ It can be breaking, see [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-crd/#safenaming). Requires traefik v3.7.11+.
++    safeNaming: false
+ 
+   # @schema additionalProperties: false
+   kubernetesIngress:
+```
+
+
+## 41.2.0  ![AppVersion: v3.7.10](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.10&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-08-07
+
+* test(service): LoadBalancer node port opt-out
+* fix(rbac): allow namespaced rbac with only the knative provider
+* fix(hub): 🐛 enable providers with default config
+* fix(crds/middleware): add missing ErrorRequestHeaders field
+* feat: allow setting emptyDir options for data and tmp volumes
+* feat(hub): :sparkles: support AWS EC2 provider
+* feat(deps): update traefik docker tag to v3.7.10
+* feat(deps): update ghcr.io/traefik/traefik-hub docker tag to v3.20.8
+* ci(renovate): scope updates per chart on VALUES.md & AppVersion
+* chore(release): 🚀 publish 41.2.0
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index c662063..86ab414 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -112,6 +112,9 @@ deployment:
+   runtimeClassName: ""
+   # -- Percentage of memory limit to set for GOMEMLIMIT, set as decimal (0.9 = 90%, 0.95 = 95% etc). Only takes effect when resources.limits.memory is set. Set to 0 to disable (e.g. when using VPA or setting it via env)
+   goMemLimitPercentage: 0.9
++  tmpVolume:
++    # -- [EmptyDir](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir) options for the tmp volume.
++    emptyDir: {}
+ 
+ # -- [Pod Disruption Budget](https://kubernetes.io/docs/reference/kubernetes-api/policy-resources/pod-disruption-budget-v1/)
+ # @default -- See _values.yaml_
+@@ -1172,6 +1175,8 @@ persistence:
+   annotations: {}
+   # -- Only mount a subpath of the Volume into the pod
+   subPath: ""
++  # -- [EmptyDir](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir) options when persistence is disabled
++  emptyDir: {}
+ 
+ # -- Certificates resolvers configuration.
+ # Ref: https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/
+@@ -1387,6 +1392,34 @@ hub:  # @schema additionalProperties: false
+       strictChecks: "passing, warning"
+       # -- Watch Consul API events.
+       watch: false
++    # @schema additionalProperties: false
++    ec2:
++      # -- Enable AWS EC2 provider.
++      enabled: false
++      # -- AWS region used for EC2 API requests. When empty, the region is retrieved from the EC2 Instance Metadata Service.
++      region: ""
++      # -- AWS access key ID, set together with secretAccessKey. Readable from the Pod spec: prefer IRSA, the instance role or `env`.
++      accessKeyID: ""
++      # -- AWS secret access key, set together with accessKeyID. Readable from the Pod spec: prefer IRSA, the instance role or `env`.
++      secretAccessKey: ""
++      # -- Expose instances by default. When false, only instances with the `traefik.enable=true` tag are exposed.
++      exposedByDefault: true
++      # -- Polling interval, in seconds, for the EC2 API.
++      refreshSeconds: 15
++      # -- Default rule applied to instances that do not define a router rule tag.
++      defaultRule: ""
++      # -- Expression matched against instance tags to determine whether to create routes for an instance.
++      constraints: ""
++      # -- Default backend IP mode: private, public or ipv6. Overridable per instance with the `traefik.ec2.ipmode` tag.
++      ipMode: ""  # @schema enum:["", "private", "public", "ipv6"]
++      # -- EC2 API filters used to scope instance discovery. List of `{ name: "<filter>", values: ["<value>"] }` entries.
++      filters: []  # @schema item:object
++      # @schema additionalProperties: false
++      securityGroupPortDiscovery:
++        # -- Derive the backend port from the instance security-group rules when no port tag is set.
++        enabled: false
++        # -- Ports excluded from security-group port discovery. When empty, the provider excludes privileged ports except 80 and 443.
++        excludedPorts: []
+     microcks:
+       # -- Enable Microcks provider.
+       enabled: false
+```
+
+
+## 41.1.1  ![AppVersion: v3.7.9](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.9&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-08-03
+
+* fix: update hardened image registry
+* chore: release traefik-helm-chart v41.1.1
+
+
+
+## 41.1.0  ![AppVersion: v3.7.9](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.9&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-07-29
+
+* fix: support enabling only kubernetesIngressNGINX with rbac.namespaced
+* fix(rbac): :bug: align namespaced RBAC with kubernetesIngressNGINX namespace scoping
+* fix(ports): support IPv6 hostIP values
+* fix(deployment): :bug: accept named port for healthchecksPort
+* feat(rbac): grant configmaps write for hub api management
+* feat(hub): add hardened image variant
+* feat(hub): :sparkles: add hub.enabled to run Traefik Hub in proxy mode
+* feat(deps): update traefik docker tag to v3.7.9
+* feat(deps): update traefik docker tag to v3.7.8
+* feat(deps): update traefik docker tag to v3.7.7
+* feat(deps): update ghcr.io/traefik/traefik-hub docker tag to v3.20.7
+* feat(CRDs): update Traefik Hub to v1.33.0
+* docs: :books: change metrics.prometheus labels types from string to bool
+* docs(values): :books: fix rendered types for nullable fields
+* chore: :art: file provider scrambled output
+* chore(release): 🚀 publish 41.1.0 and hub-manager 1.0.0
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index e3eb6af..c662063 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -3,9 +3,9 @@
+ # Declare variables to be passed into templates
+ 
+ image:  # @schema additionalProperties: false
+-  # -- Traefik image host registry. Defaults to `docker.io` for Traefik Proxy and `ghcr.io` for Traefik Hub (when `hub.token` is set).
++  # -- Traefik image host registry. Defaults to `docker.io` for Traefik Proxy and `ghcr.io` for Traefik Hub (when `hub.enabled` is true).
+   registry:  # @schema type:[string, null]
+-  # -- Traefik image repository. Defaults to `traefik` for Traefik Proxy and `traefik/traefik-hub` for Traefik Hub (when `hub.token` is set).
++  # -- Traefik image repository. Defaults to `traefik` for Traefik Proxy and `traefik/traefik-hub` for Traefik Hub (when `hub.enabled` is true).
+   repository:  # @schema type:[string, null]
+   # -- defaults to appVersion. It's used for version checking, even prefixed with experimental- or latest-.
+   # To pin by digest, prefer `image.digest`. A `<version>@<digest>` combo is also accepted here; in that case the digest is what Kubernetes verifies and the version is informational (and can drift from the underlying image).
+@@ -26,27 +26,27 @@ deployment:
+   # -- Number of pods of the deployment (only applies when kind == Deployment).
+   # Set to null to omit spec.replicas, e.g. when an external controller (HPA/KEDA) owns scaling.
+   replicas: 1  # @schema type:[integer, null];minimum:0
+-  # -- Number of old history to retain to allow rollback (If not set, default Kubernetes value is set to 10)
++  # -- (int) Number of old history to retain to allow rollback (If not set, default Kubernetes value is set to 10)
+   revisionHistoryLimit:  # @schema type:[integer, null];minimum:0
+   # -- Amount of time (in seconds) before Kubernetes will send the SIGKILL signal if Traefik does not shut down
+   terminationGracePeriodSeconds: 60
+   # -- The minimum number of seconds Traefik needs to be up and running before the DaemonSet/Deployment controller considers it available
+   minReadySeconds: 0
+-  ## -- Override the liveness/readiness port. This is useful to integrate traefik
+-  ## with an external Load Balancer that performs healthchecks.
+-  ## Default: ports.traefik.port
+-  healthchecksPort:  # @schema type:[integer, null];minimum:0
+-  ## -- Override the liveness/readiness host. Useful for getting ping to respond on non-default entryPoint.
+-  ## Default: ports.traefik.hostIP if set, otherwise Pod IP
++  # -- (string/int) Override the liveness/readiness port. This is useful to integrate traefik
++  # with an external Load Balancer that performs healthchecks.
++  # @default -- `ports.traefik.port`
++  healthchecksPort:  # @schema type:[string, integer, null]; minimum:0
++  # -- Override the liveness/readiness host. Useful for getting ping to respond on non-default entryPoint.
++  # @default -- `ports.traefik.hostIP` if set, otherwise Pod IP
+   healthchecksHost: ""
+-  ## -- Override the liveness/readiness scheme. Useful for getting ping to
+-  ## respond on websecure entryPoint.
++  # -- Override the liveness/readiness scheme. Useful for getting ping to
++  # respond on websecure entryPoint.
+   healthchecksScheme:   # @schema enum:[HTTP, HTTPS, null]; type:[string, null]; default: HTTP
+-  ## -- Override the readiness path.
+-  ## Default: /ping
++  # -- Override the readiness path.
++  # @default -- `/ping`
+   readinessPath: ""
+   # -- Override the liveness path.
+-  # Default: /ping
++  # @default -- `/ping`
+   livenessPath: ""
+   # -- Additional deployment annotations (e.g. for jaeger-operator sidecar injection)
+   annotations: {}
+@@ -84,12 +84,11 @@ deployment:
+   #       mountPath: /data
+   # -- Use process namespace sharing
+   shareProcessNamespace: false
+-  # @schema type: [boolean, null]
+-  # -- Whether to use the host user namespace. Setting this to false enables user namespaces,
++  # -- (bool) Whether to use the host user namespace. Setting this to false enables user namespaces,
+   # which can improve security by isolating the pod's users from the host.
+   # See https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/
+   # @default -- unset (inherits cluster default)
+-  hostUsers:
++  hostUsers:  # @schema type:[boolean, null]
+   # -- Custom pod DNS policy. Apply if `hostNetwork: true`
+   dnsPolicy: ""
+   # -- Custom pod [DNS config](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.30/#poddnsconfig-v1-core)
+@@ -208,11 +207,11 @@ api:  # @schema additionalProperties: false
+   dashboard: true
+   # -- Custom name for the dashboard (v3.7+).
+   dashboardName: ""  # @schema type:[string, null]
+-  # -- Disable the advertisement from the dashboard.
++  # -- (bool) Disable the advertisement from the dashboard.
+   disableDashboardAd:  # @schema type:[boolean, null]
+-  # -- Enable the insecure API (HTTP)
++  # -- (bool) Enable the insecure API (HTTP)
+   insecure:  # @schema type:[boolean, null]
+-  # -- Enable the debug API
++  # -- (bool) Enable the debug API
+   debug:  # @schema type:[boolean, null]
+   # -- Configure API basePath
+   basePath: ""  # @schema type:[string, null]; default: "/"
+@@ -374,9 +373,9 @@ providers:
+     labelSelector: ""
+     # -- Defines whether to use Native Kubernetes load-balancing mode by default.
+     nativeLBByDefault: false
+-    # -- Maximum QPS to the Kubernetes API server. A negative value disables client-side ratelimiting (v3.7.3+). Defaults to 50.
++    # -- (int) Maximum QPS to the Kubernetes API server. A negative value disables client-side ratelimiting (v3.7.3+). Defaults to 50.
+     qps:  # @schema type:[integer, null]
+-    # -- Maximum burst of requests to the Kubernetes API server (v3.7.3+). Defaults to 100.
++    # -- (int) Maximum burst of requests to the Kubernetes API server (v3.7.3+). Defaults to 100.
+     burst:  # @schema type:[integer, null]
+     statusAddress:
+       # -- This IP will get copied to the Gateway status.addresses, and currently only supports one IP value (IPv4 or IPv6).
+@@ -413,6 +412,7 @@ providers:
+     # -- Single namespace the controller watches for updates to Kubernetes objects. Mutually exclusive with watchNamespaceSelector.
+     watchNamespace: ""
+     # -- Select namespaces the controller watches for updates to Kubernetes objects. Mutually exclusive with watchNamespace.
++    # It requires a ClusterRole to list and watch namespaces, and is therefore incompatible with `rbac.namespaced`.
+     watchNamespaceSelector: ""
+     publishService:
+       # -- Enable publishService. Service fronting the Ingress controller, used to set the load-balancer status of Ingress objects.
+@@ -435,35 +435,35 @@ providers:
+     endpoint: ""
+     # -- Kubernetes bearer token (not needed for in-cluster client). It accepts either a token value or a file path to the token
+     token: ""
+-    # -- Defines whether to enable request buffering (default: false)
++    # -- (bool) Defines whether to enable request buffering (default: false)
+     proxyRequestBuffering: null  # @schema type:[boolean, null]
+-    # -- Default buffer size for reading client request body in bytes (default: 16384)
++    # -- (int) Default buffer size for reading client request body in bytes (default: 16384)
+     clientBodyBufferSize:  # @schema type:[integer, null]
+-    # -- Default maximum size of a client request body in bytes (default: 1048576)
++    # -- (int) Default maximum size of a client request body in bytes (default: 1048576)
+     proxyBodySize:  # @schema type:[integer, null]
+-    # -- Defines whether to enable response buffering (default: false)
++    # -- (bool) Defines whether to enable response buffering (default: false)
+     proxyBuffering: null  # @schema type:[boolean, null]
+-    # -- Default buffer size for reading the response body in bytes (default: 8192)
++    # -- (int) Default buffer size for reading the response body in bytes (default: 8192)
+     proxyBufferSize:  # @schema type:[integer, null]
+-    # -- Default number of buffers for reading a response (default: 4)
++    # -- (int) Default number of buffers for reading a response (default: 4)
+     proxyBuffersNumber:  # @schema type:[integer, null]
+-    # -- Amount of time to wait until a connection to a server can be established. Unitless, in seconds (default: 60)
++    # -- (int) Amount of time to wait until a connection to a server can be established. Unitless, in seconds (default: 60)
+     proxyConnectTimeout:  # @schema type:[integer, null]
+-    # -- Amount of time between two successive read operations. Unitless, in seconds (default: 60)
++    # -- (int) Amount of time between two successive read operations. Unitless, in seconds (default: 60)
+     proxyReadTimeout:  # @schema type:[integer, null]
+-    # -- Amount of time between two successive write operations. Unitless, in seconds (default: 60)
++    # -- (int) Amount of time between two successive write operations. Unitless, in seconds (default: 60)
+     proxySendTimeout:  # @schema type:[integer, null]
+     # -- Defines in which cases a request should be retried (default: "error timeout")
+     proxyNextUpstream: ""
+-    # -- Limits the number of possible tries if the backend server does not reply (default: 3)
++    # -- (int) Limits the number of possible tries if the backend server does not reply (default: 3)
+     proxyNextUpstreamTries:  # @schema type:[integer, null]
+-    # -- Limits the total elapsed time to retry the request. Unitless, in seconds (default: 0)
++    # -- (int) Limits the total elapsed time to retry the request. Unitless, in seconds (default: 0)
+     proxyNextUpstreamTimeout:  # @schema type:[integer, null]
+     # -- Defines which HTTP status codes should result in calling the default backend to return an error page
+     customHTTPErrors: []
+-    # -- Defines the idle timeout for keep-alive connections to upstream servers. Unitless, in seconds (default: 60)
++    # -- (int) Defines the idle timeout for keep-alive connections to upstream servers. Unitless, in seconds (default: 60)
+     upstreamKeepaliveTimeout:  # @schema type:[integer, null]
+-    # -- Allow Ingress to reference resources (e.g. ConfigMaps, Secrets) in different namespaces (default: false)
++    # -- (bool) Allow Ingress to reference resources (e.g. ConfigMaps, Secrets) in different namespaces (default: false)
+     allowCrossNamespaceResources: null  # @schema type:[boolean, null]
+     # -- List of allowed response headers inside the custom headers annotations
+     globalAllowedResponseHeaders: []
+@@ -478,9 +478,9 @@ providers:
+       excludedIPS: []
+       # -- IPv6 subnet size used to group IPv6 addresses when checking the allow list. 0 disables subnet grouping.
+       ipv6Subnet: 0
+-    # -- Enables parsing and adding -snippet annotations/directives (default: false)
++    # -- (bool) Enables parsing and adding -snippet annotations/directives (default: false)
+     allowSnippetAnnotations: null  # @schema type:[boolean, null]
+-    # -- Defines whether to reject the entire ingress when any path contains regex characters and pathType is Prefix or Exact (default: true)
++    # -- (bool) Defines whether to reject the entire ingress when any path contains regex characters and pathType is Prefix or Exact (default: true)
+     strictValidatePathType: null  # @schema type:[boolean, null]
+     # -- Defines the EntryPoint to use for HTTP requests
+     httpEntryPoint: "web"
+@@ -556,7 +556,7 @@ log:
+         cert: ""
+         # -- The path to the private key. When using this option, setting the cert option is required.
+         key: ""
+-        # -- When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
++        # -- (bool) When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
+         insecureSkipVerify:  # @schema type:[boolean, null]
+     grpc:
+       # -- Set to true in order to send logs  to the OpenTelemetry Collector using gRPC
+@@ -573,7 +573,7 @@ log:
+         cert: ""
+         # -- The path to the private key. When using this option, setting the cert option is required.
+         key: ""
+-        # -- When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
++        # -- (bool) When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
+         insecureSkipVerify:  # @schema type:[boolean, null]
+     # -- Defines additional resource attributes to be sent to the collector.
+     resourceAttributes: {}
+@@ -585,7 +585,7 @@ accessLog:
+   # -- Set [access log format](https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/#opt-accesslog-format)
+   format:  # @schema enum:["common", "genericCLF", "json", null]; type:[string, null]; default: "common"
+   # filePath: "/var/log/traefik/access.log
+-  # -- Set [bufferingSize](https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/#opt-accesslog-bufferingSize)
++  # -- (int) Set [bufferingSize](https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/#opt-accesslog-bufferingSize)
+   bufferingSize:  # @schema type:[integer, null]
+   # -- Set [timezone](https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/#time-zones)
+   timezone: ""
+@@ -634,7 +634,7 @@ accessLog:
+         cert: ""
+         # -- The path to the private key. When using this option, setting the cert option is required.
+         key: ""
+-        # -- When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
++        # -- (bool) When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
+         insecureSkipVerify:  # @schema type:[boolean, null]
+     grpc:
+       # -- Set to true in order to send access logs to the OpenTelemetry Collector using gRPC
+@@ -651,7 +651,7 @@ accessLog:
+         cert: ""
+         # -- The path to the private key. When using this option, setting the cert option is required.
+         key: ""
+-        # -- When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
++        # -- (bool) When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
+         insecureSkipVerify:  # @schema type:[boolean, null]
+     # -- Defines additional resource attributes to be sent to the collector.
+     resourceAttributes: {}
+@@ -665,11 +665,11 @@ metrics:
+   prometheus:
+     # -- Entry point used to expose metrics.
+     entryPoint: metrics
+-    # -- Enable metrics on entry points. Default: true
++    # -- (bool) Enable metrics on entry points. Default: true
+     addEntryPointsLabels:  # @schema type:[boolean, null]
+-    # -- Enable metrics on routers. Default: false
++    # -- (bool) Enable metrics on routers. Default: false
+     addRoutersLabels:  # @schema type:[boolean, null]
+-    # -- Enable metrics on services. Default: true
++    # -- (bool) Enable metrics on services. Default: true
+     addServicesLabels:  # @schema type:[boolean, null]
+     # -- Buckets for latency metrics. Default="0.1,0.3,1.2,5.0"
+     buckets: ""
+@@ -683,7 +683,7 @@ metrics:
+       enabled: false
+       labels: {}
+       annotations: {}
+-    # -- When set to true, it won't check if Prometheus Operator CRDs are deployed
++    # -- (bool) When set to true, it won't check if Prometheus Operator CRDs are deployed
+     disableAPICheck:  # @schema type:[boolean, null]
+     serviceMonitor:
+       # -- Enable optional CR for Prometheus Operator. See EXAMPLES.md for more details.
+@@ -758,11 +758,11 @@ metrics:
+   otlp:
+     # -- Set to true in order to enable the OpenTelemetry metrics
+     enabled: false
+-    # -- Enable metrics on entry points. Default: true
++    # -- (bool) Enable metrics on entry points. Default: true
+     addEntryPointsLabels:  # @schema type:[boolean, null]
+-    # -- Enable metrics on routers. Default: false
++    # -- (bool) Enable metrics on routers. Default: false
+     addRoutersLabels:  # @schema type:[boolean, null]
+-    # -- Enable metrics on services. Default: true
++    # -- (bool) Enable metrics on services. Default: true
+     addServicesLabels:  # @schema type:[boolean, null]
+     # -- Explicit boundaries for Histogram data points. Default: [.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10]
+     explicitBoundaries: []
+@@ -785,7 +785,7 @@ metrics:
+         cert: ""
+         # -- The path to the private key. When using this option, setting the cert option is required.
+         key: ""
+-        # -- When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
++        # -- (bool) When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
+         insecureSkipVerify:  # @schema type:[boolean, null]
+     grpc:
+       # -- Set to true in order to send metrics to the OpenTelemetry Collector using gRPC
+@@ -802,7 +802,7 @@ metrics:
+         cert: ""
+         # -- The path to the private key. When using this option, setting the cert option is required.
+         key: ""
+-        # -- When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
++        # -- (bool) When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
+         insecureSkipVerify:  # @schema type:[boolean, null]
+     # -- Defines additional resource attributes to be sent to the collector.
+     resourceAttributes: {}
+@@ -830,7 +830,7 @@ tracing:  # @schema additionalProperties: false
+   capturedResponseHeaders: []
+   # -- By default, all query parameters are redacted. Defines the list of query parameters to not redact.
+   safeQueryParams: []
+-  # -- The proportion of requests to trace, specified between 0.0 and 1.0. Default: 1.0.
++  # -- (float) The proportion of requests to trace, specified between 0.0 and 1.0. Default: 1.0.
+   sampleRate:  # @schema type:[number, null]; minimum:0; maximum:1
+   otlp:
+     # -- See https://doc.traefik.io/traefik/reference/install-configuration/observability/tracing/#configuration-options
+@@ -850,7 +850,7 @@ tracing:  # @schema additionalProperties: false
+         cert: ""
+         # -- The path to the private key. When using this option, setting the cert option is required.
+         key: ""
+-        # -- When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
++        # -- (bool) When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
+         insecureSkipVerify:  # @schema type:[boolean, null]
+     grpc:
+       # -- Set to true in order to send metrics to the OpenTelemetry Collector using gRPC
+@@ -867,7 +867,7 @@ tracing:  # @schema additionalProperties: false
+         cert: ""
+         # -- The path to the private key. When using this option, setting the cert option is required.
+         key: ""
+-        # -- When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
++        # -- (bool) When set to true, the TLS connection accepts any certificate presented by the server regardless of the hostnames it covers.
+         insecureSkipVerify:  # @schema type:[boolean, null]
+ 
+ global:
+@@ -910,7 +910,7 @@ ports:
+   # @schema additionalProperties: false
+   traefik:
+     port: 8080
+-    # -- Use hostPort if set.
++    # -- (int) Use hostPort if set.
+     hostPort:  # @schema type:[integer, null]; minimum:0
+     # -- Use hostIP if set. If not set, Kubernetes will default to 0.0.0.0, which
+     # means it's listening on all your interfaces and all your IPs. You may want
+@@ -931,16 +931,16 @@ ports:
+     # -- The port protocol (TCP/UDP)
+     protocol: TCP
+     observability:  # @schema additionalProperties: false
+-      # -- Defines whether a router attached to this EntryPoint produces metrics by default.
++      # -- (bool) Defines whether a router attached to this EntryPoint produces metrics by default.
+       metrics:  # @schema type:[boolean, null]; default: true
+-      # -- Defines whether a router attached to this EntryPoint produces access-logs by default.
++      # -- (bool) Defines whether a router attached to this EntryPoint produces access-logs by default.
+       accessLogs:  # @schema type:[boolean, null]; default: true
+-      # -- Defines whether a router attached to this EntryPoint produces traces by default.
++      # -- (bool) Defines whether a router attached to this EntryPoint produces traces by default.
+       tracing:  # @schema type:[boolean, null]; default: true
+       # -- Defines the tracing verbosity level for routers attached to this EntryPoint.
+       traceVerbosity:  # @schema enum:[minimal, detailed, null]; type:[string, null]; default: minimal
+   web:
+-    ## -- Enable this entrypoint as a default entrypoint. When a service doesn't explicitly set an entrypoint it will only use this entrypoint.
++    # -- (bool) Enable this entrypoint as a default entrypoint. When a service doesn't explicitly set an entrypoint it will only use this entrypoint.
+     asDefault:  # @schema type: [boolean, null]; default: null
+     port: 8000
+     # hostPort: 8000
+@@ -948,11 +948,11 @@ ports:
+     expose:
+       default: true
+     exposedPort: 80
+-    ## -- Different target traefik port on the cluster, useful for IP type LB
++    # -- (string/int) Different target traefik port on the cluster, useful for IP type LB
+     targetPort:  # @schema type:[string, integer, null]; minimum:0
+-    # The port protocol (TCP/UDP)
++    # -- The port protocol (TCP/UDP)
+     protocol: TCP
+-    # -- See [upstream documentation](https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport)
++    # -- (int) See [upstream documentation](https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport)
+     nodePort:  # @schema type:[integer, null]; minimum:0
+     # -- See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#allowacmebypass)
+     allowACMEByPass: false
+@@ -985,15 +985,15 @@ ports:
+         graceTimeOut:               # @schema type:[string, integer, null]
+       keepAliveMaxRequests:         # @schema type:[integer, null]; minimum:0
+       keepAliveMaxTime:             # @schema type:[string, integer, null]
+-    # -- Enable this port as an uplink for multi cluster.
++    # -- (bool) Enable this port as an uplink for multi cluster.
+     # ⚠️ This feature is experimental and requires Traefik Hub with a specific subscription.
+     uplink:  # @schema type: [boolean, null]; default: null
+     observability:  # @schema additionalProperties: false
+-      # -- Enables metrics for this entryPoint.
++      # -- (bool) Enables metrics for this entryPoint.
+       metrics:  # @schema type:[boolean, null]; default: true
+-      # -- Enables access-logs for this entryPoint.
++      # -- (bool) Enables access-logs for this entryPoint.
+       accessLogs:  # @schema type:[boolean, null]; default: true
+-      # -- Enables tracing for this entryPoint.
++      # -- (bool) Enables tracing for this entryPoint.
+       tracing:  # @schema type:[boolean, null]; default: true
+       # -- Defines the tracing verbosity level for this entryPoint.
+       traceVerbosity:  # @schema enum:[minimal, detailed, null]; type:[string, null]; default: minimal
+@@ -1001,16 +1001,18 @@ ports:
+     ## -- Enable this entrypoint as a default entrypoint. When a service doesn't explicitly set an entrypoint it will only use this entrypoint.
+     # asDefault: true
+     port: 8443
++    # -- (int) Use hostPort if set.
+     hostPort:  # @schema type:[integer, null]; minimum:0
++    # -- (int) Use containerPort if set.
+     containerPort:  # @schema type:[integer, null]; minimum:0
+     expose:
+       default: true
+     exposedPort: 443
+-    ## -- Different target traefik port on the cluster, useful for IP type LB
++    # -- (string/int) Different target traefik port on the cluster, useful for IP type LB
+     targetPort:  # @schema type:[string, integer, null]; minimum:0
+-    ## -- The port protocol (TCP/UDP)
++    # -- The port protocol (TCP/UDP)
+     protocol: TCP
+-    # -- See [upstream documentation](https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport)
++    # -- (int) See [upstream documentation](https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport)
+     nodePort:  # @schema type:[integer, null]; minimum:0
+     # -- See [upstream documentation](https://kubernetes.io/docs/concepts/services-networking/service/#application-protocol)
+     appProtocol:  # @schema type:[string, null]
+@@ -1027,11 +1029,11 @@ ports:
+         allowEncodedPercent:  # @schema type:[boolean, null]
+         allowEncodedQuestionMark:  # @schema type:[boolean, null]
+         allowEncodedHash:  # @schema type:[boolean, null]
+-      # -- Maximum size of request headers in bytes. Default: 1048576 (1 MB)
++      # -- (int) Maximum size of request headers in bytes. Default: 1048576 (1 MB)
+       maxHeaderBytes:  # @schema type:[integer, null]; minimum:0
+       # -- See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#httpmiddlewares)
+       middlewares: []  # @schema type: [array, null]
+-      # -- See [upstream documentation](https://doc.traefik.io/traefik/security/request-path/#path-sanitization)
++      # -- (bool) See [upstream documentation](https://doc.traefik.io/traefik/security/request-path/#path-sanitization)
+       sanitizePath:  # @schema type:[boolean, null]
+       # -- Defines how request headers with underscores in their names are handled (v3.7.6+).
+       # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#underscoreheadersstrategy)
+@@ -1044,13 +1046,11 @@ ports:
+         certResolver: ""
+         domains: []
+     http3:
+-      ## -- Enable HTTP/3 on the entrypoint
+-      ## Enabling it will also enable http3 experimental feature
+-      ## https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#opt-http3
+-      ## There are known limitations when trying to listen on same ports for
+-      ## TCP & UDP (Http3). There is a workaround in this chart using dual Service.
+-      ## https://github.com/kubernetes/kubernetes/issues/47249#issuecomment-587960741
++      # -- Enable HTTP/3 on the entrypoint. It also enables the http3 experimental feature.
++      # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#opt-http3).
++      # There are known limitations when trying to listen on same ports for TCP & UDP ([kubernetes#47249](https://github.com/kubernetes/kubernetes/issues/47249#issuecomment-587960741)): this chart works around it using a dual Service.
+       enabled: false
++      # -- (int) Defines the UDP port to advertise as the HTTP/3 authority.
+       advertisedPort:  # @schema type:[integer, null]; minimum:0
+     forwardedHeaders:
+         # -- Trust forwarded headers information (X-Forwarded-*).
+@@ -1062,6 +1062,7 @@ ports:
+       # -- Enable the Proxy Protocol header parsing for the entry point
+       trustedIPs: []
+       insecure: false
++    # -- Set transport settings for the entrypoint
+     # @default -- nil
+     transport:
+       respondingTimeouts:
+@@ -1074,11 +1075,11 @@ ports:
+       keepAliveMaxRequests:         # @schema type:[integer, null]; minimum:0
+       keepAliveMaxTime:             # @schema type:[string, integer, null]
+     observability:  # @schema additionalProperties: false
+-      # -- Enables metrics for this entryPoint.
++      # -- (bool) Enables metrics for this entryPoint.
+       metrics:  # @schema type:[boolean, null]; default: true
+-      # -- Enables access-logs for this entryPoint.
++      # -- (bool) Enables access-logs for this entryPoint.
+       accessLogs:  # @schema type:[boolean, null]; default: true
+-      # -- Enables tracing for this entryPoint.
++      # -- (bool) Enables tracing for this entryPoint.
+       tracing:  # @schema type:[boolean, null]; default: true
+       # -- Defines the tracing verbosity level for this entryPoint.
+       traceVerbosity:  # @schema enum:[minimal, detailed, null]; type:[string, null]; default: minimal
+@@ -1096,11 +1097,11 @@ ports:
+     # -- The port protocol (TCP/UDP)
+     protocol: TCP
+     observability:  # @schema additionalProperties: false
+-      # -- Enables metrics for this entryPoint.
++      # -- (bool) Enables metrics for this entryPoint.
+       metrics:  # @schema type:[boolean, null]; default: true
+-      # -- Enables access-logs for this entryPoint.
++      # -- (bool) Enables access-logs for this entryPoint.
+       accessLogs:  # @schema type:[boolean, null]; default: true
+-      # -- Enables tracing for this entryPoint.
++      # -- (bool) Enables tracing for this entryPoint.
+       tracing:  # @schema type:[boolean, null]; default: true
+       # -- Defines the tracing verbosity level for this entryPoint.
+       traceVerbosity:  # @schema enum:[minimal, detailed, null]; type:[string, null]; default: minimal
+@@ -1118,8 +1119,8 @@ service:
+   enabled: true
+   # -- Override the default Service name. Useful for adopting an existing Service (e.g., during migration from another ingress controller).
+   nameOverride: ""  # @schema type:[string, null]
+-  ## -- Single service is using `MixedProtocolLBService` feature gate.
+-  ## -- When set to false, it will create two Service, one for TCP and one for UDP.
++  # -- Single service is using `MixedProtocolLBService` feature gate.
++  # When set to false, it will create two Service, one for TCP and one for UDP.
+   single: true
+   # -- Additional annotations applied to both TCP and UDP services (e.g. for cloud provider specific config)
+   annotations: {}
+@@ -1141,9 +1142,9 @@ autoscaling:  # @schema additionalProperties: false
+   # -- Create HorizontalPodAutoscaler object.
+   # See EXAMPLES.md for more details.
+   enabled: false
+-  # -- minReplicas is the lower limit for the number of replicas to which the autoscaler can scale down. It defaults to 1 pod.
++  # -- (int) minReplicas is the lower limit for the number of replicas to which the autoscaler can scale down. It defaults to 1 pod.
+   minReplicas:  # @schema type:[integer, null]; minimum:0
+-  # -- maxReplicas is the upper limit for the number of pods that can be set by the autoscaler; cannot be smaller than MinReplicas.
++  # -- (int) maxReplicas is the upper limit for the number of pods that can be set by the autoscaler; cannot be smaller than MinReplicas.
+   maxReplicas:  # @schema type:[integer, null]; minimum:0
+   # -- metrics contains the specifications for which to use to calculate the desired replica count (the maximum replica count across all metrics will be used).
+   metrics: []
+@@ -1280,12 +1281,19 @@ fullnameOverride: ""
+ 
+ # Traefik Hub configuration. See https://doc.traefik.io/traefik-hub/
+ hub:  # @schema additionalProperties: false
++  # -- (bool) Install Traefik Hub. Without `hub.token`, it runs in proxy mode: a drop-in Traefik
++  # Proxy, which requires Traefik Hub >= v3.21.0-ea.
++  # @default -- `true` when `hub.token` is set
++  enabled:  # @schema type:[boolean, null]
+   # -- Name of `Secret` with key 'token' set to a valid license token.
+   # It enables API Gateway.
+   token: ""
+   # -- Mount path for token secret.
+   tokenMountPath: "/etc/secrets"
+-  # -- Disables all external network connections.
++  # -- Use the hardened image variant. It appends `-hardened` to the tag and defaults the image
++  # to `registry.traefik.io/traefik-hub`. Requires `hub.enabled` and Traefik Hub >= v3.21.0-ea.
++  hardened: false
++  # -- (bool) Disables all external network connections.
+   offline:  # @schema type:[boolean, null]
+   # -- By default, Traefik Hub provider watches all namespaces. When using `rbac.namespaced`, it will watch helm release namespace and namespaces listed in this array.
+   namespaces: []  # @schema required:true
+@@ -1312,13 +1320,13 @@ hub:  # @schema additionalProperties: false
+   mcpgateway:
+     # -- Set to true in order to enable AI MCP Gateway. Requires a valid license token.
+     enabled: false
+-    # -- Hard limit for the size of request bodies inspected by the gateway. Accepts a plain integer representing **bytes**. The default value is `1048576` (1 MiB).
++    # -- (int) Hard limit for the size of request bodies inspected by the gateway. Accepts a plain integer representing **bytes**. The default value is `1048576` (1 MiB).
+     maxRequestBodySize:  # @schema type:[integer, null]; minimum:0
+ 
+   aigateway:
+     # -- Set to true in order to enable AI Gateway. Requires a valid license token.
+     enabled: false
+-    # -- Hard limit for the size of request bodies inspected by the gateway. Accepts a plain integer representing **bytes**. The default value is `1048576` (1 MiB).
++    # -- (int) Hard limit for the size of request bodies inspected by the gateway. Accepts a plain integer representing **bytes**. The default value is `1048576` (1 MiB).
+     maxRequestBodySize:  # @schema type:[integer, null]; minimum:0
+   providers:
+     consulCatalogEnterprise:
+@@ -1339,7 +1347,7 @@ hub:  # @schema additionalProperties: false
+         address: ""
+         # -- Data center to use. If not provided, the default agent data center is used
+         datacenter: ""
+-        # -- WaitTime limits how long a Watch will block. If not provided, the agent default
++        # -- (int) WaitTime limits how long a Watch will block. If not provided, the agent default
+         endpointWaitTime:  # @schema type:[integer, null]
+         httpauth:
+           # -- Basic Auth password
+@@ -1424,22 +1432,19 @@ hub:  # @schema additionalProperties: false
+           # -- TLS and transport configuration for connecting to this child.
+           # @default -- {}
+           serversTransport:
+-            # @schema type:[boolean, null]
+-            # -- Disable TLS certificate verification. **Not recommended for production.**
++            # -- (bool) Disable TLS certificate verification. **Not recommended for production.**
+             # @default -- false
+-            insecureSkipVerify:
++            insecureSkipVerify:  # @schema type:[boolean, null]
+             # -- Server name used for SNI and certificate verification.
+             serverName: ""
+             rootCAs: []
+             certificates: []
+-            # @schema type:[integer, null]
+-            # -- Maximum idle connections per host.
++            # -- (int) Maximum idle connections per host.
+             # @default -- 200
+-            maxIdleConnsPerHost:
+-            # @schema type:[boolean, null]
+-            # -- Disable HTTP/2 for connections to this child.
++            maxIdleConnsPerHost:  # @schema type:[integer, null]
++            # -- (bool) Disable HTTP/2 for connections to this child.
+             # @default -- false
+-            disableHTTP2:
++            disableHTTP2:  # @schema type:[boolean, null]
+             # -- Minimum TLS version (e.g. `VersionTLS12`, `VersionTLS13`).
+             minVersion: ""
+             # -- Maximum TLS version (e.g. `VersionTLS12`, `VersionTLS13`).
+@@ -1515,10 +1520,10 @@ hub:  # @schema additionalProperties: false
+         insecureSkipVerify: false
+ 
+   redis:
+-    # -- Enable Redis Cluster. Default: true.
++    # -- (bool) Enable Redis Cluster. Default: true.
+     cluster:    # @schema type:[boolean, null]
+-    # -- Database used to store information. Default: "0".
+-    database:   # @schema type:[string, null]
++    # -- (int) Database used to store information. Default: 0.
++    database:   # @schema type:[integer, null]
+     # -- Endpoints of the Redis instances to connect to. Default: "".
+     endpoints: ""
+     # -- The username to use when connecting to Redis endpoints. Default: "".
+@@ -1543,7 +1548,7 @@ hub:  # @schema additionalProperties: false
+       key: ""
+       # -- When insecureSkipVerify is set to true, the TLS connection accepts any certificate presented by the server. Default: false.
+       insecureSkipVerify: false
+-  # Enable export of error logs to the platform. Default: true.
++  # -- (bool) Enable export of error logs to the platform. Default: true.
+   sendlogs:  # @schema type:[boolean, null]
+ 
+   tracing:
+```
+
+
+## 41.0.2  ![AppVersion: v3.7.6](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.6&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
+
+**Release date:** 2026-07-06
+
+* fix(crds): add missing hub.traefik.io_uplinks to kustomization
+* feat(deps): update traefik docker tag to v3.7.6
+* feat(deps): update ghcr.io/traefik/traefik-hub docker tag to v3.20.6
+* chore(release): 🚀 publish 41.0.2
+
+### Default value changes
+
+```diff
+diff --git a/traefik/values.yaml b/traefik/values.yaml
+index 50a1629..e3eb6af 100644
+--- a/traefik/values.yaml
++++ b/traefik/values.yaml
+@@ -1033,6 +1033,9 @@ ports:
+       middlewares: []  # @schema type: [array, null]
+       # -- See [upstream documentation](https://doc.traefik.io/traefik/security/request-path/#path-sanitization)
+       sanitizePath:  # @schema type:[boolean, null]
++      # -- Defines how request headers with underscores in their names are handled (v3.7.6+).
++      # See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#underscoreheadersstrategy)
++      underscoreHeadersStrategy:  # @schema enum:[keep, delete, reject, null]; type:[string, null]
+       tls:
+         # -- See [upstream documentation](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#opt-http-tls)
+         # @default -- true
+```
+
+
 ## 41.0.1  ![AppVersion: v3.7.5](https://img.shields.io/static/v1?label=AppVersion&message=v3.7.5&color=success&logo=) ![Kubernetes: >=1.25.0-0](https://img.shields.io/static/v1?label=Kubernetes&message=%3E%3D1.25.0-0&color=informational&logo=kubernetes) ![Helm: v3](https://img.shields.io/static/v1?label=Helm&message=v3&color=informational&logo=helm)
 
 **Release date:** 2026-06-29
@@ -37,6 +2264,9 @@ There are 2 breaking changes in this release
    * Filter and field keys are now camelCased: `filters.statuscodes` → `filters.statusCodes`, `filters.retryattempts` → `filters.retryAttempts`, `filters.minduration` → `filters.minDuration`, and `fields.*.defaultmode` → `fields.*.defaultMode`.
    * The `accessLog.fields.general` nesting level is removed: `fields.general.defaultmode` → `fields.defaultMode`.
 2. **File provider content**: `providers.file.content` is now an object (`{}`) instead of a string (`""`).
+
+> [!NOTE]
+> A cross-platform helper migrates breaking change #1 in your values override automatically. See [hack/migrate/README.md](../hack/migrate/README.md).
 
 > [!TIP]
 > Image `registry` and `repository` now default to `null`.

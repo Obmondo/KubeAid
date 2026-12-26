@@ -1,0 +1,196 @@
+{{- if .Values.agent.enabled }}
+{{- $fullname := include "wazuh.fullname" . }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $fullname }}-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-agent
+    {{- with .Values.agent.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.agent.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.agent.extraSpec.daemonSet }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: {{ $fullname }}-agent
+      node-type: agent
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/agent/configmap.yaml") . | sha256sum }}
+        {{- with .Values.agent.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        app: {{ $fullname }}-agent
+        node-type: agent
+        {{- with .Values.agent.extraPodLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "wazuh.agent.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      # The node's process table, so syscollector inventories the node's processes.
+      hostPID: true
+      {{- if .Values.agent.hostNetwork }}
+      # The node's interfaces and listening ports. Agent traffic then leaves from the node IP,
+      # which a podSelector in the master NetworkPolicy does not match.
+      hostNetwork: true
+      {{- end }}
+      dnsPolicy: {{ .Values.agent.dnsPolicy | default (ternary "ClusterFirstWithHostNet" "ClusterFirst" .Values.agent.hostNetwork) }}
+      {{- with .Values.agent.dnsConfig }}
+      dnsConfig:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.agent.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.agent.extraSpec.pod }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+      {{- with .Values.agent.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.agent.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.agent.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.agent.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.wazuh.images.imagePullSecrets.enabled }}
+      imagePullSecrets:
+      {{- range .Values.wazuh.images.imagePullSecrets.secret }}
+        - name: {{ . }}
+      {{- end }}
+      {{- end }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: wazuh-agent
+          image: {{ .Values.agent.images.repository }}:{{ .Values.agent.images.tag }}
+          imagePullPolicy: {{ .Values.agent.images.pullPolicy }}
+          command: ["/usr/local/bin/tini", "--", "/bin/bash", "/agent-config/agent.sh"]
+          {{- with .Values.agent.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: AGENT_NAME
+              value: "{{ .Values.agent.namePrefix }}$(K8S_NODE_NAME)"
+            # Address the token sends the agent to; must be a name on the manager certificate.
+            - name: MANAGER_ADDRESS
+              value: {{ .Values.agent.joinManager.workerHost | default (printf "%s-manager-worker.%s.svc" $fullname .Release.Namespace) | quote }}
+            - name: API_URL
+              {{- if .Values.agent.joinManager.managerHost }}
+              value: {{ printf "https://%s:%v" .Values.agent.joinManager.managerHost .Values.agent.joinManager.apiPort | quote }}
+              {{- else }}
+              value: {{ printf "https://%s.%s.svc:%s" $fullname .Release.Namespace (include "wazuh.api.port" .) | quote }}
+              {{- end }}
+            {{- if .Values.wazuh.enabled }}
+            # Bundled manager: the API superuser of Wazuh 5.0 mints the enrollment tokens.
+            - name: API_USER
+              value: wazuh
+            - name: API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "wazuh.credentials.secretName" . | quote }}
+                  key: WAZUH_MANAGER_API_PASSWORD
+            {{- else }}
+            - name: API_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.agent.apiCred.existingSecret | default "wazuh-api-cred" }}
+                  key: API_USERNAME
+            - name: API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.agent.apiCred.existingSecret | default "wazuh-api-cred" }}
+                  key: API_PASSWORD
+            {{- end }}
+          startupProbe:
+            exec:
+              command: ["test", "-e", "/tmp/agent-started"]
+            periodSeconds: 10
+            failureThreshold: 60
+          {{- with .Values.agent.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /agent-config
+              readOnly: true
+            - name: state
+              mountPath: /var/ossec/etc
+            # The node, read-only: FIM and log collection read it under /host.
+            - name: host-root
+              mountPath: /host
+              readOnly: true
+              mountPropagation: HostToContainer
+            # Package databases and OS release of the node over the container's own,
+            # where syscollector looks for them.
+            - name: host-dpkg
+              mountPath: /var/lib/dpkg
+              readOnly: true
+            - name: host-rpm
+              mountPath: /var/lib/rpm
+              readOnly: true
+            - name: host-os-release
+              mountPath: /etc/os-release
+              readOnly: true
+            {{- with .Values.agent.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.agent.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- with .Values.agent.extraContainers }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-agent
+        - name: state
+          hostPath:
+            path: {{ .Values.agent.stateHostPath | default (printf "/var/lib/%s-%s-agent" .Release.Namespace $fullname) }}
+            type: DirectoryOrCreate
+        - name: host-root
+          hostPath:
+            path: /
+            type: Directory
+        - name: host-dpkg
+          hostPath:
+            path: /var/lib/dpkg
+            type: DirectoryOrCreate
+        - name: host-rpm
+          hostPath:
+            path: /var/lib/rpm
+            type: DirectoryOrCreate
+        - name: host-os-release
+          hostPath:
+            path: /etc/os-release
+            type: File
+      {{- with .Values.agent.volumes }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

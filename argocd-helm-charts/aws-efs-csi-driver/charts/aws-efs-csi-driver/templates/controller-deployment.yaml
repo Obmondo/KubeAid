@@ -35,8 +35,15 @@ spec:
         {{- with .Values.controller.podLabels }}
         {{ toYaml . | nindent 8 }}
         {{- end }}
-      {{- with .Values.controller.podAnnotations }}
-      annotations: {{- toYaml . | nindent 8 }}
+      {{- if or .Values.controller.podAnnotations (and .Values.controller.enableMetrics .Values.controller.enablePrometheusAnnotations) }}
+      annotations:
+        {{- with .Values.controller.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if and .Values.controller.enableMetrics .Values.controller.enablePrometheusAnnotations }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3301"
+        {{- end }}
       {{- end }}
     spec:
       {{- if hasKey .Values.controller "hostNetwork" }}
@@ -82,9 +89,25 @@ spec:
             {{- if .Values.controller.tags }}
             - --tags={{ include "aws-efs-csi-driver.tags" .Values.controller.tags }}
             {{- end }}
+            {{- if .Values.controller.extraTags }}
+            - --extra-tags={{ include "aws-efs-csi-driver.extraTags" .Values.controller.extraTags }}
+            {{- end }}
+            {{- with .Values.controller.clusterName }}
+            - --cluster-name={{ . }}
+            {{- end }}
+            {{- with .Values.controller.clusterTagKey }}
+            - --cluster-tag-key={{ . }}
+            {{- end }}
+            {{- $clusterTagIsolation := include "aws-efs-csi-driver.clusterTagIsolation" . }}
+            {{- if ne $clusterTagIsolation "disable" }}
+            - --cluster-tag-isolation={{ $clusterTagIsolation }}
+            {{- end }}
             - --v={{ .Values.controller.logLevel }}
             - --delete-access-point-root-dir={{ hasKey .Values.controller "deleteAccessPointRootDir" | ternary .Values.controller.deleteAccessPointRootDir false }}
             - --debug-logs={{ .Values.debugLogs }}
+            {{- if .Values.controller.enableMetrics }}
+            - --http-endpoint=0.0.0.0:3301
+            {{- end }}
           env:
             - name: CSI_ENDPOINT
               value: unix:///var/lib/csi/sockets/pluginproxy/csi.sock
@@ -115,6 +138,11 @@ spec:
             - name: healthz
               containerPort: {{ .Values.controller.healthPort }}
               protocol: TCP
+            {{- if .Values.controller.enableMetrics }}
+            - name: metrics
+              containerPort: 3301
+              protocol: TCP
+            {{- end }}
           {{- with .Values.controller.livenessProbe }}
           livenessProbe:
             {{- toYaml . | nindent 12 }}
@@ -155,7 +183,10 @@ spec:
             - --worker-threads={{ .Values.controller.workerThreads }}
             {{- end }}
             {{- if hasKey .Values.controller "timeout" }}
-            - --timeout={{ .Values.controller.timeout }}
+            - {{ printf "--timeout=%s" .Values.controller.timeout | quote }}
+            {{- end }}
+            {{- if and .Values.controller.enableMetrics (not (regexMatch "(-http-endpoint)|(-metrics-address)" (join " " .Values.sidecars.csiProvisioner.additionalArgs))) }}
+            - --http-endpoint=0.0.0.0:3302
             {{- end }}
             {{- range .Values.sidecars.csiProvisioner.additionalArgs }}
             - {{ . }}
@@ -163,9 +194,18 @@ spec:
           env:
             - name: ADDRESS
               value: /var/lib/csi/sockets/pluginproxy/csi.sock
+            {{- with .Values.sidecars.csiProvisioner.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           volumeMounts:
             - name: socket-dir
               mountPath: /var/lib/csi/sockets/pluginproxy/
+          {{- if .Values.controller.enableMetrics }}
+          ports:
+            - name: metrics-prov
+              containerPort: 3302
+              protocol: TCP
+          {{- end }}
           {{- with default .Values.controller.resources .Values.sidecars.csiProvisioner.resources }}
           resources: {{ toYaml . | nindent 12 }}
           {{- end }}

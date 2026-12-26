@@ -2,6 +2,2233 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 42.1.0
+
+### Before you upgrade
+
+- **NetBird** (0.76.1 to 0.86.0): back up the management database first, because it migrates on startup. MySQL users must move to PostgreSQL before upgrading.
+- **OpenVox:** the server data directory is no longer persisted, and both servers now run as uid 999. Remove any `persistence.data.enabled: true` override, or the server won't start.
+- **Network policies:** if you use KubeAid's policies for Argo CD, Keycloak, Harbor or Postgres, check that your Git hosts, mail server and identity provider are still reachable. Extra hosts can be added in the values.
+
+### Features
+
+- 63354676a feat(tetragon): add default redaction filters for command lines
+- c513208ba feat(argo-cd): let the kubeaid AppProject take project roles
+- e5e739d1d feat(prometheus-linuxaid): look back 7 days in service stopped alert
+- 69b0860f3 feat(kubeaid-addons): recover CNPG to a point in time
+- 47bc1eea0 feat(prometheus-linuxaid): alert when a running service stops and does not come back
+- 1a6841fae feat(kube-prometheus): scrape the keycloakx namespace when the Keycloak mixin is on
+- 2873b6220 feat(kubeaid-agent): forward the kernelrelease fact
+
+### Bug Fixes
+
+- 6aeb6dfa9 fix(velero): update velero to v1.18.5
+- 44388af79 fix(kube-prometheus): update grafana, node-exporter and kube-rbac-proxy
+- b3288f906 fix(kube-prometheus): match Mimir pods for any release name with mimir
+- 1144e1bbd fix(kubeaid-addons): require ports on Keycloak egress endpoints
+- 1bee39142 fix(netbird): update the coturn init container yq to 4.55.1
+- 0e1942bbe fix(netbird): update the servers to 0.86.0 and the dashboard to v2.104.0
+- acb76d145 fix(netbird): update coturn to 4.19.2 on alpine
+- c9ea6afe8 fix(kubeaid-addons): let Argo CD reach its git hosts and configured peers through its network policy
+- 5c3c7f555 fix(kube-prometheus): update blackbox-exporter to 0.30.0
+- a864e1a3c fix(kubeaid-addons): update the logical backup image to 26.12.53
+- 4b263ebe7 fix(sealed-secrets): update the key backup image to 26.12.0
+- 5fb40e92b fix(kubeaid-agent): update curl to 8.24.0
+- b6bfafbdd fix(trivy-operator): format the backlog alert descriptions as markdown
+- 2b84ba49b fix(kubeaid-addons): let Prometheus scrape Keycloak by default and keep the Traefik namespace default
+- 8bdd66efa fix(kubeaid-addons): allow DNS, clustering and configured peers in the Keycloak policy
+- 19f4c387c fix(kubeaid-addons): drop the port from the backup policy's S3 host
+- 12b55fb2b fix(manage-helm-chart): respect version and skip flags, and stop on errors
+- 092139f7e fix(homeassistant-operator): correct the chart repository URL
+- fc18fc86d fix(openvox): only chown the prometheus dropzone as root
+- 2d9afe37e fix(openvox): chown init files to the uid the server runs as
+- cfeaf57b5 fix(openvox): run openvoxserver and openvoxdb as uid 999 with gid 0
+- 729b55512 fix(openvox): stop persisting the puppetserver data directory
+- c03091f35 fix(cloudnative-pg): use walArchiveMaxAgeSeconds in the stale WAL archiving alert
+- 88c30051a fix(kubeaid-addons): let Prometheus scrape CNPG through its network policy
+- 3f5147e32 fix(kubeaid-addons): keep the app database owner when recovering CNPG
+- ec7b83488 fix(kubeaid-addons): scrape a recovered CNPG cluster
+- dbc5e395a fix(kubeaid-addons): allow DNS in the CNPG Postgres policy
+- 08580ba06 fix(kubeaid-addons): let the Postgres logical backup reach an in-cluster object store
+- 9c66079de fix(kubeaid-addons): allow DNS in the Postgres logical backup policy
+- d795b9320 fix(goalerts): declare the kubeaid-addons dependency so helm lint passes
+- 195af7faa fix(kube-prometheus): keep Mimir alerts to Mimir's own pods
+- 3205069c7 fix(kubeaid-addons): allow DNS, clustering and configured peers in the Keycloak policy
+- 3f28c1064 fix(kubeaid-addons): let Harbor reach Trivy's database, the registry CDNs and configured hosts
+- f8795709a fix(charts): accept any kubeaid-addons version in the charts that use it
+
+### Other Changes
+
+- 88f6613f9 docs(kubeaid-addons): describe Argo CD egress endpoints as in-cluster services
+- bb7244803 docs: rename kubeaid-cli to ClusterAid in docs and chart READMEs
+- 69b794083 update to 1.8.0 of chart
+- 2b9715026 update homeassistant-operator to 1.8.0
+- 2f26045f9 test(kubeaid-addons): set the values the CNPG tests rely on
+- 5a15d6fea refactor(prometheus-linuxaid): simplify service stopped recording rule
+- f78428829 revert(kubeaid-addons): take the Keycloak policy changes out of this branch
+- 19c004559 docs(kubeaid-addons): say that the egress and clients lists are per-cluster additions
+- a4a0fb90d docs: use the sealed-secrets namespace and controller name ClusterAid installs
+- ba91ea43f docs(stalwart): add the Keycloak post-logout redirect URIs
+
+## KubeAid Release Version 42.0.0
+
+### Major Version Upgrades
+
+- 28cc3e621 Updated netbird from version 1.9.0 to 2.0.1
+
+### Minor Version Upgrades
+
+- 28cc3e621 Updated alloy from version 1.16.0 to 1.17.0
+- 28cc3e621 Updated cert-manager from version v1.21.3 to v1.22.0
+- 28cc3e621 Updated gitlab-runner from version 0.95.2 to 0.96.0
+- 28cc3e621 Updated kubescape-operator from version 1.42.0 to 1.43.0
+- 28cc3e621 Updated loki from version 22.0.1 to 22.6.0
+- 28cc3e621 Updated netbird-operator from version 0.9.0 to 0.10.0
+- 28cc3e621 Updated opentelemetry-operator from version 0.131.0 to 0.132.0
+- 28cc3e621 Updated opentelemetry-collector from version 0.184.3 to 0.185.0
+- 28cc3e621 Updated prometheus-adapter from version 5.4.3 to 5.5.0
+- 28cc3e621 Updated qdrant from version 1.20.3 to 1.21.0
+- 28cc3e621 Updated rustfs from version 1.0.7 to 1.1.0
+- 28cc3e621 Updated seaweedfs from version 4.57.0 to 4.59.0
+- 28cc3e621 Updated step-issuer from version 1.11.0 to 1.12.1
+- 28cc3e621 Updated step-certificates from version 1.30.1 to 1.31.0
+- 28cc3e621 Updated strimzi-kafka-operator from version 1.3.1 to 1.4.0
+- 28cc3e621 Updated teleport-cluster from version 19.0.3 to 19.1.0
+- 28cc3e621 Updated teleport-kube-agent from version 19.0.3 to 19.1.0
+- 28cc3e621 Updated traefik from version 43.2.0 to 43.3.1
+
+### Patch Version Upgrades
+
+- 28cc3e621 Updated argocd-image-updater from version 1.5.2 to 1.5.4
+- 28cc3e621 Updated aws-efs-csi-driver from version 5.0.0 to 5.0.1
+- 28cc3e621 Updated cloud-provider-azure from version 1.37.5 to 1.37.6
+- 28cc3e621 Updated cilium from version 1.20.5 to 1.20.6
+- 28cc3e621 Updated collabora-online from version 1.3.9 to 1.3.10
+- 28cc3e621 Updated erpnext from version 8.0.96 to 8.0.97
+- 28cc3e621 Updated fluent-bit from version 0.59.0 to 0.59.1
+- 28cc3e621 Updated haproxy from version 1.32.0 to 1.32.1
+- 28cc3e621 Updated keda from version 2.21.1 to 2.21.2
+- 28cc3e621 Updated kubearmor-operator from version v1.7.7 to v1.7.8
+- 28cc3e621 Updated openbao from version 0.30.8 to 0.30.9
+- 28cc3e621 Updated opencost from version 2.5.36 to 2.5.37
+- 28cc3e621 Updated redis-operator from version 0.28.0 to 0.28.1
+- 28cc3e621 Updated rook-ceph from version v1.21.4 to v1.21.5
+- 28cc3e621 Updated rook-ceph-cluster from version v1.21.4 to v1.21.5
+- 28cc3e621 Updated ceph-csi-drivers from version 1.1.0 to 1.1.2
+- 28cc3e621 Updated velero from version 12.2.5 to 12.2.6
+
+### Features
+
+- a64907b41 feat(netbird): set the management config through chart values
+
+### Bug Fixes
+
+- cf65e84d5 fix(netbird): ask Keycloak for the api scope by default
+- c4cb53c85 fix(sbom): let generate-sbom.sh run without -v
+
+### Configuration Changes
+
+- 7778485ce chore(sbom): regenerate sbom.md from current charts
+- e73a14ffb chore(netbird)!: bump the netbird chart to 2.0.1
+- a8789668b chore(kubeaid-addons): remove the Grafana OnCall network policies
+- a37b263f1 chore(netbird-operator): version upgrade
+
+### Other Changes
+
+- 9a9ecbfad test(kubeaid-addons): drop the removed OnCall Redis policy from the redis test
+- 00f876db7 docs: show how to switch a CloudNativePG primary before draining a node
+- 9fb0be37c docs: add a node kernel upgrade section and link it from the bare-metal upgrade
+
+## KubeAid Release Version 41.2.0
+
+### Features
+
+- c547c5306 feat(stalwart): add oidc.unscopedTokens
+- 768fcfb02 feat(wazuh): Cilium policy for agents on the host network
+- 7901520bf feat(stalwart): allow the WebUI on a host other than hostname
+- e9471ef26 feat(cert-manager): add the Scaleway DNS01 webhook as a subchart
+- c930564b0 feat(wazuh): Wazuh 5.0 with chart 3.0.0 of the Obmondo fork
+- ea559656e feat(stalwart): add domain aliases
+- 5ac916747 feat(external-dns): render DNS records into a DNSEndpoint
+- c52b5c0b2 feat(wazuh): keep the Wazuh API RBAC rules in git
+- 0cf157338 feat(stalwart): add a JMAP-only Ingress for a webmail on the same host
+- 7311f325d feat(stalwart): render DNS records into a DNSEndpoint
+
+### Bug Fixes
+
+- 25e2ea5d5 fix(stalwart): give the pods only the recovery admin
+- 278a0d2d5 fix(stalwart): load the plan into the running server after each apply
+- 23444ea7d fix(prometheus-linuxaid): alert on pending puppet changes after 1h
+- f8daa2d59 fix(prometheus-linuxaid): discover targets via EndpointSlice, alert on puppet failures after 2h
+- 03062f5d8 fix(wazuh): roll the indexer on config changes, readiness on security health
+- da2049c0b fix(wazuh): multi-node indexers join the cluster
+- fea78c351 fix(wazuh): keep password logins working with OIDC
+- a55c6240d fix(wazuh): take over an RBAC rule that already has the definition
+- 5b01711d8 fix(release): write the release tag to VERSION
+
+### Configuration Changes
+
+- 568346cdb chore(linuxaid-agents): bump linuxaid-cli images to v1.13.0
+
+### Other Changes
+
+- 2f0441a25 Upgrade keycloak to 26.8.3 due to CVE-2026-127227
+- d4642f4cd docs(external-dns): add a Scaleway provider doc
+- 988dc8fe2 docs(stalwart): explain domain aliases with an example
+- 3ae4d26d7 docs(bulwark-mail): add a Keycloak integration page, with screenshots
+- aad09ae1c docs(stalwart): move the Keycloak setup to its own page, with screenshots
+- 059764859 docs: fix markdown lint in the keycloak brokering guide
+- dc494f7ea docs: keycloak brokering guide as admin console steps
+- e82e70dd6 docs: keycloak brokering guide, take the Mattermost id from the provisioner
+- 139bbe4a7 docs: keycloak brokering guide, openid via a client scope not the connector
+- 9f42d41fb docs: guide for brokering one hub realm to per-tenant realms
+
+## KubeAid Release Version 41.1.0
+
+### New Charts Added
+
+- 51428e0da chore(new): Added new helm chart everest 1.13.0
+
+### Features
+
+- 12db143c9 feat(stalwart): run Stalwart on the HelmForge stalwart chart
+- 83886989b feat(velero): fail the render when a provider has no plugin image
+- bde7747cd feat(bulwark-mail): add chart for the Bulwark webmail
+- 75a1d4755 feat(velero): load only the plugins the storage locations name
+- 7b329aea2 feat(stalwart): add extraEnv for the Stalwart container
+- 78417931b feat(kubeaid-addons): add network policies for Redis and the Sentinels
+- 38aa08df5 feat(kubeaid-addons): protect Redis and the Sentinels with a password
+- 79a39fff3 feat(stalwart): upgrade to Stalwart v1.3.0
+- 71614b752 feat(stalwart): use Redis with Sentinel from kubeaid-addons
+- 97b91acba feat(kubeaid-addons): add Redis with Sentinel
+- 416ff5425 feat(kubeaid-addons): add optional synchronous replication for postgresql
+- 4702086da feat(vuls-dictionary): give the Vuls server the database image to update from
+- 789deb1ac feat(vuls-dictionary): let the Vuls server keep its database current
+- b5d850422 feat(kube-prometheus): write Grafana dashboards as compact JSON
+- dd3f40a05 feat(wazuh): add the wazuh chart
+- 6eb2a6b0b feat(kubeaid-agent): forward the obmondo_osquery fact
+
+### Bug Fixes
+
+- cf05bb26a fix(wazuh): give the managers room for the vulnerability database
+- 2b4f156d6 fix(wazuh): drop the bundled cert-manager subchart
+- d6c5bd7f6 fix(velero): update the AWS example to the current chart
+- 0791dbe68 fix(kubeaid-addons): escape the brackets in a mariadb test regex
+- 88cc8d116 fix: move the kubeaid-addons pin to 1.2.1 in the 27 charts that use it
+- dcb1e58e4 fix(kubeaid-addons): default dump job to <instance>-pgsql-rw and -pgsql-app
+- 4f22a705f fix(kube-prometheus): register the constant-node-name mixin
+
+### Configuration Changes
+
+- 7ed505e8b chore(vuls-dictionary): bump chart version to 0.4.3
+- 65d439180 chore(everest): add safer default values and a README
+- 8f1a3a194 chore(everest): skip helm-template verification, requires everest-system namespace
+
+### Other Changes
+
+- 821d9c271 docs(kubeaid-addons): redraw the network diagram as an SVG pair
+- 054056700 docs(kubeaid-addons): split the README per subchart
+- 3340cbe55 docs(stalwart): add an HA example and its rollout
+- 976ec4774 docs: replace/remove internal Gitea links
+- cd653268e docs(vuls-dictionary): describe how the database is kept current
+- d7eb68767 docs(harbor): remove personal details from OIDC error example
+- a246f9c68 docs: replace internal Gitea and Keycloak hosts with placeholders in examples
+- 702c24072 test(vuls-dictionary): remove the unused ci/test-chart.sh
+- 96a921f8e ci(helm-unittest): run the vuls-dictionary chart tests
+- 7f4abc81f test(vuls-dictionary): add helm-unittest suite for the vuls-exporter sidecar
+- ad1a5cb07 test(vuls-dictionary): add helm-unittest suite for the ingress
+- 5540d60a4 test(vuls-dictionary): add helm-unittest suite for the vuls server
+
+## KubeAid Release Version 41.0.0
+
+### Major Version Upgrades
+
+- 0d262f1ad Updated loki from version 21.6.6 to 22.0.1
+
+### Minor Version Upgrades
+
+- 0d262f1ad Updated aws-ebs-csi-driver from version 2.69.0 to 2.70.0
+- 0d262f1ad Updated cloudnative-pg from version 0.29.2 to 0.30.0
+- 0d262f1ad Updated gatekeeper from version 3.23.1 to 3.24.0
+- 0d262f1ad Updated harbor from version 1.19.4 to 1.20.0
+- 0d262f1ad Updated openobserve-collector from version 0.9.2 to 0.10.2
+- 0d262f1ad Updated opentelemetry-operator from version 0.130.0 to 0.131.0
+- 0d262f1ad Updated redis-operator from version 0.27.0 to 0.28.0
+- 0d262f1ad Updated seaweedfs from version 4.56.0 to 4.57.0
+- 0d262f1ad Updated sftpgo from version 0.48.0 to 0.49.0
+- 0d262f1ad Updated sonarqube from version 2026.5.1008 to 2026.6.1000
+- 0d262f1ad Updated traefik from version 43.1.0 to 43.2.0
+- 0d262f1ad Updated trivy-operator from version 0.38.1 to 0.39.0
+
+### Patch Version Upgrades
+
+- 0d262f1ad Updated argo-cd from version 10.20.4 to 10.20.9
+- 0d262f1ad Updated argocd-image-updater from version 1.5.0 to 1.5.2
+- 0d262f1ad Updated erpnext from version 8.0.95 to 8.0.96
+- 0d262f1ad Updated funkwhale from version 3.0.10 to 3.0.11
+- 0d262f1ad Updated lemmy from version 0.6.16 to 0.6.17
+- 0d262f1ad Updated linuxaid-agents LinuxAid from version v1.8.16 to v1.8.17
+- 0d262f1ad Updated ntfy from version 0.5.28 to 0.5.29
+- 0d262f1ad Updated opencost from version 2.5.35 to 2.5.36
+- 0d262f1ad Updated openobserve from version 1.1.14 to 1.1.15
+- 0d262f1ad Updated prometheus-adapter from version 5.4.2 to 5.4.3
+- 0d262f1ad Updated rook-ceph from version v1.21.3 to v1.21.4
+- 0d262f1ad Updated rook-ceph-cluster from version v1.21.3 to v1.21.4
+- 0d262f1ad Updated spegel from version 0.8.2 to 0.8.3
+- 0d262f1ad Updated teleport-cluster from version 19.0.2 to 19.0.3
+- 0d262f1ad Updated teleport-kube-agent from version 19.0.2 to 19.0.3
+
+### Features
+
+- 475af31d9 feat(observability): adding Grafana Alloy
+- 6cba6f4ac feat(observability): adding Grafana Loki
+- dd96a9bf7 feat(observability): adding Grafana Mimir
+- 50d9c9370 feat(openolat): set the fallback language, default en
+- c89100577 feat(openolat): add OpenOlat LMS chart
+- a81650a2c feat(kubeaid-addons): add MariaDB instances with databases, users and backups
+- a3f065034 feat(kyverno): ClusterPolicy to apply Velero exclude label to Sealed Secrets managed Kubernetes Secrets
+
+### Bug Fixes
+
+- 31b5ae631 fix(kube-prometheus): add a summary annotation to mixin alerts that lack one
+- c555efddf fix(crossplane-compositions): fix Keycloak client for Grafana
+- d5ac50504 fix(kyverno): make velero-exclude-label-applier a CEL MutatingPolicy
+- 096ad8eae fix(openvox): run OpenVoxDB on 8.18.0
+- 93517e9a0 fix(openvox): run the OpenVox server on 8.19.0
+- b29b905e3 fix(strimzi-kafka-operator): render v1 KRaft resources for Strimzi 1.x
+
+### Configuration Changes
+
+- 838c12022 chore(homeassistant-operator): add an empty values file
+- 05da17557 chore(update): Updated helm chart homeassistant-operator
+- adc6198d5 chore: fix markdown lints
+
+### Other Changes
+
+- 917abafd2 docs(argocd-helm-charts): fix the markdownlint errors in the README
+- d91cd5716 added new chart and adjusted manage-helm-chart a bit
+- 30b61307b docs(alloy): describe the chart without default values
+- 70be075f6 docs(loki): describe the KubeAid default values
+- 7caec493c docs(mimir): describe the KubeAid default values
+- 0dad219d9 docs(openolat): explain the language fallback order
+- 83e2a9052 docs(keycloakx): document the kc-admin-api scope for Admin API clients
+- 38e386f69 docs: fix broken Kubernetes node selection docs link
+- 87803e9b3 docs(argo-cd): fix OutOfSync when a Kyverno policy rewrites an image
+
+## KubeAid Release Version 40.0.0
+
+### Major Version Upgrades
+
+- 998684ce0 Updated aws-efs-csi-driver from version 4.6.0 to 5.0.0
+
+### Minor Version Upgrades
+
+- 998684ce0 Updated aws-ebs-csi-driver from version 2.68.1 to 2.69.0
+- 998684ce0 Updated cluster-autoscaler from version 9.60.1 to 9.61.0
+- 998684ce0 Updated docker-mailserver from version 7.1.0 to 7.2.0
+- 998684ce0 Updated fluent-bit from version 0.58.3 to 0.59.0
+- 998684ce0 Updated garage from version 1.0.0 to 1.1.0
+- 998684ce0 Updated haproxy from version 1.31.2 to 1.32.0
+- 998684ce0 Updated hcloud-csi from version 2.24.3 to 2.25.0
+- 998684ce0 Updated mongodb-kubernetes from version 1.16.0 to 1.17.0
+- 998684ce0 Updated appsuite from version 8.54.1496 to 8.55.1643
+- 998684ce0 Updated opentelemetry-operator from version 0.129.3 to 0.130.0
+- 998684ce0 Updated opentelemetry-collector from version 0.183.2 to 0.184.3
+- 998684ce0 Updated seaweedfs from version 4.55.0 to 4.56.0
+- 998684ce0 Updated prometheus-smartctl-exporter from version 0.19.3 to 0.20.1
+- 998684ce0 Updated traefik from version 43.0.0 to 43.1.0
+
+### Patch Version Upgrades
+
+- 998684ce0 Updated argo-cd from version 10.20.0 to 10.20.4
+- 998684ce0 Updated erpnext from version 8.0.94 to 8.0.95
+- 998684ce0 Updated gitlab-runner from version 0.95.1 to 0.95.2
+- 998684ce0 Updated graylog from version 3.1.2 to 3.1.3
+- 998684ce0 Updated hami from version 2.11.0 to 2.11.1
+- 998684ce0 Updated loki from version 21.6.4 to 21.6.6
+- 998684ce0 Updated openobserve from version 1.1.10 to 1.1.14
+- 998684ce0 Updated qdrant from version 1.20.2 to 1.20.3
+- 998684ce0 Updated teleport-cluster from version 19.0.1 to 19.0.2
+- 998684ce0 Updated teleport-kube-agent from version 19.0.1 to 19.0.2
+
+### Features
+
+- b75f984c9 feat(etcd): alert when Prometheus scrapes no etcd targets
+- 33eea819e feat(kubeaid-agent): run agent v1.2.1
+- a73929330 feat(capi-cluster): add the byoh chart, for clusters on hosts you already have
+- e7684abff feat(capi-cluster): install Platform9's BYOH controller through the Cluster API operator
+- 73581d1b9 feat(kube-prometheus): scope AlertmanagerClusterFailedToSendAlerts to the obmondo receiver
+- 3e929d2a7 feat(kubeaid-addons): allow setting postgresql.conf parameters on CNPG clusters
+- 5ae5cc799 feat(harbor): make redis resources and redis.conf configurable
+- 72a84a0db feat(etcd-backup): add chart for etcd snapshots to S3
+
+### Bug Fixes
+
+- b9078c214 fix keycloak cve-2026-114938
+- 86d207b65 fix(matomo): let the MariaDB pod run unconfined by AppArmor
+- a0a53f6a5 fix(capi-cluster): give rebooting bare-metal control-plane nodes 15 minutes
+- a1a9fd0db fix(capi-cluster): render the KubeadmConfig AWS MachinePools bootstrap from
+- 0f9643c5a fix(trivy-operator)!: count unscored Critical findings in the backlog
+- 284c575de fix(trivy-operator): alert on CVSS score bands, critical from 9 and warning from 7.5
+
+### Other Changes
+
+- 91bfbc1b6 docs(capi-cluster): mark BYOH as experimental
+- 3e79973bd docs(harbor): explain goharbor image CVEs and why they clear only with upstream releases
+- 0c8e3ef3d format update in alert for Puppet last-run alert details
+- 90544ae53 aggregate puppet last_run alert across servers
+
+## KubeAid Release Version 39.0.1
+
+### Features
+
+- c6049c07a feat(cluster-api): bump CAPI to v1.13.8 and providers for Kubernetes 1.36/1.37
+- a1ff99a85 feat(prometheus-linuxaid): alert when an offsite backup stops succeeding
+
+### Bug Fixes
+
+- 423924c7d fix(capi-cluster): reshape self-managed AWS/Azure kubeadm templates for CAPI v1beta2
+- 0b878cf73 fix(openobserve): run dex v2.46.1 instead of the chart default v2.37.0
+- 14b7377ea fix(kubeaid-addons): pin the mongodb-backup image and make it configurable
+- 8f3cd23ca fix(argo-cd): remove stale requirements.lock, it overrides Chart.lock and breaks helm dependency build
+- 862e50e0e fix(argo-cd): exclude kubescape's aggregated storage API from the controller cache
+
+### Other Changes
+
+- 2f7a4c697 docs(capi-cluster): explain the self-hosted Kubernetes range in the version matrix
+- 9f3b8d5e9 docs(capi-cluster): add a Cluster API and provider version matrix
+- bd517b799 docs(hetzner): explain sealing the hcloud-fip-controller token
+- 94f95db0a docs(hetzner): cover hcloud-fip-controller, ccm-hcloud naming and the sealed-secrets namespace
+- b7c3638bc docs(hetzner): scale Robot callers back in one command and comment the steps
+- 480bc37d0 docs(hetzner): stop Robot callers before changing the password
+- 75bb19cb5 docs(hetzner): shorten the credential rotation guide
+- 776faa17e docs(hetzner): add a guide for rotating the HCloud token and Robot password
+- bb4be257c docs: wrap the long Slack line in the README, it fails markdownlint on every PR
+- 359a26f57 docs(netbird-operator): add the cross-cluster 404 fix, a missing DNS zone group silently stopped log shipping
+
+## KubeAid Release Version 39.0.0
+
+### Major Version Upgrades
+
+- d663dcd33 Updated teleport-cluster from version 18.11.13 to 19.0.1
+- d663dcd33 Updated teleport-kube-agent from version 18.11.13 to 19.0.1
+- d663dcd33 Updated traefik from version 42.4.1 to 43.0.0
+
+### Minor Version Upgrades
+
+- d663dcd33 Updated argo-cd from version 10.18.2 to 10.20.0
+- d663dcd33 Updated crossplane from version 2.4.3 to 2.5.0
+- d663dcd33 Updated docker-mailserver from version 7.0.0 to 7.1.0
+- d663dcd33 Updated loki from version 21.4.3 to 21.6.4
+- d663dcd33 Updated mongodb-kubernetes from version 1.15.0 to 1.16.0
+- d663dcd33 Updated opensearch from version 3.10.0 to 3.11.0
+- d663dcd33 Updated opentelemetry-collector from version 0.182.0 to 0.183.2
+- d663dcd33 Updated seaweedfs from version 4.54.0 to 4.55.0
+
+### Patch Version Upgrades
+
+- d663dcd33 Updated workload-identity-webhook from version 1.6.1 to 1.6.3
+- d663dcd33 Updated cloud-provider-azure from version 1.37.4 to 1.37.5
+- d663dcd33 Updated cluster-autoscaler from version 9.60.0 to 9.60.1
+- d663dcd33 Updated erpnext from version 8.0.93 to 8.0.94
+- d663dcd33 Updated gitlab-runner from version 0.95.0 to 0.95.1
+- d663dcd33 Updated haproxy from version 1.31.0 to 1.31.2
+- d663dcd33 Updated hcloud-csi from version 2.24.2 to 2.24.3
+- d663dcd33 Updated kubearmor-operator from version v1.7.6 to v1.7.7
+- d663dcd33 Updated nextcloud from version 9.4.5 to 9.4.6
+- d663dcd33 Updated ntfy from version 0.5.26 to 0.5.28
+- d663dcd33 Updated appsuite from version 8.54.1469 to 8.54.1496
+- d663dcd33 Updated opencost from version 2.5.34 to 2.5.35
+- d663dcd33 Updated openobserve from version 1.1.7 to 1.1.10
+- d663dcd33 Updated openobserve-collector from version 0.9.0 to 0.9.2
+- d663dcd33 Updated opentelemetry-operator from version 0.129.1 to 0.129.3
+- d663dcd33 Updated reloader from version 2.2.20 to 2.2.21
+- d663dcd33 Updated rook-ceph from version v1.21.2 to 1.21.3
+- d663dcd33 Updated rook-ceph-cluster from version v1.21.2 to 1.21.3
+- d663dcd33 Updated rustfs from version 1.0.6 to 1.0.7
+- d663dcd33 Updated prometheus-smartctl-exporter from version 0.19.2 to 0.19.3
+- d663dcd33 Updated snapshot-controller from version 5.4.0 to 5.4.1
+- d663dcd33 Updated sonarqube from version 2026.5.1007 to 2026.5.1008
+- d663dcd33 Updated spegel from version 0.8.1 to 0.8.2
+
+### Features
+
+- b4ef29d30 feat(kubeaid-addons): allow setting the CNPG pod securityContext
+- e7b808be2 feat(kserve): add an optional Ingress per LLMInferenceService
+- 6c8350013 feat(kserve): render LLMInferenceServices from values
+- d30b7fb8a feat(buzz): add an optional ingress for the device-pairing relay
+- a84307ba0 feat(qdrant): add chart for the Qdrant vector database
+
+### Bug Fixes
+
+- f1b650bcd fix(version-checker): remove the CPU limit
+- ed7d58a45 fix(version-checker): cache registry tag lookups for 24h instead of 30m
+- 136bffdb4 fix(version-checker): set the options under versionChecker, where the chart reads them
+- 25300a557 fix(netbird): configure the PKCE authorization endpoint and redirect URL
+- a996457b2 fix(kube-prometheus): disable Grafana gzip by default
+- bb8b3228e fix(kube-prometheus): raise the default Grafana memory limit to 350Mi
+- 2d558d7ac fix(rook-ceph): give the mons enough memory to stop OOM kills
+- 16185430f fix(trivy-operator): stop ClusterVulnerabilityBacklog from renaming its ticket on every scan
+- eff59306b fix(linuxaid-agents): record the control-repo ref itself in the hiera data
+
+### Configuration Changes
+
+- 665c6b9fb chore(linuxaid-agents): bump to linuxaid-cli v1.12.0 and LinuxAid v1.8.16
+
+### Other Changes
+
+- 5dd7cc466 docs: explain how to join the #kubeaid CNCF Slack channel
+- ebbfbdc04 docs(kube-prometheus): explain the Grafana gzip default and how to turn it on
+- 463f0e02a docs(buzz): desktop app not a relay member
+- 410129535 docs(cloudnative-pg): explain that operator upgrades don't bump postgres
+- f32ac5cb4 docs(buzz): add installation steps and client setup with screenshots
+- 852cc3233 docs(buzz): document the owner key and move the relay to 0.3.0
+
+## KubeAid Release Version 38.1.1
+
+### Features
+
+- 1123346e3 feat(stalwart): disable the SURBL DNS blocklist through the plan
+- 4b4ae7757 feat(stalwart): store blobs in PostgreSQL unless s3.enabled is set
+- bb688e806 feat(stalwart): add chart for the Stalwart mail server
+
+### Bug Fixes
+
+- 6ac40b303 fix(capi-cluster): allow a Hetzner bare-metal control plane with fewer than 3 nodes
+- c464b4414 fix(charts): declare the remaining v1 wrapper charts as apiVersion v2
+- 17b5cd822 fix(stalwart): default plan.existingSecret to stalwart-admin
+- 8fec57729 fix(stalwart): link kubeaid-addons into charts/ like the other charts
+- 64b8d41b1 fix(stalwart): keep the Redis pod out of the Stalwart Service selectors
+
+### Configuration Changes
+
+- d3e1e58f7 chore(linuxaid-agents): bump linuxaid-cli images to v1.11.6
+- 733b46b6d chore(linuxaid-agents): bump the control repo to LinuxAid v1.8.15
+
+### Other Changes
+
+- e1a7bcfd6 prometheus-linuxaid: group DNS resolution alert per certname
+- 74083a3ac dependabot: bump actions/setup-go
+- 72bf19004 docs(linuxaid-agents): leave the pinned versions to values.yaml
+- 37d076c72 docs(stalwart): record the kcm pilot results in the README
+
+## KubeAid Release Version 38.1.0
+
+### Features
+
+- e58484e1a feat(mattermost-operator): make the files volume's access mode configurable
+- 2ee56c0c6 feat(kubeaid-addons): allow pinning the CNPG postgres image
+
+### Bug Fixes
+
+- 16554899c fix(open-xchange): default appsuite plugins-ui to disabled
+- 401c605fb fix(seaweedfs): declare the wrapper chart as apiVersion v2
+- 0c675aea4 fix(rustfs): bump to 1.0.6, the pinned image was still running 1.0.3
+- 9f7780ffa fix(velero): alert when repo maintenance keeps failing, not on every failed maintenance job
+- f61e5cb68 fix(node-count): shorten the alert name to pass mixtool lint
+- 9b5bd019e fix(hpa-maxed-out): skip HPAs with max replicas of 1 in the mixin source
+- 29e3f477c fix(constant-node-name): show the node hostname in the alert description
+
+### Configuration Changes
+
+- 8b3fedce2 chore(mixins): regenerate node-pressure and smartmon prometheus.yaml
+- 465fbf68c chore(linuxaid-agents): bump the control repo to LinuxAid v1.8.14
+- 8a1543523 chore(openobserve): drop the unused etcd values
+
+### Other Changes
+
+- 0ee9c5f74 ci: fail on a mixin test file with an unexpected name
+- 122f32903 test(mixins): name test files tests.yaml or <alert>_test.yaml
+- 7717f6b6c ci: say how old the mixtool pin is
+- a7b2c00d0 ci: run the Prometheus rule tests on GitHub
+- f1483a9f9 test(constant-node-name): keep the series alive until the evaluation
+- cea5cf7ec test(blackbox-exporter): expect the summaries the rules produce
+
+## KubeAid Release Version 38.0.3
+
+### Features
+
+- 1088ba4ee feat(kserve): bump KServe to v0.21.0
+- 96bb9594a feat(kserve): add KServe v0.20.0 chart
+- fb9d7580f feat(kubeaid-agent): run agent v1.2.0
+- 6ad4f90c7 feat(kube-prometheus): skip the scheduler/controller-manager scrape by default
+- 1aa1c6d81 feat(kube-prometheus): optional scheduler/controller-manager scrape
+
+### Bug Fixes
+
+- e01d1452d fix(manage-helm-chart): handle --update-helm-chart runs with no bump type
+- de24af243 fix(crossplane-compositions): default provider-scaleway to v0.8.0 for arm64 nodes
+
+### Other Changes
+
+- 65e5a25c4 ci(shellcheck): install the runner's shellcheck instead of pinning 0.9.0-1
+
+## KubeAid Release Version 38.0.2
+
+### Features
+
+- 5fbcc6c64 feat(prometheus-linuxaid): alert when more than 5 servers have pending puppet changes
+
+### Bug Fixes
+
+- 1b9aa7c95 fix(prometheus-linuxaid): render the grafana chain and header middlewares when only public_keys is set
+
+## KubeAid Release Version 38.0.1
+
+### Features
+
+- 6a2e746d4 feat(prometheus-linuxaid): alert on puppet run failures per node
+- 53fcbb447 feat(capi-cluster/hetzner): proper values for CCM Hetzner installation
+- 6f6544736 feat(capi-cluster/hetzner): getting rid of NAT gateway for an HCloud or hybrid based Kubernetes cluster
+- 13bc1177a feat(egress-node-labeller): adding Helm chart
+
+### Bug Fixes
+
+- 8600ea59c fix(kube-prometheus): lowercase grafana dashboard names
+- 0b44f3a7d fix(capi-cluster/hetzner): match the control-plane bootstrap running on QA
+- aaaee1d95 fix(rook-ceph): default Ceph back to Tentacle v20.2.5
+
+### Other Changes
+
+- e85cbbe6f revert(capi-cluster/hetzner): restore the original postKubeadm add-on installs
+- 673acc113 docs(hetzner): add a bare-metal Kubernetes upgrade runbook
+
+## KubeAid Release Version 38.0.0
+
+### Major Version Upgrades
+
+- 7f32d50f3 Updated docker-mailserver from version 6.0.0 to 7.0.0
+
+### Minor Version Upgrades
+
+- 7f32d50f3 Updated argo-cd from version 10.11.6 to 10.18.0
+- 7f32d50f3 Updated argocd-image-updater from version 1.4.0 to 1.5.0
+- 7f32d50f3 Updated aws-ebs-csi-driver from version 2.67.2 to 2.68.0
+- 7f32d50f3 Updated aws-efs-csi-driver from version 4.5.4 to 4.6.0
+- 7f32d50f3 Updated plugin-barman-cloud from version 0.8.1 to 0.9.0
+- 7f32d50f3 Updated cluster-autoscaler from version 9.59.0 to 9.60.0
+- 7f32d50f3 Updated kubescape-operator from version 1.41.0 to 1.42.0
+- 7f32d50f3 Updated kyverno from version 3.9.2 to 3.10.0
+- 7f32d50f3 Updated loki from version 21.0.0 to 21.2.3
+- 7f32d50f3 Updated mongodb-kubernetes from version 1.14.0 to 1.15.0
+- 7f32d50f3 Updated opentelemetry-operator from version 0.128.0 to 0.129.0
+- 7f32d50f3 Updated prometheus-adapter from version 5.3.0 to 5.4.1
+- 7f32d50f3 Updated sealed-secrets from version 2.18.6 to 2.22.0
+- 7f32d50f3 Updated seaweedfs from version 4.52.0 to 4.53.0
+- 7f32d50f3 Updated traefik from version 42.3.1 to 42.4.0
+
+### Patch Version Upgrades
+
+- 7f32d50f3 Updated collabora-online from version 1.3.7 to 1.3.8
+- 7f32d50f3 Updated erpnext from version 8.0.91 to 8.0.92
+- 7f32d50f3 Updated funkwhale from version 3.0.8 to 3.0.9
+- 7f32d50f3 Updated graylog from version 3.0.39 to 3.0.40
+- 7f32d50f3 Updated haproxy from version 1.30.2 to 1.30.4
+- 7f32d50f3 Updated hcloud-csi from version 2.24.1 to 2.24.2
+- 7f32d50f3 Updated nextcloud from version 9.4.1 to 9.4.4
+- 7f32d50f3 Updated ntfy from version 0.5.25 to 0.5.26
+- 7f32d50f3 Updated appsuite from version 8.54.1446 to 8.54.1454
+- 7f32d50f3 Updated openbao from version 0.30.6 to 0.30.7
+- 7f32d50f3 Updated opencost from version 2.5.33 to 2.5.34
+- 7f32d50f3 Updated openobserve from version 1.1.4 to 1.1.6
+- 7f32d50f3 Updated opentelemetry-collector from version 0.178.1 to 0.178.3
+- 7f32d50f3 Updated reloader from version 2.2.19 to 2.2.20
+- 7f32d50f3 Updated rook-ceph from version 1.21.1 to v1.21.2
+- 7f32d50f3 Updated rook-ceph-cluster from version 1.21.1 to v1.21.2
+- 7f32d50f3 Updated rustfs from version 1.0.4 to 1.0.5
+- 7f32d50f3 Updated prometheus-smartctl-exporter from version 0.19.0 to 0.19.2
+- 7f32d50f3 Updated sonarqube from version 2026.5.1003 to 2026.5.1004
+- 7f32d50f3 Updated strimzi-kafka-operator from version 1.3.0 to 1.3.1
+- 7f32d50f3 Updated teleport-cluster from version 18.11.9 to 18.11.10
+- 7f32d50f3 Updated teleport-kube-agent from version 18.11.9 to 18.11.10
+- 7f32d50f3 Updated velero from version 12.2.2 to 12.2.5
+
+### Features
+
+- b2d8b4b5b feat(crossplane): adding OpenTofu provider
+
+### Bug Fixes
+
+- 6d8b2bae3 fix(cert-manager): declare network-policies chart dependency helm lint fails when charts/network-policies is present but missing from Chart.yaml metadata.
+- 2538ad4a5 fix(cert-manager): omit preferredChain when unset
+- f4a3c8fc7 fix(backup-exporter): fire Velero RPO and missing alerts once per cluster, listing namespace/volume
+- c8240b2e7 fix(crossplane/compositions): update NetBird Keycloak integration after Keycloak breaking change
+- 128cdbc08 fix(prometheus-linuxaid): let the grafana jwt middleware verify with several keys
+- 7d023b2e1 fix(zfs-localpv): create the StorageClasses with WaitForFirstConsumer
+- 5ddde8e48 fix(mail): stop offering STARTTLS to in-cluster clients
+- a75bb2ae1 fix(harbor): drop the CPU limit on redis
+
+### Configuration Changes
+
+- 842ad9f6d chore(crossplane): move compositions to the dedicated crossplane-compositions chart
+- b7e7d91dc chore(crossplane): removing the crossplane-providers Helm chart
+- 03826edcf chore(crossplane): adding crossview as a subchart
+- 7d10bf8da chore(crossplane): grooming the compositions, and moving them in a subchart inside the crossplane KubeAid chart
+- 9fa2903a6 chore: save progress
+
+### Other Changes
+
+- dcc98fc11 Document Argo CD ServerSideDiff fix for Kyverno mutating image policies.
+- 01d147b77 test(crossplane): fix unittests for the crossplane chart
+- 61b476d6f prometheus-linuxaid: use a fixed summary for puppet last_run alert
+- d8d74de42 docs: fix fork clone instructions
+
+## KubeAid Release Version 37.0.0
+
+### Major Version Upgrades
+
+- 600026b65 Updated loki from version 20.2.1 to 21.0.0
+
+### Minor Version Upgrades
+
+- 600026b65 Updated hami from version 2.10.0 to 2.11.0
+- 600026b65 Updated mail from version 5.1.0 to 5.2.1
+- 600026b65 Updated appsuite from version 8.48.481 to 8.54.1446
+- 600026b65 Updated seaweedfs from version 4.51.0 to 4.52.0
+- 600026b65 Updated traefik from version 42.2.0 to 42.3.1
+
+### Patch Version Upgrades
+
+- 600026b65 Updated hcloud-cloud-controller-manager from version 1.39.2 to 1.39.3
+- 600026b65 Updated erpnext from version 8.0.90 to 8.0.91
+- 600026b65 Updated funkwhale from version 3.0.7 to 3.0.8
+- 600026b65 Updated actions from version 0.1.2 to 0.1.3
+- 600026b65 Updated gitlab-runner from version 0.94.2 to 0.94.3
+- 600026b65 Updated linuxaid-agents LinuxAid from version v1.8.12 to v1.8.13
+- 600026b65 Updated ntfy from version 0.5.24 to 0.5.25
+- 600026b65 Updated openobserve from version 1.1.3 to 1.1.4
+- 600026b65 Updated openobserve-collector from version 0.8.2 to 0.8.3
+- 600026b65 Updated teleport-cluster from version 18.11.8 to 18.11.9
+- 600026b65 Updated teleport-kube-agent from version 18.11.8 to 18.11.9
+
+### Features
+
+- 5d1ca3500 feat(kube-prometheus): adding Cilium mixin
+
+### Bug Fixes
+
+- 684566cab fix(opensearch): pin OpenSearch and Dashboards to 3.7.0
+- b471d912d fix(graylog): grant dbAdmin for Graylog 7.2 and update the upgrade guide
+- 1655c6198 fix(cilium): limit the private-CIDR host-firewall rule to node ports
+- a502ba500 fix(cilium): trust private-network CIDRs in the host firewall
+- c5a1d331e fix(matomo): turn off the marketplace and give archive runs 2 hours
+
+## KubeAid Release Version 36.0.1
+
+### Bug Fixes
+
+- bc96ab8df fix(hetzner): install the bootstrap add-ons from the init node only
+- 07d5e4fc2 fix(matomo): run archive next to the web pod and stop stuck runs
+- 133c3a7e9 fix(kubeaid-backup-exporter): run v1.3.2, which reads dumps from cnpg/
+- ce847df2b fix(kubeaid-addons): run postgres-logical-backup 26.10.0 so dumps land under cnpg/
+
+## KubeAid Release Version 36.0.0
+
+### Major Version Upgrades
+
+- 8cc334e7d Updated docker-mailserver from version 5.1.1 to 6.0.0
+- 8cc334e7d Updated loki from version 19.3.0 to 20.2.1
+
+### Minor Version Upgrades
+
+- 8cc334e7d Updated argocd-image-updater from version 1.3.2 to 1.4.0
+- 8cc334e7d Updated crossview from version 4.6.0 to 4.7.0
+- 8cc334e7d Updated kubescape-operator from version 1.40.5 to 1.41.0
+- 8cc334e7d Updated openobserve from version 1.0.3 to 1.1.3
+- 8cc334e7d Updated openobserve-collector from version 0.7.0 to 0.8.2
+- 8cc334e7d Updated opentelemetry-operator from version 0.126.2 to 0.128.0
+- 8cc334e7d Updated opentelemetry-collector from version 0.177.0 to 0.178.1
+- 8cc334e7d Updated seaweedfs from version 4.50.0 to 4.51.0
+- 8cc334e7d Updated prometheus-smartctl-exporter from version 0.17.1 to 0.19.0
+- 8cc334e7d Updated trust-manager from version v0.25.0 to v0.26.0
+- 8cc334e7d Updated tetragon from version 1.7.1 to 1.8.0
+- 8cc334e7d Updated traefik from version 42.1.3 to 42.2.0
+- 8cc334e7d Updated trivy-operator from version 0.37.0 to 0.38.1
+
+### Patch Version Upgrades
+
+- 8cc334e7d Updated argo-cd from version 10.11.1 to 10.11.6
+- 8cc334e7d Updated aws-efs-csi-driver from version 4.5.2 to 4.5.4
+- 8cc334e7d Updated hcloud-cloud-controller-manager from version 1.39.1 to 1.39.2
+- 8cc334e7d Updated erpnext from version 8.0.89 to 8.0.90
+- 8cc334e7d Updated gitlab-runner from version 0.94.1 to 0.94.2
+- 8cc334e7d Updated graylog from version 3.0.38 to 3.0.39
+- 8cc334e7d Updated hcloud-csi from version 2.24.0 to 2.24.1
+- 8cc334e7d Updated lemmy from version 0.6.15 to 0.6.16
+- 8cc334e7d Updated openbao from version 0.30.4 to 0.30.6
+- 8cc334e7d Updated peertube from version 1.8.3 to 1.8.4
+- 8cc334e7d Updated reloader from version 2.2.18 to 2.2.19
+- 8cc334e7d Updated rook-ceph from version v1.21.0 to 1.21.1
+- 8cc334e7d Updated rook-ceph-cluster from version 1.21.0 to 1.21.1
+- 8cc334e7d Updated rustfs from version 1.0.3 to 1.0.4
+- 8cc334e7d Updated spegel from version 0.8.0 to 0.8.1
+- 8cc334e7d Updated teleport-cluster from version 18.11.7 to 18.11.8
+- 8cc334e7d Updated teleport-kube-agent from version 18.11.7 to 18.11.8
+- 8cc334e7d Updated velero from version 12.2.1 to 12.2.2
+
+### Features
+
+- a087c5b0e feat(kubescape): enable Kubescape's host monitoring feature
+- 2da4a9a67 feat(sealed-secrets): enable the ServiceMonitor by default
+
+### Bug Fixes
+
+- e80d4eec5 fix(hetzner): keep the bootstrap Robot CCM off the cloud network
+- 142765e7c fix(kyverno,keda): apply the oversized CRDs server-side
+- 6a0e4450e fix(kyverno): rewrite Harbor cache images on workload update
+- 5d44f966b fix(helm): stop blank or stale cache lines skipping a chart update
+- 8d45c7dfa fix(kube2iam): move to the upstream OCI chart
+- bcc715b15 fix(open-xchange): pin kubeaid-addons to its real version
+- 697d42306 fix(sealed-secrets): use the moved helm repository
+- 85654fe6e fix(helm): match helm repo names exactly when adding them
+- 4f185d497 fix(helm): skip chart dependencies that have no repository
+- 2f510939a fix(loki): drop the minio value, the 20.x chart schema rejects it
+- a9e1c02da fix(kubescape): disable service scan by default
+- aebf1d7b2 fix(kyverno): set labels and annotations on the kyverno-api crds so argocd stops showing a diff
+- c7b01d9a4 fix(hetzner): point the bootstrap Cilium at the cluster's API server again
+- 313c9d1cb fix(prometheus-linuxaid): match release environments in puppet total_resources alert
+- 0e129480a fix(rook-ceph): enable volume snapshots on the RBD CSI driver
+- 1a22b9e52 fix(argo-cd-mixin): skip secrets in ArgoCdAppUnhealthy
+- 32e4a4257 fix(argo-cd-mixin): skip root in ArgoCdAppOutOfSync
+- ce640bb22 fix(rook-ceph): drop the mon cpu limit
+- 4285eb711 fix(openvox): render puppetdb clusterIP only when set
+- 643427deb fix(hetzner): set up the worker vSwitch VLAN where the control plane does
+
+### Other Changes
+
+- ebfa2d4c6 docs(capi-cluster/hetzner): better explanation of why we regenerate the initramfs after OS installation in rescue mode
+- 5727f2b99 docs(kubeaid-addons): add architecture and Cilium netpol diagrams to README (#483)
+- f235c7819 docs(readme): add Slack channel link to Contributing section
+
+## KubeAid Release Version 35.0.1
+
+### Minor Version Upgrades
+
+- 9f660fe41 chore(minor update): Updated netbird-operator from version 0.8.0 to 0.9.0
+
+### Features
+
+- 647892236 feat(netbird-operator): render NetworkEgress resources
+- 99ede3627 feat(helm): move linuxaid-agents to the latest LinuxAid release
+
+### Bug Fixes
+
+- 62c8c2ecc fix(trivy-operator): adding control-plane taint toleration to the node collector component
+- 7f63adc94 fix(hetzner): wait for the default route before picking the vSwitch NIC
+- cc84faa06 fix(mattermost-operator): render size, resources and service fields only when set
+
+### Configuration Changes
+
+- bd3ffd649 chore(kubescape): disabling node profile service by default
+- fac1d4823 chore(capi): bump CAPH to v1.1.10
+- d54b18b14 chore(linuxaid-agents): bump the control repo to LinuxAid v1.8.12
+
+### Other Changes
+
+- 73ab0a433 ci: drop the Gitea helm chart update workflow
+
+## KubeAid Release Version 35.0.0
+
+### Major Version Upgrades
+
+- a2667bca6 Updated garage from version 0.8.0 to 1.0.0
+- a2667bca6 Updated loki from version 18.17.1 to 19.3.0
+
+### Minor Version Upgrades
+
+- a2667bca6 Updated argo-cd from version 10.10.5 to 10.11.1
+- a2667bca6 Updated cluster-api-operator from version 0.29.0 to 0.30.0
+- a2667bca6 Updated openobserve-collector from version 0.5.1 to 0.7.0
+- a2667bca6 Updated opentelemetry-collector from version 0.176.0 to 0.177.0
+- a2667bca6 Updated seaweedfs from version 4.48.0 to 4.50.0
+- a2667bca6 Updated traefik from version 42.0.0 to 42.1.3
+
+### Patch Version Upgrades
+
+- a2667bca6 Updated aws-ebs-csi-driver from version 2.67.0 to 2.67.2
+- a2667bca6 Updated hcloud-cloud-controller-manager from version 1.39.0 to 1.39.1
+- a2667bca6 Updated cert-manager from version v1.21.2 to v1.21.3
+- a2667bca6 Updated cilium from version 1.20.3 to 1.20.4
+- a2667bca6 Updated collabora-online from version 1.3.6 to 1.3.7
+- a2667bca6 Updated crossplane from version 2.4.2 to 2.4.3
+- a2667bca6 Updated erpnext from version 8.0.86 to 8.0.89
+- a2667bca6 Updated gitlab-runner from version 0.94.0 to 0.94.1
+- a2667bca6 Updated graylog from version 3.0.37 to 3.0.38
+- a2667bca6 Updated kyverno from version 3.9.1 to 3.9.2
+- a2667bca6 Updated mariadb-operator from version 26.10.1 to 26.10.2
+- a2667bca6 Updated ntfy from version 0.5.23 to 0.5.24
+- a2667bca6 Updated openobserve from version 1.0.2 to 1.0.3
+- a2667bca6 Updated opentelemetry-operator from version 0.126.0 to 0.126.2
+- a2667bca6 Updated sonarqube from version 2026.5.1002 to 2026.5.1003
+- a2667bca6 Updated teleport-cluster from version 18.11.4 to 18.11.7
+- a2667bca6 Updated teleport-kube-agent from version 18.11.4 to 18.11.7
+
+### Features
+
+- 354604a28 feat(crossplane-provider): adding crossview
+- af4f4b987 feat(cnpg-drill): add an optional backup restore check chart
+
+### Bug Fixes
+
+- 43c736c31 fix(mail): depend on upstream mail 5.1.0 and stop the per-render restart
+- 86dcead1e fix(trivy-operator): alert once per cluster on images behind on Critical CVEs
+- 6cba8ace6 fix(trivy-operator): count Critical CVEs once per image in the backlog alert
+- e131525a8 fix(zfs-localpv): stop bundling the VolumeSnapshot CRDs and controller
+- 766dd769c fix(mattermost-operator): pass podTemplate through and skip empty podExtensions
+- f9968d47b fix(kube-prometheus): select monitors only where Prometheus has RBAC
+- bf24fbe16 fix: enable host firewall for cilium
+
+### Configuration Changes
+
+- 975b4ae70 chore(release): update CHANGELOG and Release Notes for Kubeaid 35.0.0
+- 7ec02bd7a chore: update kubeaid logo in readme to respect theme setup
+- 6558f0c52 chore(rustfs): bump pinned image tag to 1.0.3
+- d83c0f858 chore(kube-prometheus): probe prometheus, grafana and alertmanager every 30m
+
+### Other Changes
+
+- cf5928e23 docs(cloudnative-pg): replace bundled restore chart with a link
+- 29527964a docs(cnpg-drill): explain the first restore in a test cluster
+
+## KubeAid Release Version 35.0.0
+
+### Major Version Upgrades
+
+- a2667bca6 Updated garage from version 0.8.0 to 1.0.0
+- a2667bca6 Updated loki from version 18.17.1 to 19.3.0
+
+### Minor Version Upgrades
+
+- a2667bca6 Updated argo-cd from version 10.10.5 to 10.11.1
+- a2667bca6 Updated cluster-api-operator from version 0.29.0 to 0.30.0
+- a2667bca6 Updated openobserve-collector from version 0.5.1 to 0.7.0
+- a2667bca6 Updated opentelemetry-collector from version 0.176.0 to 0.177.0
+- a2667bca6 Updated seaweedfs from version 4.48.0 to 4.50.0
+- a2667bca6 Updated traefik from version 42.0.0 to 42.1.3
+
+### Patch Version Upgrades
+
+- a2667bca6 Updated aws-ebs-csi-driver from version 2.67.0 to 2.67.2
+- a2667bca6 Updated hcloud-cloud-controller-manager from version 1.39.0 to 1.39.1
+- a2667bca6 Updated cert-manager from version v1.21.2 to v1.21.3
+- a2667bca6 Updated cilium from version 1.20.3 to 1.20.4
+- a2667bca6 Updated collabora-online from version 1.3.6 to 1.3.7
+- a2667bca6 Updated crossplane from version 2.4.2 to 2.4.3
+- a2667bca6 Updated erpnext from version 8.0.86 to 8.0.89
+- a2667bca6 Updated gitlab-runner from version 0.94.0 to 0.94.1
+- a2667bca6 Updated graylog from version 3.0.37 to 3.0.38
+- a2667bca6 Updated kyverno from version 3.9.1 to 3.9.2
+- a2667bca6 Updated mariadb-operator from version 26.10.1 to 26.10.2
+- a2667bca6 Updated ntfy from version 0.5.23 to 0.5.24
+- a2667bca6 Updated openobserve from version 1.0.2 to 1.0.3
+- a2667bca6 Updated opentelemetry-operator from version 0.126.0 to 0.126.2
+- a2667bca6 Updated sonarqube from version 2026.5.1002 to 2026.5.1003
+- a2667bca6 Updated teleport-cluster from version 18.11.4 to 18.11.7
+- a2667bca6 Updated teleport-kube-agent from version 18.11.4 to 18.11.7
+
+### Features
+
+- 354604a28 feat(crossplane-provider): adding crossview
+- af4f4b987 feat(cnpg-drill): add an optional backup restore check chart
+
+### Bug Fixes
+
+- 43c736c31 fix(mail): depend on upstream mail 5.1.0 and stop the per-render restart
+- 86dcead1e fix(trivy-operator): alert once per cluster on images behind on Critical CVEs
+- 6cba8ace6 fix(trivy-operator): count Critical CVEs once per image in the backlog alert
+- e131525a8 fix(zfs-localpv): stop bundling the VolumeSnapshot CRDs and controller
+- 766dd769c fix(mattermost-operator): pass podTemplate through and skip empty podExtensions
+- f9968d47b fix(kube-prometheus): select monitors only where Prometheus has RBAC
+- bf24fbe16 fix: enable host firewall for cilium
+
+### Configuration Changes
+
+- 7ec02bd7a chore: update kubeaid logo in readme to respect theme setup
+- 6558f0c52 chore(rustfs): bump pinned image tag to 1.0.3
+- d83c0f858 chore(kube-prometheus): probe prometheus, grafana and alertmanager every 30m
+
+### Other Changes
+
+- cf5928e23 docs(cloudnative-pg): replace bundled restore chart with a link
+- 29527964a docs(cnpg-drill): explain the first restore in a test cluster
+
+## KubeAid Release Version 34.0.2
+
+### Features
+
+- 20cecaea3 feat(mattermost-operator): operator-only installs and a volume file store
+- ac771b66f feat(kube-prometheus): add keycloak mixin with failed login alert
+
+### Bug Fixes
+
+- 864d80b8d fix(capi-cluster/hetzner): skipping Helm installations on node restarts, in postKubeadm section
+
+## KubeAid Release Version 34.0.1
+
+### Features
+
+- 377b51fa1 feat(kube-prometheus): drop named alerts per cluster
+- c12c5c5f8 feat(kube-prometheus): skip namespaces in the Kubernetes alerts per cluster
+- c566a727c feat(kube-prometheus): build from the kubeaid.io/version label
+- 89d1bbc9c feat(velero): label offsite schedule metrics with location=offsite at scrape time
+
+### Bug Fixes
+
+- 53ba7671b fix(hetzner): pass the control-plane node IP as a kubelet flag
+- 8360ca81d fix(velero): turn the weekly backup schedule on by default
+- fa15c8ed3 fix(rook-ceph): pin CEPH to latest patch version of v19, due to bugs encountered in v20
+- 5d9018691 fix(velero): read the offsite location from the scraped label instead of label_replace
+- 1ca4f10cf fix(velero): judge VeleroUnsuccessfulBackup on the newest success across daily and weekly
+
+### Configuration Changes
+
+- 420f3f923 chore(release): update CHANGELOG and Release Notes for Kubeaid 34.0.1
+
+### Other Changes
+
+- 44d235822 refactor(kube-prometheus): drop the hand-written component list
+- af3553da8 refactor(kube-prometheus): drop the KubeAid app list
+- af285deaa Fix: remove default CPU limit for postgres pods
+- fc488c83a dependabot: bump goreleaser/goreleaser-action
+- 289b0e4fd test(velero): a fresh 6hrly backup must not hide a failed daily
+
+## KubeAid Release Version 34.0.1
+
+### Features
+
+- 377b51fa1 feat(kube-prometheus): drop named alerts per cluster
+- c12c5c5f8 feat(kube-prometheus): skip namespaces in the Kubernetes alerts per cluster
+- c566a727c feat(kube-prometheus): build from the kubeaid.io/version label
+- 89d1bbc9c feat(velero): label offsite schedule metrics with location=offsite at scrape time
+
+### Bug Fixes
+
+- 53ba7671b fix(hetzner): pass the control-plane node IP as a kubelet flag
+- 8360ca81d fix(velero): turn the weekly backup schedule on by default
+- fa15c8ed3 fix(rook-ceph): pin CEPH to latest patch version of v19, due to bugs encountered in v20
+- 5d9018691 fix(velero): read the offsite location from the scraped label instead of label_replace
+- 1ca4f10cf fix(velero): judge VeleroUnsuccessfulBackup on the newest success across daily and weekly
+
+### Other Changes
+
+- 44d235822 refactor(kube-prometheus): drop the hand-written component list
+- af3553da8 refactor(kube-prometheus): drop the KubeAid app list
+- af285deaa Fix: remove default CPU limit for postgres pods
+- fc488c83a dependabot: bump goreleaser/goreleaser-action
+- 289b0e4fd test(velero): a fresh 6hrly backup must not hide a failed daily
+
+## KubeAid Release Version 34.0.0
+
+### Major Version Upgrades
+
+- 9a174c219 Updated openobserve from version 0.92.2 to 1.0.2
+- 9a174c219 Updated traefik from version 41.6.0 to 42.0.0
+- 639b5cfe1 Updated openobserve from version 0.92.2 to 1.0.2
+
+### Minor Version Upgrades
+
+- 9a174c219 Updated argo-cd from version 10.9.2 to 10.10.5
+- 9a174c219 Updated aws-ebs-csi-driver from version 2.66.0 to 2.67.0
+- 9a174c219 Updated azuredisk-csi-driver from version 1.35.0 to 1.36.0
+- 9a174c219 Updated hcloud-cloud-controller-manager from version 1.37.0 to 1.39.0
+- 9a174c219 Updated external-dns from version 1.22.0 to 1.23.0
+- 9a174c219 Updated gitlab-runner from version 0.93.0 to 0.94.0
+- 9a174c219 Updated grafana-operator from version v5.20.0 to 5.25.0
+- 9a174c219 Updated hcloud-csi from version 2.23.0 to 2.24.0
+- 9a174c219 Updated keda from version 2.20.2 to 2.21.0
+- 9a174c219 Updated keycloakx from version 7.3.0 to 7.4.0
+- 9a174c219 Updated loki from version 18.8.1 to 18.17.1
+- 9a174c219 Updated metal3 from version 0.15.2 to 0.16.0
+- 9a174c219 Updated mongodb-kubernetes from version 1.12.0 to 1.14.0
+- 9a174c219 Updated nextcloud from version 9.3.0 to 9.4.1
+- 9a174c219 Updated openbao from version 0.29.6 to 0.30.4
+- 9a174c219 Updated openobserve-collector from version 0.4.6 to 0.5.1
+- 9a174c219 Updated opensearch from version 3.8.0 to 3.9.0
+- 9a174c219 Updated opensearch-dashboards from version 3.8.0 to 3.9.0
+- 9a174c219 Updated opentelemetry-operator from version 0.123.0 to 0.126.0
+- 9a174c219 Updated opentelemetry-collector from version 0.173.1 to 0.176.0
+- 9a174c219 Updated redis-operator from version 0.26.1 to 0.27.0
+- 9a174c219 Updated rook-ceph from version v1.20.7 to 1.21.0
+- 9a174c219 Updated rook-ceph-cluster from version v1.20.7 to 1.21.0
+- 9a174c219 Updated ceph-csi-drivers from version 1.0.5 to 1.1.0
+- 9a174c219 Updated seaweedfs from version 4.47.0 to 4.48.0
+- 9a174c219 Updated sftpgo from version 0.40.0 to 0.48.0
+- 9a174c219 Updated snapshot-controller from version 5.3.0 to 5.4.0
+- 9a174c219 Updated sonarqube from version 2026.4.1 to 2026.5.1002
+- 9a174c219 Updated spegel from version 0.7.4 to 0.8.0
+- 9a174c219 Updated strimzi-kafka-operator from version 1.2.0 to 1.3.0
+- 9a174c219 Updated tigera-operator from version v3.32.2 to v3.33.0
+- 9a174c219 Updated trivy-operator from version 0.36.0 to 0.37.0
+- 9a174c219 Updated whoami from version 6.0.0 to 6.1.0
+- 639b5cfe1 Updated argo-cd from version 10.9.2 to 10.10.3
+- 639b5cfe1 Updated aws-ebs-csi-driver from version 2.66.0 to 2.67.0
+- 639b5cfe1 Updated azuredisk-csi-driver from version 1.35.0 to 1.36.0
+- 639b5cfe1 Updated hcloud-cloud-controller-manager from version 1.37.0 to 1.39.0
+- 639b5cfe1 Updated external-dns from version 1.22.0 to 1.23.0
+- 639b5cfe1 Updated grafana-operator from version v5.20.0 to 5.25.0
+- 639b5cfe1 Updated hcloud-csi from version 2.23.0 to 2.24.0
+- 639b5cfe1 Updated keda from version 2.20.2 to 2.21.0
+- 639b5cfe1 Updated loki from version 18.8.1 to 18.15.1
+- 639b5cfe1 Updated metal3 from version 0.15.2 to 0.16.0
+- 639b5cfe1 Updated mongodb-kubernetes from version 1.12.0 to 1.13.0
+- 639b5cfe1 Updated nextcloud from version 9.3.0 to 9.4.0
+- 639b5cfe1 Updated openbao from version 0.29.6 to 0.30.3
+- 639b5cfe1 Updated openobserve-collector from version 0.4.6 to 0.5.0
+- 639b5cfe1 Updated opensearch from version 3.8.0 to 3.9.0
+- 639b5cfe1 Updated opensearch-dashboards from version 3.8.0 to 3.9.0
+- 639b5cfe1 Updated opentelemetry-operator from version 0.123.0 to 0.125.0
+- 639b5cfe1 Updated opentelemetry-collector from version 0.173.1 to 0.176.0
+- 639b5cfe1 Updated redis-operator from version 0.26.1 to 0.27.0
+- 639b5cfe1 Updated rook-ceph from version v1.20.7 to v1.21.0
+- 639b5cfe1 Updated rook-ceph-cluster from version v1.20.7 to 1.21.0
+- 639b5cfe1 Updated ceph-csi-drivers from version 1.0.5 to 1.1.0
+- 639b5cfe1 Updated seaweedfs from version 4.47.0 to 4.48.0
+- 639b5cfe1 Updated sftpgo from version 0.40.0 to 0.48.0
+- 639b5cfe1 Updated sonarqube from version 2026.4.1 to 2026.5.1002
+- 639b5cfe1 Updated strimzi-kafka-operator from version 1.2.0 to 1.3.0
+- 639b5cfe1 Updated tigera-operator from version v3.32.2 to v3.33.0
+- 639b5cfe1 Updated traefik from version 41.6.0 to 41.7.1
+- 639b5cfe1 Updated trivy-operator from version 0.36.0 to 0.37.0
+- 639b5cfe1 Updated whoami from version 6.0.0 to 6.1.0
+
+### Patch Version Upgrades
+
+- 9a174c219 Updated argocd-image-updater from version 1.3.1 to 1.3.2
+- 9a174c219 Updated aws-efs-csi-driver from version 4.5.0 to 4.5.2
+- 9a174c219 Updated buzz from version 0.1.7 to 0.1.11
+- 9a174c219 Updated aws-cloud-controller-manager from version 0.0.11 to 0.0.12
+- 9a174c219 Updated cilium from version 1.20.2 to 1.20.3
+- 9a174c219 Updated cloudnative-pg from version 0.29.0 to 0.29.1
+- 9a174c219 Updated plugin-barman-cloud from version 0.8.0 to 0.8.1
+- 9a174c219 Updated collabora-online from version 1.3.5 to 1.3.6
+- 9a174c219 Updated crossplane from version 2.4.1 to 2.4.2
+- 9a174c219 Updated erpnext from version 8.0.80 to 8.0.86
+- 9a174c219 Updated fluent-bit from version 0.58.2 to 0.58.3
+- 9a174c219 Updated funkwhale from version 3.0.4 to 3.0.7
+- 9a174c219 Updated gpu-operator from version v26.7.0 to v26.7.2
+- 9a174c219 Updated graylog from version 3.0.33 to 3.0.37
+- 9a174c219 Updated harbor from version 1.19.2 to 1.19.4
+- 9a174c219 Updated kubearmor-operator from version v1.7.4 to v1.7.6
+- 9a174c219 Updated kubescape-operator from version 1.40.4 to 1.40.5
+- 9a174c219 Updated mariadb-operator from version 26.10.0 to 26.10.1
+- 9a174c219 Updated ntfy from version 0.5.19 to 0.5.23
+- 9a174c219 Updated opencost from version 2.5.31 to 2.5.33
+- 9a174c219 Updated opensearch-operator from version 3.0.2 to 3.0.14
+- 9a174c219 Updated peertube from version 1.8.1 to 1.8.3
+- 9a174c219 Updated postgres-operator from version 2.0.2 to 2.0.3
+- 9a174c219 Updated reloader from version 2.2.17 to 2.2.18
+- 9a174c219 Updated rustfs from version 1.0.0 to 1.0.3
+- 9a174c219 Updated teleport-cluster from version 18.11.1 to 18.11.4
+- 9a174c219 Updated teleport-kube-agent from version 18.11.1 to 18.11.4
+- 9a174c219 Updated velero from version 12.2.0 to 12.2.1
+- 9a174c219 Updated zfs-localpv from version 2.11.1 to 2.11.2
+- 639b5cfe1 Updated argocd-image-updater from version 1.3.1 to 1.3.2
+- 639b5cfe1 Updated aws-efs-csi-driver from version 4.5.0 to 4.5.1
+- 639b5cfe1 Updated buzz from version 0.1.7 to 0.1.11
+- 639b5cfe1 Updated aws-cloud-controller-manager from version 0.0.11 to 0.0.12
+- 639b5cfe1 Updated cloudnative-pg from version 0.29.0 to 0.29.1
+- 639b5cfe1 Updated plugin-barman-cloud from version 0.8.0 to 0.8.1
+- 639b5cfe1 Updated collabora-online from version 1.3.5 to 1.3.6
+- 639b5cfe1 Updated crossplane from version 2.4.1 to 2.4.2
+- 639b5cfe1 Updated erpnext from version 8.0.80 to 8.0.84
+- 639b5cfe1 Updated fluent-bit from version 0.58.2 to 0.58.3
+- 639b5cfe1 Updated funkwhale from version 3.0.4 to 3.0.6
+- 639b5cfe1 Updated gpu-operator from version v26.7.0 to v26.7.2
+- 639b5cfe1 Updated graylog from version 3.0.33 to 3.0.37
+- 639b5cfe1 Updated keycloakx from version 7.3.0 to 7.3.2
+- 639b5cfe1 Updated kubearmor-operator from version v1.7.4 to v1.7.5
+- 639b5cfe1 Updated kubescape-operator from version 1.40.4 to 1.40.5
+- 639b5cfe1 Updated mariadb-operator from version 26.10.0 to 26.10.1
+- 639b5cfe1 Updated ntfy from version 0.5.19 to 0.5.23
+- 639b5cfe1 Updated opencost from version 2.5.31 to 2.5.32
+- 639b5cfe1 Updated opensearch-operator from version 3.0.2 to 3.0.14
+- 639b5cfe1 Updated peertube from version 1.8.1 to 1.8.3
+- 639b5cfe1 Updated postgres-operator from version 2.0.2 to 2.0.3
+- 639b5cfe1 Updated reloader from version 2.2.17 to 2.2.18
+- 639b5cfe1 Updated rustfs from version 1.0.0 to 1.0.1
+- 639b5cfe1 Updated teleport-cluster from version 18.11.1 to 18.11.3
+- 639b5cfe1 Updated teleport-kube-agent from version 18.11.1 to 18.11.3
+- 639b5cfe1 Updated velero from version 12.2.0 to 12.2.1
+- 639b5cfe1 Updated zfs-localpv from version 2.11.1 to 2.11.2
+- 0838b034c chore(patch update): Updated aws-cloud-controller-manager from version 0.0.11 to 0.0.12
+
+### Features
+
+- 8b88d1e72 feat(gitea-actions): add chart for the official Gitea Actions runner
+- 4338e8513 feat(kubeaid-agent): wait for Prometheus before starting, send the node count every 12h
+- 8f4e9eda3 feat(kubeaid-agent): run agent v1.1.4
+- 3ccdb8c2e feat(matomo): add geoip
+- ec9e8936d feat(matomo): add a values schema
+- 07fc1a321 feat(matomo): run the official image with our own templates
+- d68c8c72a feat(kube-prometheus): default to v0.19.0 and make the default reachable
+
+### Bug Fixes
+
+- bc85888d9 fix(cilium): allow DHCP replies through the host firewall
+- 2f76aa997 fix(kyverno): disable quota/limitrange generator by default
+- 7a026feb2 fix(kubeaid-agent): enable plainText for argocd connection
+- e29776f70 fix(gitea-runner): declare the vendored act-runner dependency
+- 12bdb0d65 fix(gitea-runner): allow args override, recreate on rollout
+- 7c5087365 fix(kyverno): fail open, stay out of cilium and capi-cluster, run 3 admission replicas
+- b87169632 fix(opentelemetry-operator): keep the operator from creating a NetworkPolicy for itself
+- ffd991b68 fix(smartmon-exporter): use the multi-arch v0.15.0 image so it runs on arm64 nodes
+- 7b8f361cb fix(kyverno): drop the default requests from the namespace ResourceQuota
+- c49ef7c0a fix(kube-prometheus): drop the apiserver SLO alerts on eks as well
+- 76c12cef4 fix(kube-prometheus): drop the apiserver SLO alerts on aks
+- 678504ece fix(matomo): recreate the security files on every start and turn off browser archiving
+- aad509c2b fix(matomo): give mariadb's first start enough time on network storage
+- 6a4491522 fix(kube-prometheus): stop rendering a duplicate Role and RoleBinding
+
+### Configuration Changes
+
+- af1d73d25 chore(linuxaid-agents): bump linuxaid-cli images to v1.11.5
+- a61ce91ac chore(gitea-runner): remove the chart, superseded by gitea-actions
+- 96cdc4d27 chore: bump linuxaid-agents dependencies
+- 3d8487222 chore(matomo): remove the bitnami chart
+
+### Other Changes
+
+- f2b66d5ec ci(helm-update): open an issue with the error when the weekly update fails
+- a77a1f202 docs(operations): make a KubeAid VPN cluster highly available with zero downtime (1 -> 3 control-plane nodes)
+- a047d3ad5 docs(matomo): explain how to run the web installer
+- c7092eecf docs(matomo): add the README
+
+## KubeAid Release Version 33.0.3
+
+### Features
+
+- 9537c7af2 feat(capi-cluster/hetzner): include IPv6 in the control-plane public network
+- 91b505c84 feat(kube-prometheus): add optional *_probe_target for in-cluster blackbox probes
+- d8129fd0d feat(crossplane-provider): one chart for every Crossplane provider, enabled from values
+- 6e1a56b3e feat(prometheus-linuxaid): add monitor::system::disk::mount alert
+- 84ab72928 feat(nextcloud): hostAliases on the pod (local patch to the vendored chart)
+- 86c5b836c feat(keycloakx): realmImports, realm files for the import at startup
+- 215c5db0d feat(nextcloud): add the Nextcloud chart, WOPI host for Collabora
+- 1d96468a7 feat(collabora-online): add the Collabora Online chart
+
+### Bug Fixes
+
+- c50a3d9d4 fix(kube-prometheus): set replica counts where the PDB guard can see them
+- 232cb212c fix(buzz): regenerate Chart.lock for kubeaid-addons 1.1.0
+- b85de8945 fix(capi-cluster/hetzner): register a control-plane-only cluster untainted
+- 0840fa744 fix(capi-cluster/hetzner): bind the Floating IP on a dummy device
+- 85677884b fix(capi-cluster/hetzner): pin the control-plane node IP to the private NIC
+- d00a34a7f fix(capi-cluster/hetzner): skip the NAT gateway on public control-plane nodes
+- 334d4d98b fix(capi-cluster/hetzner): guard the public-interface detection
+- 2c9e6512a fix(ci): make Gitea workflow files valid again
+- d5baabbd4 fix(vuls-dictionary): increased initContainer decompress-vuls2-db memory limit to 1.5Gi
+- a8c98a5f8 fix(twenty): regenerate Chart.lock for kubeaid-addons 1.1.0
+- e69851b68 fix(nextcloud): give the first start a startup probe window
+- 066bc46f6 fix(nextcloud): set redisExporter.image on the Redis CR
+
+### Configuration Changes
+
+- b7681c685 chore(crossplane): remove the two charts superseded by crossplane-provider
+- 1aa8a1929 chore(capi-cluster): bump node containerd/runc to latest patch releases
+- c23f098b3 chore(capi): bump CAPZ to v1.26.1
+- 52e0beae9 chore(capi): bump CAPA to v2.11.3
+- 0285bd03d chore(capi): bump CAPI core/bootstrap/control-plane to v1.11.11
+- bf09367bc chore(capi): bump CAPH to v1.1.9
+
+### Other Changes
+
+- bb3e27548 add support to enable ipv4 in private networks
+- 383540f1f docs(crossplane-provider): externalName for Scaleway buckets is <region>/<bucket name>
+
+## KubeAid Release Version 33.0.2
+
+### New Charts Added
+
+- 77e6910d7 chore(new): Added new helm chart spegel 0.7.4
+
+### Features
+
+- d490df84f feat(openbao): add openbao chart with a readme on raft ha, static unseal, initialization, kubernetes auth and backups
+- ae5bdaa4e feat(kube-prometheus): let blackbox modules present a client certificate
+- 59ddd0284 feat(kube-prometheus): add loki grafana datasources behind a loki var
+- 1119f012a feat(vuls-dictionary): run vuls-exporter 1.3.4
+- 5e6dbb745 feat(linuxaid-security-exporter): run v2.5.1
+- bc3f2d89c feat(kyverno): bring back replace-container-image-registries as a CEL MutatingPolicy
+
+### Bug Fixes
+
+- 2a02487fa fix(opentelemetry-operator/collector): adding condition for the opentelemetry-collector Helm chart
+- cef3a1544 fix(ciso-assistant): rename vendored subchart folder to match its name
+- 26f13123c fix(helm): resolve latest OCI chart versions with helm show chart
+- 50599d4a3 fix(vuls-dictionary): run the official Vuls v0.41.0 image
+- 533e3a744 fix(kyverno): apply harbor excludeNamespaces as a namespaceSelector
+- 961f4c1d6 fix(kubeaid-backup-exporter): follow the rename in the guide and CI
+- 6621bb83f fix(kubeaid-agent): name every exporter after its chart, on agent v1.1.3
+
+### Configuration Changes
+
+- a4de0635f chore(argo-cd): raise repo-server and server resources
+
+### Other Changes
+
+- f94eef1c2 docs(spegel): add README and empty values.yaml
+- c39e6894e test(kyverno): use an example hostname for the private registry fixture
+- b39e9b55d docs(kyverno): document pullThroughCache and the matchConstraints rule
+
+## KubeAid Release Version 33.0.1
+
+### Features
+
+- 6f1db342f feat(velero): add opt-in offsite schedules on a separate BSL
+- b90070b55 feat(velero): let clusters add skip policies instead of replacing them
+- d8162a885 feat: add kube-prom stack v0.19.0
+- df9b6795a feat(kyverno): rewrite ResourceQuota/LimitRange generator as CEL GeneratingPolicies
+- 242faa900 feat(kyverno): rewrite sync-secrets as CEL GeneratingPolicies
+- 4a23bbf94 feat(kyverno): rewrite harbor-proxy-cache policy as a CEL MutatingPolicy
+- a111b449e feat(netbird): serve STUN/TURN on the host network
+- 1d8098dd7 feat(velero): make schedule csiSnapshotTimeout configurable
+
+### Bug Fixes
+
+- 9c9e6c4a4 fix(linuxaid-security-exporter): pull the image as linuxaid-security-exporter
+- d9740eccd fix(opsbridge): drop CPU limit
+- 1f22a2004 fix(fluent-bit): buffer on filesystem so a down output cannot OOM the pod
+- d8f1b4974 fix(rook-ceph): give the CephFS MDS enough memory to stay alive
+- 321431d16 fix: update the compatibility matrix with k8s 1.36, 1.37 and kube-prom v0.19.0 stack relationship
+- 15815c0b0 fix(cluster-api): make the ClusterAPI components prefer running on the worker nodes
+- f2bc2f0e4 fix(openvox): point PuppetDB at the cluster the chart creates
+- 7ca17af70 fix(charts): correct the stale kubeaid-addons version pins
+- 8778b26a3 fix(charts): declare the hand-vendored subcharts in three charts
+- 380e2a953 fix(netbird): correct the stale kubeaid-addons version pin
+- 02bae0db4 fix(helm): make the pixelfed and gitea charts pass helm lint
+
+### Configuration Changes
+
+- a552080a4 chore: update gfetch to the latest v1.4.1 tag
+- 80b10b726 chore(netbird): bump coturn to 10.3.0
+- d3b9d8259 chore(helm): prune bundled minio from openobserve
+- d12e3af9f chore(helm): remove the oncall, yetibot, minio and circleci-runner charts
+- 7a0944b27 chore(helm): prune bundled postgresql from six charts
+- 3a61a0c88 chore(ci): run the helm chart update at 03:00 UTC on Sundays
+- 27bee86ee chore(netbird): turn both coturn database subcharts off explicitly
+- 3b845adb2 chore(netbird): prune coturn's bundled database subcharts
+
+### Other Changes
+
+- f0d8bfde9 refactor(velero): move the schedule helper into _helpers.tpl
+- 5a6b0cf14 (chore): update readme by removing template detials
+- 26f0ab6df docs(kyverno): describe how each policy template is built
+- b20b471d0 refactor(kyverno): drop the quota/limitrange helper file
+- b20597309 refactor(kyverno): simplify the ResourceQuota/LimitRange generator
+- 9680e3c71 refactor(kyverno): restructure the CEL policies for readability
+- 767ab434f refactor(kyverno): reference .Values directly instead of template variables
+- d136dfa64 docs(kyverno): rewrite chart README for the CEL policies
+- c8fe0e589 test(kyverno): update harbor-proxy-cache CLI suite for the CEL policy
+
+## KubeAid Release Version 33.0.0
+
+### Major Version Upgrades
+
+- d8547c089 Updated rustfs from version 0.12.0 to 1.0.0
+
+### Minor Version Upgrades
+
+- d8547c089 Updated azuredisk-csi-driver from version 1.34.5 to 1.35.0
+- d8547c089 Updated gitlab-runner from version 0.92.1 to 0.93.0
+- d8547c089 Updated mariadb-operator from version 26.6.0 to 26.10.0
+- d8547c089 Updated opentelemetry-operator from version 0.122.0 to 0.123.0
+- d8547c089 Updated snapshot-controller from version 5.2.0 to 5.3.0
+- d8547c089 Updated traefik from version 41.5.0 to 41.6.0
+- d8547c089 Updated velero from version 12.1.0 to 12.2.0
+
+### Patch Version Upgrades
+
+- d8547c089 Updated argo-cd from version 10.9.1 to 10.9.2
+- d8547c089 Updated cilium from version 1.20.1 to 1.20.2
+- d8547c089 Updated crossplane from version 2.4.0 to 2.4.1
+- d8547c089 Updated erpnext from version 8.0.79 to 8.0.80
+- d8547c089 Updated graylog from version 3.0.32 to 3.0.33
+- d8547c089 Updated haproxy from version 1.30.1 to 1.30.2
+- d8547c089 Updated teleport-cluster from version 18.11.0 to 18.11.1
+- d8547c089 Updated teleport-kube-agent from version 18.11.0 to 18.11.1
+- d8547c089 Updated yetibot from version 1.0.230 to 1.0.235
+
+### Bug Fixes
+
+- a5cde7126 fix(kubeaid-backup-exporter): page only after two failed passes
+
+## KubeAid Release Version 32.9.1
+
+### Features
+
+- 896f185ac feat(kubeaid-agent): carry the node CVE exporter, and rename the cluster one
+- 1ef2ffedd feat(linuxaid-security-exporter): scan every node's packages for CVEs
+- 13f7cbbf4 feat(linuxaid-agents): keep LinuxAid host monitoring off by default
+- 36ecd5198 feat(linuxaid-agents): name the environment after the control repo tag
+- d78551ce6 feat(linuxaid-agents): pin the control repo to LinuxAid v1.8.8
+- 2394db0df feat(linuxaid-agents): pin the linuxaid-cli v1.11.3 images
+- 220ad3c7e feat(linuxaid-agents): pin the control repo to LinuxAid v1.8.7
+- 73a785024 feat(linuxaid-agents): give nodes role::kubeaid by default
+- dee6d71e8 feat(linuxaid-agents): pull the images from GHCR, pinned to v1.11.2
+- aaadac115 feat(rustfs): let backup cleanup keep only the latest object version
+- 60c879017 feat(linuxaid-agents): operator Deployment with masterless hiera
+- 886870871 feat(linuxaid-agents): fan-out launcher instead of a static node Job
+- c112e623f feat(linuxaid-agents): add ArgoCD Helm chart to run OpenVox agent as a per-node Job
+
+### Bug Fixes
+
+- 6580702f0 fix(kubeaid-agent): drop a compatibility Helm does not provide
+- 02fbdbb8d fix(kubeaid-backup-exporter): fail loudly if the name pin is disturbed
+- c9fdc55e4 fix(linuxaid-agents): drop the settings the masterless agent ignores
+- 76c792e15 fix(rustfs): upgrade to 1.0.0
+
+### Other Changes
+
+- 2870c44f0 refactor(kubeaid-agent): make all three exporters standalone charts
+- 400743719 docs(linuxaid-agents): rewrite the README for first-time readers
+- 1732729d7 docs(linuxaid-agents): suggest the obmondo namespace
+- daa5c2745 docs(linuxaid-agents): say why a hiera change restarts the operator
+- 4dac32f8d Add gpu-operator to Kubeaid
+
+## KubeAid Release Version 32.9.0
+
+### Minor Version Upgrades
+
+- 0a4c38720 Updated argo-cd from version 10.8.2 to 10.9.1
+- 0a4c38720 Updated aws-ebs-csi-driver from version 2.65.1 to 2.66.0
+- 0a4c38720 Updated aws-efs-csi-driver from version 4.4.2 to 4.5.0
+- 0a4c38720 Updated hcloud-cloud-controller-manager from version 1.36.0 to 1.37.0
+- 0a4c38720 Updated external-dns from version 1.21.1 to 1.22.0
+- 0a4c38720 Updated garage from version 0.7.1 to 0.8.0
+- 0a4c38720 Updated mongodb-kubernetes from version 1.11.0 to 1.12.0
+- 0a4c38720 Updated opentelemetry-collector from version 0.172.1 to 0.173.1
+- 0a4c38720 Updated seaweedfs from version 4.45.0 to 4.47.0
+- 0a4c38720 Updated trust-manager from version v0.24.0 to v0.25.0
+
+### Patch Version Upgrades
+
+- 0a4c38720 Updated cert-manager from version v1.21.1 to v1.21.2
+- 0a4c38720 Updated erpnext from version 8.0.78 to 8.0.79
+- 0a4c38720 Updated fluent-bit from version 0.58.1 to 0.58.2
+- 0a4c38720 Updated graylog from version 3.0.30 to 3.0.32
+- 0a4c38720 Updated kyverno from version 3.9.0 to 3.9.1
+- 0a4c38720 Updated opencost from version 2.5.30 to 2.5.31
+- 0a4c38720 Updated reloader from version 2.2.16 to 2.2.17
+- 0a4c38720 Updated ceph-csi-drivers from version 1.0.4 to 1.0.5
+
+### Features
+
+- 8e86ba058 feat(kubeaid-addons/mongodb): TLS, multiple instances, appdb ServiceAccount
+
+### Bug Fixes
+
+- 56c76084e fix(rustfs): upgrade to rc.6 for the pool-metadata write block fix
+- 5e5ef43d5 fix(e2e): kube-prometheus e2e tests fail on every branch
+- facb3cc02 fix(mattermost): give matternelle its own Service so webchat has a backend
+- c50bfacc8 fix: update ssh_known_hosts and shorten time for ownership changes
+- 28dcf0aed fix(argo-cd-mixin): remove WhiteListedApplicationOutOfSync and CronSyncFailed alerts
+- e19c7d0c2 fix(orphan-pvc): scope KubeDetectOrphanPvc to KubeAid apps, fix broken PVC-list query
+- 747ec3e73 fix(security-exporter): take the v0.2.1 image that stops dropping clean images
+- 7b0bd3359 fix(kubescape): pin vulnerabilityScan and relevancy explicitly
+- 64287827d fix(rook-ceph): drop the daemon.keyType default, it forces the mon emergency-cipher flag
+- 5df0f5f8d fix(kyverno/resourcequota-limitrange-generator): allow to modify Job quota | allow removing quotas
+
+### Configuration Changes
+
+- b5f8d4e24 chore: update gfetch to the latest v1.4.0 tag
+
+### Other Changes
+
+- cebf8c205 docs: clarify AGPL requirement from vendored GPL charts
+- 6fe086b80 Fix cnpg database name for sonarqube
+
+## KubeAid Release Version 32.8.0
+
+### Minor Version Upgrades
+
+- e16abceda Updated argo-cd from version 10.4.2 to 10.8.2
+- e16abceda Updated argocd-image-updater from version 1.2.4 to 1.3.1
+- e16abceda Updated plugin-barman-cloud from version 0.7.1 to 0.8.0
+- e16abceda Updated hcloud-csi from version 2.22.1 to 2.23.0
+- e16abceda Updated seaweedfs from version 4.44.0 to 4.45.0
+- e16abceda Updated traefik from version 41.4.0 to 41.5.0
+
+### Patch Version Upgrades
+
+- e16abceda Updated aws-ebs-csi-driver from version 2.65.0 to 2.65.1
+- e16abceda Updated workload-identity-webhook from version 1.6.0 to 1.6.1
+- e16abceda Updated erpnext from version 8.0.76 to 8.0.78
+- e16abceda Updated graylog from version 3.0.29 to 3.0.30
+- e16abceda Updated kubelet-csr-approver from version 1.2.14 to 1.2.15
+- e16abceda Updated kubescape-operator from version 1.40.3 to 1.40.4
+- e16abceda Updated opentelemetry-collector from version 0.172.0 to 0.172.1
+- e16abceda Updated rook-ceph from version v1.20.6 to v1.20.7
+- e16abceda Updated rook-ceph-cluster from version v1.20.6 to v1.20.7
+- e16abceda Updated zfs-localpv from version 2.11.0 to 2.11.1
+
+### Features
+
+- 2e33d39f7 feat(security-exporter): take the v0.2.0 image that reports clean images with empty findings
+- 296ff690e feat(backup-exporter): report a cluster with no Velero schedules as a warning
+- dc00bee65 feat(rook-ceph): default allowedCiphers to aes256k
+
+### Bug Fixes
+
+- 3d6039144 fix(backup-exporter): stop paging when Velero has no Schedules
+- 8097812a4 fix(backup-exporter): stop paging when Velero is not installed
+- 3ec709923 fix(backup-exporter): stop alerting on Velero awaiting_first_backup
+- 6a0e4db9f fix(mattermost): add empty defaults so helm lint can render the chart
+- 1ed9a8bb8 fix(mattermost): stop hardcoding a cluster-issuer that does not exist
+- 5d01c4c1d fix(rook-ceph): correct prepareosod typo, without the OOM-killing limits
+- d8ad567fd fix(rook-ceph): pin ceph-csi to v3.17.1
+- 24456cbd4 fix(rook-ceph): keepPriorKeyCountMax only exists under cephx.csi
+- f5d5ffd1d fix(rook-ceph): pin cephx keyType to aes256k
+- 2d10f5776 fix(rook-ceph): retain a prior CephX key and keep rotation opt-in
+- 0cb97bc00 fix(security-exporter): take the v0.1.2 image that counts each advisory once per image
+- 2111d1267 fix(capi-cluster/hetzner/bare-metal): add installImage.firmware so legacy BIOS servers get no ESP
+- cf6ba1c4f fix(backup): default velero snapshot classes and move rustfs cleanup off 03:00
+- c5e690215 fix(rustfs): upgrade to 1.0.0-rc.5 to fix multipart upload failures
+- cfabef9bc fix: render gfetch configmap using toYaml for clean k9s formatting
+
+### Configuration Changes
+
+- f2f9a6a34 chore(kubeaid-agent): point the chart at kubeaid-agent v1.1.2 and follow appVersion
+- d4a5698b9 chore(backup-exporter): check every 10% of max_rpo instead of every 25%
+- 8ba66b146 chore(backup-exporter): point the chart at backup-exporter v1.3.1
+- 557465dc8 chore: update gfetch to the latest v1.3.1 tag
+- d4eda8662 chore(security-exporter): follow appVersion for the image tag
+- 33f52a41c chore(backup-exporter): point the chart at backup-exporter v1.3.0
+- 15e011fa7 chore: update gfetch to the latest v1.3.0 tag
+
+### Other Changes
+
+- 9524bf86b docs(rook-ceph): how to clear AUTH_EMERGENCY_CIPHERS_SET
+- 95c98771b docs(hetzner): name the management kubeconfig path for the check-disk annotations
+- 3bdbac6de docs(hetzner): add a guide on disk-check failures and triaging a server that installs but never boots
+
+## KubeAid Release Version 32.7.2
+
+### Features
+
+- fcdd6d364 feat(helm): publish allowlisted charts as OCI artifacts on release
+- 03326e5c6 feat(kube-prometheus): set spec.ingressClassName on the grafana, alertmanager and prometheus ingresses
+
+### Bug Fixes
+
+- 785355d69 fix(backup-exporter): alert VeleroBackupMissing once per namespace, listing every volume without a backup
+- f20e30380 fix(kubeaid-agent): add summary annotation to MissingNodeCountDetected
+- f2cb7ea40 fix(kube-prometheus): exclude aks loopback client from KubeClientErrors
+- 58552791b fix(backup-exporter): bump image to v1.2.6
+
+### Configuration Changes
+
+- 575918e99 chore: replace internal cluster, customer and host names with example values in docs, examples and tests
+
+### Other Changes
+
+- c96c69855 refactor(helm): parse publishing metadata with yq, parameterise the Harbor host
+
+## KubeAid Release Version 32.7.1
+
+### Features
+
+- 2f9ff3412 feat(kubeaid-addons): add  generic PriorityClass and PodDisruptionBudget primitives
+
+### Bug Fixes
+
+- 0a15630e6 fix(backup-exporter): alert VeleroBackupExceededRPO once per namespace, listing every volume past RPO with its age
+- 5db2630d5 fix(backup-exporter): print backup age as a duration in the ExceededRPO alerts instead of raw seconds
+- 928dd3adb fix(velero): run the weekly backup at the daily hour so the Sunday to Monday gap is 24h, not 27h
+- 7b9114744 fix(rustfs): set memory limit and resource requests
+- 3ac34c1af fix(orphan-pvc): single-line markdown KubeDetectOrphanPvc description with real PVC count and list
+- 8401628b8 fix(fluent-bit): raise the kubernetes filter buffer, 32K silently dropped pod labels
+
+### Configuration Changes
+
+- d1ed4b5fb chore(kubeaid-addons/postgresql): defaulting to required pod anti-affinity for CNPG cluster pods
+- 194da2c05 chore(backup-exporter): enable sealedSecrets exporter, bump to v1.2.5
+- f7110bf75 chore: update container image kubeaid-agent to v1.1.1
+- cf1b4a30f chore(loki): drop the unused minio subchart and keep it out on future updates
+- 4947933a7 chore(loki): fix leftover loki-stack references after the chart rename
+- 0e98958d2 chore(loki-stack): switch to community-maintained grafana loki chart
+
+### Other Changes
+
+- a2e10b0c6 docs(loki): recommend Distributed over the deprecated SimpleScalable mode
+- 970aa62fe (chore): fix the loki chart name maintained by us
+- 41ef2e330 docs(loki-stack): rewrite readme for the loki chart and list loki as a supported log option
+
+## KubeAid Release Version 32.7.0
+
+### Minor Version Upgrades
+
+- a115befaf Updated aws-ebs-csi-driver from version 2.64.0 to 2.65.0
+- a115befaf Updated hcloud-cloud-controller-manager from version 1.35.0 to 1.36.0
+- a115befaf Updated cluster-api-operator from version 0.28.0 to 0.29.0
+- a115befaf Updated keycloakx from version 7.2.3 to 7.3.0
+- a115befaf Updated mongodb-kubernetes from version 1.10.0 to 1.11.0
+- a115befaf Updated opentelemetry-collector from version 0.170.0 to 0.172.0
+- a115befaf Updated teleport-cluster from version 18.10.7 to 18.11.0
+- a115befaf Updated teleport-kube-agent from version 18.10.7 to 18.11.0
+- a115befaf Updated traefik from version 41.3.0 to 41.4.0
+- a115befaf Updated trivy-operator from version 0.35.0 to 0.36.0
+
+### Patch Version Upgrades
+
+- a115befaf Updated argo-cd from version 10.4.0 to 10.4.2
+- a115befaf Updated erpnext from version 8.0.75 to 8.0.76
+- a115befaf Updated gatekeeper from version 3.23.0 to 3.23.1
+- a115befaf Updated gitlab-runner from version 0.92.0 to 0.92.1
+- a115befaf Updated metal3 from version 0.15.1 to 0.15.2
+- a115befaf Updated opencost from version 2.5.29 to 2.5.30
+- a115befaf Updated tetragon from version 1.7.0 to 1.7.1
+- a115befaf Updated tigera-operator from version v3.32.1 to v3.32.2
+- a115befaf Updated yetibot from version 1.0.226 to 1.0.230
+
+### Features
+
+- 70ed8c7e3 feat(backup-exporter): alert on MariaDB dump backups
+- b32902c12 feat(backup-exporter): configure the MariaDB dump exporter
+- e55842845 feat(backup-exporter): grant read on the MariaDB CRDs
+
+### Bug Fixes
+
+- 985e04fb0 fix(security-exporter): take the v0.1.1 image with snake_case wire keys
+- c19be7284 fix(rustfs): pull s3-backup-cleanup v1.0.3
+- b10c50788 fix(backup-exporter): stop alerting on Velero backup_not_enabled
+- 8a987e62d fix(netbird): pin management, signal and relay to a single replica
+- c630cfe5f fix(rustfs): pull the batching s3-backup-cleanup image
+- 86930bc9a fix(kubeaid-addons): correct POSTGRES_OPERATOR typo and bump logical-backup default tag
+- 8c2b815a5 fix(trivy-operator): disable SBOM report generation
+- 6f728ba2a fix(prometheus): drop probe_success guard from cert expiry alert
+
+### Configuration Changes
+
+- 2ece19cbd chore(backup-exporter): bump the chart to 0.4.0
+
+### Other Changes
+
+- 558d59a0d docs(backup-exporter): document MariaDB monitoring
+
+## KubeAid Release Version 32.6.2
+
+### Other Changes
+
+- 4ef91758f removed terraform and terragrunt obsolete files
+
+## KubeAid Release Version 32.6.1
+
+### Other Changes
+
+- 127679d67 removed v0.13.0 and v0.16.0 kube-prom
+- c9368b15f docs: every output lands in the cluster's home, bootstrap needs no flag
+- ceb30f588 docs: apply readme feedback - inline install, app integration, decisions under docs
+
+## KubeAid Release Version 32.6.0
+
+### Minor Version Upgrades
+
+- 6d226d6fa Updated aws-ebs-csi-driver from version 2.63.1 to 2.64.0
+- 6d226d6fa Updated crossplane from version 2.3.4 to 2.4.0
+- 6d226d6fa Updated gitlab-runner from version 0.91.2 to 0.92.0
+- 6d226d6fa Updated hami from version 2.9.0 to 2.10.0
+- 6d226d6fa Updated kyverno from version 3.8.2 to 3.9.0
+- 6d226d6fa Updated localpv-provisioner from version 4.5.1 to 4.6.0
+- 6d226d6fa Updated metrics-server from version 3.13.1 to 3.14.0
+- 6d226d6fa Updated opentelemetry-operator from version 0.121.0 to 0.122.0
+- 6d226d6fa Updated redis-operator from version 0.25.0 to 0.26.1
+- 6d226d6fa Updated seaweedfs from version 4.42.0 to 4.44.0
+- 6d226d6fa Updated strimzi-kafka-operator from version 1.1.0 to 1.2.0
+- 6d226d6fa Updated traefik from version 41.2.0 to 41.3.0
+- 6d226d6fa Updated zfs-localpv from version 2.10.1 to 2.11.0
+
+### Patch Version Upgrades
+
+- 6d226d6fa Updated aws-efs-csi-driver from version 4.4.1 to 4.4.2
+- 6d226d6fa Updated graylog from version 3.0.28 to 3.0.29
+- 6d226d6fa Updated postgres-operator from version 2.0.1 to 2.0.2
+- 6d226d6fa Updated rook-ceph from version v1.20.4 to v1.20.6
+- 6d226d6fa Updated rook-ceph-cluster from version v1.20.4 to v1.20.6
+- 6d226d6fa Updated teleport-cluster from version 18.10.4 to 18.10.7
+- 6d226d6fa Updated teleport-kube-agent from version 18.10.4 to 18.10.7
+- 6d226d6fa Updated yetibot from version 1.0.220 to 1.0.226
+
+### Features
+
+- 349c54cb0 feat: revive cnpg logical backup via kubeaid addons
+- cde4bf81c feat: add missing node count alert in kubeaid-agent chart
+- ac76181d5 feat(security-exporter): default enabled to false
+
+### Bug Fixes
+
+- 0ca2a91c7 fix(kubeaid-agent): grant list on deployments+services for backup-exporter discovery
+- ee06c732b fix(kube-prometheus): build from the kubeaid tag pinned in targetRevision
+- 91dd6d278 fix(prometheus-linuxaid): declare kubeaid-addons chart dependency
+- c7b6f4f36 fix(prometheus-linuxaid): sync btrfs and cert_expiry rule tests
+- 5cb55dd51 fix(keycloakx): merge duplicate global.blackbox keys
+
+### Configuration Changes
+
+- 8b3e768e8 chore: update the api version to v2 since chart type is invalid in v1
+- 0a0209525 chore(kubeaid-agent): point liveness and readiness probes at /ping
+
+### Other Changes
+
+- 35d01b4c6 docs: add wiki for taking mariadb backups and restoring from it
+- 8d837fe8d docs: backup exporter docs update
+
+## KubeAid Release Version 32.5.0
+
+### Minor Version Upgrades
+
+- f170970b7 Updated argo-cd from version 10.3.3 to 10.4.0
+- f170970b7 Updated haproxy from version 1.29.0 to 1.30.1
+- f170970b7 Updated seaweedfs from version 4.41.0 to 4.42.0
+
+### Patch Version Upgrades
+
+- f170970b7 Updated cilium from version 1.20.0 to 1.20.1
+- f170970b7 Updated erpnext from version 8.0.73 to 8.0.75
+- f170970b7 Updated fluent-bit from version 0.58.0 to 0.58.1
+- f170970b7 Updated graylog from version 3.0.27 to 3.0.28
+- f170970b7 Updated keycloakx from version 7.2.2 to 7.2.3
+- f170970b7 Updated openobserve from version 0.92.0 to 0.92.2
+- f170970b7 Updated yetibot from version 1.0.217 to 1.0.220
+
+### Features
+
+- bebc7b254 feat(security-exporter): grant pods and replicasets for owner resolution
+- 7ccbe796e feat(kubeaid-security-exporter): grant read on kubescape's aggregated api
+- bd916ea02 feat(kubeaid-security-exporter): add chart, move posture collection off the agent
+
+### Bug Fixes
+
+- cd40c3738 fix(traefik-forward-auth): override image tag to v3.3.0
+- 6923f9a84 fix(tetragon): install CRDs via helm so the shipped TracingPolicies sync
+- 5c6ea52a8 fix(traefik): enable access logs
+- 9e4ca8f46 fix(kubeaid-agent): default backupExporter.enabled to false
+
+### Configuration Changes
+
+- e73b3e54d chore: update container image kubeaid-agent to v1.1.0
+- b0a81e9c2 chore: bump whoami image to v1.12.0
+- 53514af98 chore: update container image kubeaid-agent to v1.0.0
+
+### Other Changes
+
+- 83cb49d9d docs(security-exporter): warn that the image tag must stay quoted
+- 43dce53c1 docs: add netbird VPN debugging procedure
+- 85ce15920 refactor(kubeaid-agent): make the exporters local subcharts
+- 0a7dc4fc5 docs(kubeaid-agent): drop stale kubeaid-security-exporter references
+- 81215c226 docs: use absolute image URLs in README so they render on the kubeaid.io docs site
+- ad8164129 refactor(kubeaid-agent): fold backup-exporter in too, rename to security-exporter
+- 114a493b7 refactor(kubeaid-agent): fold the security exporter into this chart
+- c5c0a9c63 matomo: add declarative Keycloak/OIDC SSO support
+- ab93f02e1 docs(kubeaid-security-exporter): add chart README, refresh the agent one
+- cea91fde6 docs: applications use the Obmondo repo directly or a fork - drop pushupdate user
+- 7db3ef4cd docs: correct update-rollout and air-gap answers
+
+## KubeAid Release Version 32.4.0
+
+### Minor Version Upgrades
+
+- 4d4a62d37 Updated hcloud-cloud-controller-manager from version 1.34.0 to 1.35.0
+- 4d4a62d37 Updated cerebro from version 2.3.0 to 2.4.0
+- 4d4a62d37 Updated fluent-bit from version 0.57.9 to 0.58.0
+- 4d4a62d37 Updated mongodb-kubernetes from version 1.9.1 to 1.10.0
+- 4d4a62d37 Updated opentelemetry-operator from version 0.120.2 to 0.121.0
+- 4d4a62d37 Updated opentelemetry-collector from version 0.169.0 to 0.170.0
+
+### Patch Version Upgrades
+
+- 4d4a62d37 Updated argo-cd from version 10.3.2 to 10.3.3
+- 4d4a62d37 Updated azuredisk-csi-driver from version 1.34.4 to 1.34.5
+- 4d4a62d37 Updated plugin-barman-cloud from version 0.7.0 to 0.7.1
+- 4d4a62d37 Updated erpnext from version 8.0.71 to 8.0.73
+- 4d4a62d37 Updated gitlab-runner from version 0.91.0 to 0.91.2
+- 4d4a62d37 Updated rook-ceph from version v1.20.3 to v1.20.4
+- 4d4a62d37 Updated rook-ceph-cluster from version v1.20.3 to v1.20.4
+- 4d4a62d37 Updated teleport-cluster from version 18.10.3 to 18.10.4
+- 4d4a62d37 Updated teleport-kube-agent from version 18.10.3 to 18.10.4
+- 4d4a62d37 Updated yetibot from version 1.0.216 to 1.0.217
+
+### Configuration Changes
+
+- 0fced7dfb chore(backup-exporter): track v1.2.2
+
+### Other Changes
+
+- fa054325e docs: drop stale AKS autoscaling TODO — agent pools use AKS's built-in autoscaler
+- 3126ad002 docs(roadmap): the feature goals shipped — list only what is genuinely open
+- 8b81ac63b docs: centered README header, Prometheus-style architecture diagram, diagram style guide
+- 211d557d9 docs: supply-chain section claims only what exists
+- 100bcce42 docs: drop the Robusta TODO — trivial-alert automation will be built in-house
+- d8e9acd72 docs(umbrella-pattern): replace invented override examples with the real kubeaid-config layout
+- a6f1172b4 docs: access management default is NetBird + Keycloak; Teleport is deprecated
+- 45e5f5c15 docs: fix markdownlint violations left on master by the docs overhaul
+- 03b5ae50f docs(charts): give every tier-1–5 chart a README that says what it is and why
+- bc055b215 docs: the tutorial's destination is deploying your own apps; kubeaid-config template framing in README
+- 983f152cb docs: only kubeaid-config is required setup — the KubeAid mirror is optional
+- 342e86531 docs(getting-started): KubeOne is platform-specific, not part of every cluster
+- d91ca56b4 ci: add loud skip-list for charts that cannot template with default values
+- 42f3c01a3 docs(getting-started): retitle tutorial to the reader's goal
+- cb98984ba docs(readme): add release, chart-update status and docs badges
+- 15f0332b7 docs: restructure by reader intent — tutorial, how-to, reference, concepts
+- 672ac0166 ci: unbreak weekly helm update, add changed-chart checks, path-filter jsonnet lint
+- b8eccba6e docs: fix commands, paths and examples to match kubeaid-cli reality
+- eb29cf6a4 docs(readme): plain KubeAid heading, fix quick-start to the real interactive config generate
+- 3fbbb576a docs: rewrite README developer-first and adopt CNCF project standard
+- 538ebecd0 open-xchange: pin keycloak-sync image by digest, bitnami/kubectl:latest is mutable and frozen upstream
+- f2111cf2f funkwhale,lemmy: remove config-generator jobs, wire CNPG password via secretKeyRef
+
+## KubeAid Release Version 32.3.0
+
+### Minor Version Upgrades
+
+- f6be3647a chore(minor update): Updated netbird-operator from version 0.7.0 to 0.8.0
+
+### Features
+
+- 1313b0179 feat(backup-exporter): allow reading velero volume policies
+- 44dece32a feat(backup-exporter): scope Velero/Postgres alerts to enabled backups, support VELERO_S3_PREFIX
+- 72161d383 feat(kubeaid-agent): alert on vulnerable images that have an upgrade available
+- bfa2007e0 feat(kubeaid-agent): least-privilege RBAC and a security-posture switch
+- a5e365b67 feat(tetragon): ship a curated TracingPolicy set
+
+### Bug Fixes
+
+- 7a9450f3b fix(kubeaid-agent): raise the upgradable threshold off zero
+- ec003252e fix(kubeaid-agent): do not alert on collection failure
+- 1494a15d2 fix(trivy-operator): stop asserting fixability the alert cannot verify
+- 2a19a8b26 fix(prometheus-linuxaid): corrected logics in btrfs alert rules to handle edge cases and fix false positives
+- 8d8f00bf4 fix(capi-cluster): add apiGroup to v1beta2 refs; stop declaring AzureManagedControlPlane.sshPublicKey
+- bbb91f791 fix(trivy-operator): repair CVE alerts that could never fire
+
+### Configuration Changes
+
+- 8810ea71a chore: update container image kubeaid-agent to v0.7.0
+
+### Other Changes
+
+- 035094dc4 docs(backup-exporter): add chart README, bump appVersion to v1.2.1
+- 5c4d8509f style(kubeaid-agent): cut the alert comments back
+- 90493f5cc style(trivy-operator): cut the comments back
+- 6c0d08cc5 docs(trivy-operator): correct and restructure the README
+- 9ddfa556d docs(trivy-operator): correct what the backlog alert actually decides
+- 2979ae366 docs(trivy-operator): drop vendor references from the alert comments
+- 24273e8fb refactor(trivy-operator): move image correlation out of PromQL
+
+## KubeAid Release Version 32.2.0
+
+### Features
+
+- b870d0d06 feat(capi-cluster): bump CAPZ to v1.26.0
+- be5962c84 feat(capi-cluster): add AKS (managed control plane) support to the azure chart
+- 2ac01a58d feat(rustfs): add optional backup-cleanup CronJob
+- 33330bcc3 feat(open-xchange): mail filter properties, Keycloak sync, and cleanup
+- c6ec90bd8 feat(capi-cluster): bump CAPA to v2.11.1
+- 61b158655 feat(vuls-dictionary): periodic result cleanup via exporter sidecar
+- 83f1c1ae4 feat(capi-cluster): add EKS (managed control plane) support to the aws chart
+
+### Bug Fixes
+
+- f2e15b2af fix(prometheus-linuxaid): corrected bugs in btrfs rules alert expression to make it actually alert disk issues
+
+### Configuration Changes
+
+- 55732eaa9 chore(vuls-dictionary): reduce result retention to 7 days
+- 3d765a8a4 chore(vuls-dictionary): bump vuls-exporter to 1.4.1
+- 62cfe7cfa chore: update netbird signal, relay, managament to 0.76.1 and dashboard to v2.90.9
+
+### Other Changes
+
+- 02048404e ci: run the helm-unittest container as the runner user
+- b78f146b2 ci: run the capi-cluster helm-unittest suites on PRs, repair the hetzner suite
+- dc3209fd9 docs: document the EKS / AKS managed control planes, fix the Azure key guidance
+
+## KubeAid Release Version 32.1.0
+
+### Major Version Upgrades
+
+- 96ac2bd37 Updated postgres-operator from version 1.15.1 to 2.0.1
+
+### Minor Version Upgrades
+
+- 96ac2bd37 Updated argo-cd from version 10.2.1 to 10.3.2
+- 96ac2bd37 Updated cilium from version 1.19.6 to 1.20.0
+- 96ac2bd37 Updated openobserve from version 0.91.2 to 0.92.0
+- 96ac2bd37 Updated opensearch from version 3.7.0 to 3.8.0
+- 96ac2bd37 Updated opensearch-dashboards from version 3.7.0 to 3.8.0
+- 96ac2bd37 Updated opentelemetry-collector from version 0.165.0 to 0.169.0
+- 96ac2bd37 Updated rustfs from version 0.11.0 to 0.12.0
+- 96ac2bd37 Updated seaweedfs from version 4.40.0 to 4.41.0
+- 96ac2bd37 Updated traefik from version 41.0.2 to 41.2.0
+- 96ac2bd37 Updated trivy-operator from version 0.34.0 to 0.35.0
+
+### Patch Version Upgrades
+
+- 96ac2bd37 Updated aws-ebs-csi-driver from version 2.63.0 to 2.63.1
+- 96ac2bd37 Updated cert-manager from version v1.21.0 to v1.21.1
+- 96ac2bd37 Updated erpnext from version 8.0.68 to 8.0.71
+- 96ac2bd37 Updated graylog from version 3.0.25 to 3.0.27
+- 96ac2bd37 Updated harbor from version 1.19.1 to 1.19.2
+- 96ac2bd37 Updated hcloud-csi from version 2.22.0 to 2.22.1
+- 96ac2bd37 Updated keda from version 2.20.1 to 2.20.2
+- 96ac2bd37 Updated opencost from version 2.5.28 to 2.5.29
+- 96ac2bd37 Updated opentelemetry-operator from version 0.120.0 to 0.120.2
+- 96ac2bd37 Updated peertube from version 1.8.0 to 1.8.1
+- 96ac2bd37 Updated reloader from version 2.2.14 to 2.2.16
+- 96ac2bd37 Updated rook-ceph from version v1.20.2 to v1.20.3
+- 96ac2bd37 Updated rook-ceph-cluster from version v1.20.2 to v1.20.3
+- 96ac2bd37 Updated sonarqube from version 2026.4.0 to 2026.4.1
+- 96ac2bd37 Updated teleport-cluster from version 18.10.1 to 18.10.3
+- 96ac2bd37 Updated teleport-kube-agent from version 18.10.1 to 18.10.3
+- 96ac2bd37 Updated yetibot from version 1.0.202 to 1.0.216
+
+No changes in this release.
+## KubeAid Release Version 32.0.0
+
+### Major Version Upgrades
+
+- bf96a7ceb Updated postgres-operator from version 1.15.1 to 2.0.1
+
+### Minor Version Upgrades
+
+- bf96a7ceb Updated cilium from version 1.19.6 to 1.20.0
+- bf96a7ceb Updated rustfs from version 0.11.0 to 0.12.0
+- bf96a7ceb Updated traefik from version 41.0.2 to 41.1.1
+
+### Patch Version Upgrades
+
+- bf96a7ceb Updated aws-ebs-csi-driver from version 2.63.0 to 2.63.1
+- bf96a7ceb Updated cert-manager from version v1.21.0 to v1.21.1
+- bf96a7ceb Updated erpnext from version 8.0.68 to 8.0.69
+- bf96a7ceb Updated graylog from version 3.0.25 to 3.0.26
+- bf96a7ceb Updated harbor from version 1.19.1 to 1.19.2
+- bf96a7ceb Updated hcloud-csi from version 2.22.0 to 2.22.1
+- bf96a7ceb Updated keda from version 2.20.1 to 2.20.2
+- bf96a7ceb Updated rook-ceph from version v1.20.2 to v1.20.3
+- bf96a7ceb Updated rook-ceph-cluster from version v1.20.2 to v1.20.3
+- bf96a7ceb Updated teleport-cluster from version 18.10.1 to 18.10.3
+- bf96a7ceb Updated teleport-kube-agent from version 18.10.1 to 18.10.3
+- bf96a7ceb Updated yetibot from version 1.0.202 to 1.0.213
+
+### Features
+
+- 8a098aa46 feat(kubeaid-agent): report the puppet  fact
+
+### Bug Fixes
+
+- d216e73b7 fix: eos/eol alerts text
+- 8bff53181 fix(buzz): wait for postgres and repair pre-0.2.0 schema on startup
+
+### Configuration Changes
+
+- edf903c3a chore(kubeaid-addons/postgresql): remove logical backup CRONJob, since we rely on Barman cloud plugin
+- 820bc13a7 chore(keycloakx): improve default values
+- d9b37d639 chore(capi): bump CAPH to v1.1.8
+- 83977fb63 chore(release): update CHANGELOG and Release Notes for Kubeaid 32.0.0
+- 08119550d chore(vuls-dictionary): bump vuls-exporter image to 1.3.3
+
+### Other Changes
+
+- 712f04505 docs: move ci-cd-setup and helm_charts into guides so the Development sidebar category goes away from docs
+
+## KubeAid Release Version 32.0.0
+
+### Major Version Upgrades
+
+- bf96a7ceb Updated postgres-operator from version 1.15.1 to 2.0.1
+
+### Minor Version Upgrades
+
+- bf96a7ceb Updated cilium from version 1.19.6 to 1.20.0
+- bf96a7ceb Updated rustfs from version 0.11.0 to 0.12.0
+- bf96a7ceb Updated traefik from version 41.0.2 to 41.1.1
+
+### Patch Version Upgrades
+
+- bf96a7ceb Updated aws-ebs-csi-driver from version 2.63.0 to 2.63.1
+- bf96a7ceb Updated cert-manager from version v1.21.0 to v1.21.1
+- bf96a7ceb Updated erpnext from version 8.0.68 to 8.0.69
+- bf96a7ceb Updated graylog from version 3.0.25 to 3.0.26
+- bf96a7ceb Updated harbor from version 1.19.1 to 1.19.2
+- bf96a7ceb Updated hcloud-csi from version 2.22.0 to 2.22.1
+- bf96a7ceb Updated keda from version 2.20.1 to 2.20.2
+- bf96a7ceb Updated rook-ceph from version v1.20.2 to v1.20.3
+- bf96a7ceb Updated rook-ceph-cluster from version v1.20.2 to v1.20.3
+- bf96a7ceb Updated teleport-cluster from version 18.10.1 to 18.10.3
+- bf96a7ceb Updated teleport-kube-agent from version 18.10.1 to 18.10.3
+- bf96a7ceb Updated yetibot from version 1.0.202 to 1.0.213
+
+### Bug Fixes
+
+- 8bff53181 fix(buzz): wait for postgres and repair pre-0.2.0 schema on startup
+
+### Configuration Changes
+
+- 08119550d chore(vuls-dictionary): bump vuls-exporter image to 1.3.3
+
+### Other Changes
+
+- 712f04505 docs: move ci-cd-setup and helm_charts into guides so the Development sidebar category goes away from docs
+
+## KubeAid Release Version 31.5.0
+
+### New Charts Added
+
+- a39dbb925 chore(new): Added new helm chart buzz 0.1.7
+
+### Features
+
+- c7dce6947 feat(buzz): wire the chart to cloudnative-pg, redis operator and external S3
+- 518baa862 feat(kubeaid-addons): allow pinning the postgres owner credentials
+- 2637d2ce2 feat(backup-exporter): allow reading deployments for sealed-secrets scope
+- 39ce3a9a5 feat(backup-exporter): add sealed-secrets key backup monitoring
+- c4fec5c6e feat(backup-exporter): add MongoDB dump monitoring
+
+### Bug Fixes
+
+- 7855c8b61 fix(buzz): pin an image tag that exists
+- 7a881c394 fix(buzz): pin the relay image instead of following appVersion
+- ed0806951 fix(buzz): default git storage to emptyDir so rollouts converge
+- 9ead8eb1e fix(buzz): stop shipping ingress defaults that cannot be removed
+
+### Configuration Changes
+
+- b4d2d0d03 chore(vuls-dictionary): bump vuls-exporter image to 1.3.3
+- 5023adb45 chore(buzz): drop the bundled postgres and redis subcharts
+- b8c608e04 chore(vuls-dictionary): remove default CPU limits in vuls-dictionary helm chart
+- 88e101545 chore(backup-exporter): track v1.2.0
+- ad43245ff chore(ntfy): lock topics down with deny-all and a user database
+
+### Other Changes
+
+- db84f112c bump-vuls-exporter-v1.3.1
+- 61a63bc82 docs(buzz): correct the relay private key guidance
+- 2b6667306 split keycloak documentation
+- df807a208 docs(keycloakx): add keycloak-to-keycloak identity brokering guide
+- fada0da6c Guide for enabling yubikey on keycloak
+
+## KubeAid Release Version 31.4.0
+
+### Minor Version Upgrades
+
+- 39498b99c Updated argo-cd from version 10.1.4 to 10.2.1
+- 39498b99c Updated aws-ebs-csi-driver from version 2.62.0 to 2.63.0
+- 39498b99c Updated cluster-autoscaler from version 9.58.0 to 9.59.0
+- 39498b99c Updated peertube from version 1.7.6 to 1.8.0
+- 39498b99c Updated rustfs from version 0.10.0 to 0.11.0
+- 39498b99c Updated snapshot-controller from version 5.1.1 to 5.2.0
+- 39498b99c Updated sonarqube from version 2026.3.1 to 2026.4.0
+
+### Patch Version Upgrades
+
+- 39498b99c Updated aws-efs-csi-driver from version 4.4.0 to 4.4.1
+- 39498b99c Updated crossplane from version 2.3.3 to 2.3.4
+- 39498b99c Updated erpnext from version 8.0.67 to 8.0.68
+- 39498b99c Updated funkwhale from version 3.0.3 to 3.0.4
+- 39498b99c Updated kubescape-operator from version 1.40.2 to 1.40.3
+- 39498b99c Updated lemmy from version 0.6.14 to 0.6.15
+- 39498b99c Updated opencost from version 2.5.27 to 2.5.28
+- 39498b99c Updated openobserve from version 0.91.1 to 0.91.2
+- 39498b99c Updated openobserve-collector from version 0.4.4 to 0.4.6
+- 39498b99c Updated yetibot from version 1.0.196 to 1.0.202
+
+No changes in this release.
+## KubeAid Release Version 31.3.1
+
+### Features
+
+- fa9a7d583 feat(mongodb): label the backup CronJob for backup-exporter
+- 45ac87b26 feat: update vuls chart
+- 7f68d444f feat(new): add docker-mailserver helm chart v5.1.1
+
+### Bug Fixes
+
+- e7ba94a32 fix: set gfetch fsGroupChangePolicy to Always to ensure volume permissions are updated on pod startup
+- 9523c17c3 fix(cilium): add vswitch+ (used for Hetzner Bare Metal servers in hybrid scenario) to the list of network interface selectors
+- 6d083db2f fix(kube-prometheus): make command compatible with older version of bash installed in MacOS
+- 4acc980ee fix(kube-prometheus): have a variable for taking the Traefik pod name as input
+
+### Configuration Changes
+
+- c0620e96f chore(sbom): regenerate sbom.md and fix markdownlint output
+- e8bd4ba21 chore(sbom): regenerate sbom.md for current chart images
+- ce7836357 chore(kubeaid-agent): bump image tag to v0.4.4
+
+### Other Changes
+
+- 270eca569 dependabot: bump the github-actions group across 1 directory with 3 updates
+- 557543d7e (fix): pgsql logical backups name as a variable string
+- d7bb8844a Fix MD012 multiple consecutive blank lines in docs/monitoring.md
+- 18c25a373 Update README index with node disk repair, comparison doc, and decision records for v31.3.0
+- a2c34678c (chore): add a init container to make goalerts wait for pgsql and fix secrets
+- bc6d0f03e (chore): add a detailed readme for ntfy helm chart
+- 1434c7167 (chore): create a proper readme and chart.yaml
+- df19f44fa (chore): updated values file for ntfy chart with official chart as upstream dependency
+- a5df2d158 Added the AWS_S3_ENDPOINT
+- ba7a191dc Added the support for mongodb backup
+- 79e69ad5b kubeaid-addons: add extraEnv passthrough to postgres logical-backup
+- dbd96f499 (chore): added a new chart for ntfy (offical chart)
+- 45b405f95 (chore): add pgsql via kubeaid-addons and update values.yaml
+- 1ee51e573 (chore): added helm chart for goalerts
+- 782015d6d Hook up new guides and fix pre-existing broken git token links in README
+- 194820a6c Document new monitoring features including orphan PVC detection and ZFS replication alerts
+- 3012f4db6 Add a quick guide for using the new backup exporter
+- a98674361 Add setup instructions for the CISO Assistant GRC platform
+- 0ad389120 Add a guide on how to configure and enable the Cilium host firewall
+- ac4e72127 Update Hetzner hosting docs for the new dual-CCM architecture and v1.1.7 upgrades
+
+## KubeAid Release Version 31.3.0
+
+### Minor Version Upgrades
+
+- 8530082ab Updated aws-efs-csi-driver from version 4.3.0 to 4.4.0
+- 8530082ab Updated hcloud-cloud-controller-manager from version 1.33.0 to 1.34.0
+- 8530082ab Updated cluster-api-operator from version 0.27.0 to 0.28.0
+- 8530082ab Updated gitea from version 12.6.0 to 12.7.0
+- 8530082ab Updated gitlab-runner from version 0.90.1 to 0.91.0
+- 8530082ab Updated opentelemetry-operator from version 0.119.0 to 0.120.0
+- 8530082ab Updated rustfs from version 0.8.0 to 0.10.0
+- 8530082ab Updated seaweedfs from version 4.39.0 to 4.40.0
+
+### Patch Version Upgrades
+
+- 8530082ab Updated argo-cd from version 10.1.3 to 10.1.4
+- 8530082ab Updated cilium from version 1.19.5 to 1.19.6
+- 8530082ab Updated erpnext from version 8.0.65 to 8.0.67
+- 8530082ab Updated opencost from version 2.5.26 to 2.5.27
+- 8530082ab Updated openobserve-collector from version 0.4.4 to 0.4.5
+- 8530082ab Updated teleport-cluster from version 18.10.0 to 18.10.1
+- 8530082ab Updated teleport-kube-agent from version 18.10.0 to 18.10.1
+
+### Bug Fixes
+
+- 3956be0a4 fix(prometheus): prevent flapping cert_expiry alert due to long scrape interval
+- 5414d4281 fix(netbird-operator): add trailing slash to the Kubernetes API server URL
+- 83121f41d fix(capi-cluster/hetzner/bare-metal): fix boot issue for UEFI based servers, when using Ubuntu 26.04
+
+### Configuration Changes
+
+- 6635c5b82 chore: Added guide for fixing disks in a kubernetes nodes
+
+## KubeAid Release Version 31.2.2
+
+### Configuration Changes
+
+- de63e78d0 chore(backup-exporter): point chart at obmondo/backup-exporter:v1.0.5
+- 824660ff5 chore(backup-exporter): adopt the chart from the app repo
+
+### Other Changes
+
+- 97df0965d Bumped the vuls exporter version
+- 2ccd86b49 ci: check and test backup-exporter alert rules
+- 40f0e9601 Updated the vuls image built on latest master
+- 86bd0e74b Enable log rotation and log retention period in rustfs to resolve PVC fill up issue
+- a20274fd0 Bump vuls server version to 0.39.3
+
+## KubeAid Release Version 31.2.1
+
+### Features
+
+- f486632e0 feat(netbird): derive the cluster + access groups from clusterName
+- 50a29754a feat: Add Cilium network policies for OpenObserve
+
+### Bug Fixes
+
+- 15bcad8ff fix: update netbird database and owner values
+- 69b2f1f91 fix: show out of sync argocd apps in newlines
+- 81f407568 fix: wrap licenseSecret in quotes and make it conditional in Mattermost installation template
+- a5a6c4266 fix shellcheck lint on verify helm chart script
+- 0ac2570c5 fix args to allow v0 rego policies in opa gatekeeper
+- 13a167c4f fix lint errors in decisions.md again
+- c99232abd fix lint errors in decisions.md
+- 15fa25b70 fix markdownlint github action
+
+### Configuration Changes
+
+- ba76e06e0 chore: pin coturn to version 4.14.0
+- e6cf7f77c chore: update netbird signal, relay, managament to 0.74.6 and dashboard to v2.90.4
+
+### Other Changes
+
+- ea3d8478c Update mattermost recovery step and fix value file default values
+- c8ea3681d (doc): Update Keycloak readme for 2FA support with TOTP/Yubikey
+- a5f0d0b64 kubeaid-agent: collect packagesign snapshot fact
+- 627567ae9 dependabot: bump the github-actions group with 4 updates
+- 44398dce6 ci(helm): add helm chart update workflow with auto-updating PR
+- e79f3ff1d revert test code for shellcheck
+- 3f21ba426 test a shell script
+- 5b0089427 ci(shellcheck): fix broken exclusions, extract runner into shared script
+- 4f895daac revert changes to rego policy
+- 8706bc243 ci(opa): migrate to setup-opa action, pin runner and OPA version
+- ac56822d9 Update yamllint deps
+- 798cadd7e Add yamllint CI
+- 261d920e6 Improve markdownlint ci and add docs on sparse checkout
+- a0ed671e1 test markdownlint changes
+- b35bd501f test markdownlint changes
+- c37585124 remove test changes
+- df0c4ca16 test markdownlint changes
+- d2e12f366 lint: add EOF to files
+- a5963db07 Add dependabot for updating Docker images in Github Actions
+- 1c979b679 describe how security and reliability is also a big part
+- 8a2eba8c6 cilium: optional CiliumLoadBalancerIPPool via loadBalancerIPPool list value
+- 05beef1a4 release fix(chore): send the release tags to internal gitea
+
+## KubeAid Release Version 31.2.0
+
+### Minor Version Upgrades
+
+- a90090461 Updated cert-manager from version v1.20.3 to v1.21.0
+- a90090461 Updated gatekeeper from version 3.22.2 to 3.23.0
+- a90090461 Updated hcloud-csi from version 2.21.2 to 2.22.0
+- a90090461 Updated openobserve from version 0.80.3 to 0.91.1
+- a90090461 Updated opentelemetry-operator from version 0.118.0 to 0.119.0
+- a90090461 Updated opentelemetry-collector from version 0.162.0 to 0.165.0
+- a90090461 Updated seaweedfs from version 4.37.0 to 4.39.0
+- a90090461 Updated teleport-cluster from version 18.9.2 to 18.10.0
+- a90090461 Updated teleport-kube-agent from version 18.9.2 to 18.10.0
+- a90090461 Updated trivy-operator from version 0.33.2 to 0.34.0
+
+### Patch Version Upgrades
+
+- a90090461 Updated argo-cd from version 10.1.2 to 10.1.3
+- a90090461 Updated fluent-bit from version 0.57.8 to 0.57.9
+- a90090461 Updated garage from version 0.7.0 to 0.7.1
+- a90090461 Updated graylog from version 3.0.24 to 3.0.25
+- a90090461 Updated keycloakx from version 7.2.0 to 7.2.2
+- a90090461 Updated kyverno from version 3.8.1 to 3.8.2
+- a90090461 Updated metal3 from version 0.15.0 to 0.15.1
+- a90090461 Updated openobserve-collector from version 0.4.4 to 0.4.5
+- a90090461 Updated rook-ceph from version v1.20.1 to v1.20.2
+- a90090461 Updated rook-ceph-cluster from version v1.20.1 to v1.20.2
+- a90090461 Updated ceph-csi-drivers from version 1.0.3 to 1.0.4
+- a90090461 Updated traefik from version 41.0.1 to 41.0.2
+
+### Features
+
+- 724e370f3 feat(hami): add HAMi chart for GPU sharing
+- 811dbb088 feat(velero): skip CloudNativePG PVC volumes in backups
+
+### Bug Fixes
+
+- def000c43 fix(openvox): default customerid to linuxaid in puppet-agent RoleBinding
+
+### Other Changes
+
+- 3df91b503 Add kubearmor chart (eBPF + LSM runtime enforcement)
+- 965dcef21 Document Tetragon -> OpenObserve export flow
+- d402fb484 Add tetragon chart for eBPF security observability
+- 6301a50c9 Default openobserve-collector exporter to in-cluster router
+- b12366cef Deprecate filebeat and loki-stack charts
+- adb006f76 Fix velero resource policy and add exclude resources from fs backup
+- fb8c2e2f6 added opensearch, rabbitmq, redis and mongodb
+- 2683c50f0 change to upcoming and mark it with cursive
+- a3b6f9c4b mark clearly whats not done
+- fed9531c4 docs(decisions): add gitops decision doc with real incident and ArgoCD examples
+- c10697801 move decisions out and add details about choices
+- 2a13758a0 add remote access - ssh
+- 28711b843 add remote access
+- 6977a93a3 gitops talk
+- 53373be0f added a bit more sections
+- ea53ad230 initial doc of decisions
+
 ## KubeAid Release Version 31.1.1
 
 ### Features
