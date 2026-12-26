@@ -4,6 +4,12 @@ All releases and the changes included in them (pulled from git commits added sin
 
 ## KubeAid Release Version 42.1.0
 
+### Before you upgrade
+
+- **NetBird** (0.76.1 to 0.86.0): back up the management database first, because it migrates on startup. MySQL users must move to PostgreSQL before upgrading.
+- **OpenVox:** the server data directory is no longer persisted, and both servers now run as uid 999. Remove any `persistence.data.enabled: true` override, or the server won't start.
+- **Network policies:** if you use KubeAid's policies for Argo CD, Keycloak, Harbor or Postgres, check that your Git hosts, mail server and identity provider are still reachable. Extra hosts can be added in the values.
+
 ### Features
 
 - 63354676a feat(tetragon): add default redaction filters for command lines
