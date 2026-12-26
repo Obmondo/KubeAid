@@ -23,7 +23,7 @@ spec:
         spec:
           containers:
             - name: logical-backup
-              image: "{{ (((((.Values.global).postgresql).logicalbackup).image)).repository | default "ghcr.io/obmondo/postgres-logical-backup" }}:{{ (((((.Values.global).postgresql).logicalbackup).image)).tag | default "26.10.0" }}"
+              image: "{{ (((((.Values.global).postgresql).logicalbackup).image)).repository | default "ghcr.io/obmondo/postgres-logical-backup" }}:{{ (((((.Values.global).postgresql).logicalbackup).image)).tag | default (eq (((.Values.global).postgresql).logicalbackup).provider "s3" | ternary "26.12.53-s3" "26.12.53") }}"
               imagePullPolicy: IfNotPresent
               env:
                 - name: POD_NAMESPACE

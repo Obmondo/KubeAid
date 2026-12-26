@@ -6,9 +6,9 @@ Wrapper chart for the upstream [`aws-ebs-csi-driver`](https://github.com/kuberne
 
 ## Why it's in KubeAid
 
-EKS clusters install no storage driver by default, so `kubeaid-cli` renders this chart only for **EKS** clusters
+EKS clusters install no storage driver by default, so ClusterAid renders this chart only for **EKS** clusters
 (`AWSEKSSpecificNonSecretTemplateNames`) to provide a default `StorageClass`. Self-managed (CAPI) AWS clusters run
-`ccm-aws` instead and are not currently wired to this chart by `kubeaid-cli`.
+`ccm-aws` instead and are not currently wired to this chart by ClusterAid.
 
 ## Prerequisites
 
@@ -21,7 +21,7 @@ Upstream values live under the `aws-ebs-csi-driver:` key.
 
 - `controller.revisionHistoryLimit` / `node.revisionHistoryLimit`: `0` — no old ReplicaSets/DaemonSet revisions
   kept around (`values.yaml`).
-- On EKS, `kubeaid-cli` additionally renders a default `gp3` `StorageClass`
+- On EKS, ClusterAid additionally renders a default `gp3` `StorageClass`
   (`storageclass.kubernetes.io/is-default-class: "true"`, `volumeBindingMode: WaitForFirstConsumer`,
   `allowVolumeExpansion: true`, `parameters.encrypted: "true"`) via the values overlay.
 - `templates/netpol-aws-ebs-csi-driver.yaml` renders a Calico-flavored `crd.projectcalico.org/v1` `NetworkPolicy`

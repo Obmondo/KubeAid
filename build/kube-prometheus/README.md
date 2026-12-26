@@ -62,7 +62,7 @@ Successfully built for <cluster-name> (kube-prometheus v0.16.0) in 3s → ../<yo
 
 ## Which KubeAid version is built
 
-`build.sh` reads the `kubeaid.io/version` label on the cluster's kube-prometheus ArgoCD Application (`argocd-apps/templates/kube-prometheus.yaml`, written by kubeaid-cli from `forkURLs.kubeaid.version`) and builds from a temporary worktree at that tag, so the manifests match the KubeAid release the cluster's apps are pinned to:
+`build.sh` reads the `kubeaid.io/version` label on the cluster's kube-prometheus ArgoCD Application (`argocd-apps/templates/kube-prometheus.yaml`, written by ClusterAid from `forkURLs.kubeaid.version`) and builds from a temporary worktree at that tag, so the manifests match the KubeAid release the cluster's apps are pinned to:
 
 ```log
 Building from kubeaid 33.0.3 (1e5304ec) in a temporary worktree

@@ -43,7 +43,7 @@ KubeAid runs on the following CPU architectures:
 
 ## Supported Operating Systems
 
-### For Your Local Machine (running KubeAid CLI)
+### For Your Local Machine (running ClusterAid)
 
 - **Linux** - Ubuntu, Debian, Fedora, RHEL, etc.
 - **macOS** - Intel and Apple Silicon
@@ -66,10 +66,10 @@ The following packages must be installed on your local machine:
 - [`kubectl`](https://kubernetes.io/docs/tasks/tools/) - Kubernetes command-line tool (for operating the cluster)  
 - [`jq`](https://jqlang.org/download/) - JSON processor  
 - [`yq`](https://github.com/mikefarah/yq) - YAML processor  
-- [`cilium-cli`](https://github.com/cilium/cilium-cli) - only required for `kubeaid-cli cluster test`  
+- [`cilium-cli`](https://github.com/cilium/cilium-cli) - only required for `clusteraid cluster test`  
 - [`wireguard`](https://www.wireguard.com/install/) - VPN software (optional, for private cluster access)  
 
-> **Note:** `kubeaid-cli` bundles the rest of its tooling (K3D, Helm, clusterctl, KubeOne) as Go libraries -
+> **Note:** ClusterAid bundles the rest of its tooling (K3D, Helm, clusterctl, KubeOne) as Go libraries -
 > you do **not** need to install Terraform, Terragrunt or similar infrastructure tools.
   
 ### Docker  
@@ -135,13 +135,13 @@ flowchart LR
   
 ### Git Access (SSH-only)  
   
-`kubeaid-cli` and ArgoCD access your Git repositories over **SSH only** - Personal Access Tokens (PATs) are not
-used by `kubeaid-cli` itself. Keep ready:  
+ClusterAid and ArgoCD access your Git repositories over **SSH only** - Personal Access Tokens (PATs) are not
+used by ClusterAid itself. Keep ready:  
   
 - an SSH keypair whose public key is registered with your Git provider (or added as a deploy key on your forks), or  
 - a running `ssh-agent` with that key loaded (use the agent for passphrase-protected or hardware-backed keys).  
   
-In `general.yaml` you point `kubeaid-cli` at this key via `git.privateKeyFilePath` **or** `git.useSSHAgent`
+In `general.yaml` you point ClusterAid at this key via `git.privateKeyFilePath` **or** `git.useSSHAgent`
 (exactly one of the two), and give ArgoCD its own deploy keys under `cluster.argoCD.deployKeys`.  
   
 **Best Practice**: Create dedicated deploy keys per repository instead of reusing your personal SSH key.
@@ -176,7 +176,7 @@ In `general.yaml` you point `kubeaid-cli` at this key via `git.privateKeyFilePat
     ssh-keygen -t rsa -b 4096 -f ~/.ssh/azure-oidc-issuer -N ""
     ```
 
-  > **Tip:** if your kubeaid-config deploy key happens to be RSA, kubeaid-cli
+  > **Tip:** if your kubeaid-config deploy key happens to be RSA, ClusterAid
   > reuses its public half as the VM SSH key automatically and skips the
   > question.
 

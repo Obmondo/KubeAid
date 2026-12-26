@@ -21,13 +21,13 @@ KubeAid uses two configuration files:
 Run the config generate command:
 
 ```bash
-kubeaid-cli config generate
+clusteraid config generate
 ```
 
 There is no provider argument - the command walks you through an **interactive prompt** that asks which provider
 you're deploying to (AWS, Azure, Hetzner, bare metal or local) and then collects everything required for it:
 cluster basics, provider credentials, Git / KubeAid fork URLs, and so on. It writes the resulting `general.yaml`
-and `secrets.yaml` under `~/.config/kubeaid-cli/<cluster>/configs/`.
+and `secrets.yaml` under `~/.config/clusteraid/<cluster>/configs/`.
 
 > **Note:** Follow-up commands use that config automatically while it is your only saved cluster; once you
 > manage several, pass `--cluster-name <cluster>` to say which one. To write and read the config somewhere else
@@ -38,7 +38,7 @@ and `secrets.yaml` under `~/.config/kubeaid-cli/<cluster>/configs/`.
 After running the config generate command:
 
 ```bash
-~/.config/kubeaid-cli/
+~/.config/clusteraid/
 └── <cluster>/
     └── configs/
         ├── general.yaml  # Cluster configuration (review this)
@@ -48,7 +48,7 @@ After running the config generate command:
 Bootstrap outputs land in the same per-cluster directory:
 
 ```bash
-~/.config/kubeaid-cli/
+~/.config/clusteraid/
 └── <cluster>/
     ├── configs/              # general.yaml, secrets.yaml
     ├── kubeconfigs/
@@ -63,7 +63,7 @@ directory instead; the per-user tree above is only used when you don't pass the 
 
 The `general.yaml` file defines your cluster's infrastructure. The interactive prompt fills in everything required -
 hand-edit only when you want to override defaults. The authoritative field reference (all providers, all fields) is
-the generated [config reference](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/config-reference.md).
+the generated [config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md).
 
 ### Common Configuration (All Providers)
 
@@ -108,7 +108,7 @@ The `cloud` section differs by provider - exactly one of `cloud.aws`, `cloud.azu
 `cloud.bare-metal` (note the hyphen; Hetzner's *nested* bare-metal key is spelled `bareMetal`) or `cloud.local`
 is set. The interactive prompt generates the correct section for your provider; the samples below only highlight
 the key fields. For the full per-provider schema, see the
-[config reference](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/config-reference.md).
+[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md).
 
 #### AWS
 
@@ -167,7 +167,7 @@ The `cloud.azure` section takes `tenantID`, `subscriptionID` and `location`, plu
 (each node group with `vmSize`, `diskSizeGB`, `cpu`, `memory`, `minSize`, `maxSize`). Self-managed clusters
 additionally need the SSH public key and workload-identity settings described in
 [Prerequisites](./prerequisites.md) - see the
-[config reference](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/config-reference.md) for the full schema.
+[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) for the full schema.
 
 #### Azure AKS (managed control plane)
 
@@ -211,7 +211,7 @@ Hetzner `sshKeyPair`; HCloud clusters add `hcloud` (zone, image, control plane m
 Hetzner bare-metal clusters add the **nested** `bareMetal` key (camelCase - only the *top-level* SSH-only provider
 key `cloud.bare-metal` is hyphenated) with per-host settings such as `wipeDisks`. The interactive prompt
 collects all of this; see the
-[config reference](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/config-reference.md) for the full schema.
+[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) for the full schema.
 
 > **Note:** HCloud storage only allows a maximum of 16 buckets per physical node. Plan your PV usage accordingly
 > to avoid running out of PVs before node resources are exhausted.
@@ -220,7 +220,7 @@ collects all of this; see the
 
 SSH-only bare metal clusters (provisioned via KubeOne) live under the top-level `cloud.bare-metal` key (note the
 hyphen). The interactive prompt collects the control-plane and node-group host addresses and SSH settings; see
-the [config reference](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/config-reference.md) for the full
+the [config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) for the full
 schema. KubeOne supports Kubernetes **v1.33 - v1.35** only.
 
 > **Note:** Host addresses should come from a valid private IP range (RFC 1918), e.g. `10.0.0.0/8`,
@@ -276,7 +276,7 @@ hetzner:
 
 The `keycloak`, `netbird` and `acme` keys hold secrets for VPN-type clusters (`cluster.type: vpn`). Values left
 blank are auto-generated on first run where possible. See the
-[config reference](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/config-reference.md) for details.
+[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) for details.
 
 > **Note:** Bare metal (SSH-only) clusters need no `secrets.yaml` entries - node access uses the SSH key or
 > SSH agent configured in `general.yaml`.
@@ -288,7 +288,7 @@ Before proceeding, verify your configuration:
 1. **Check file locations:**
 
    ```bash
-   ls -la ~/.config/kubeaid-cli/<cluster>/configs/
+   ls -la ~/.config/clusteraid/<cluster>/configs/
    # Should show: general.yaml, secrets.yaml
    # Expected owner: your current user (or root if running as root)
    # Expected file mode: -rw------- (600) for secrets.yaml to protect credentials
@@ -298,13 +298,13 @@ Before proceeding, verify your configuration:
 2. **Validate YAML syntax:**
 
    ```bash
-   yq eval '.' ~/.config/kubeaid-cli/<cluster>/configs/general.yaml > /dev/null && echo "general.yaml is valid"
-   yq eval '.' ~/.config/kubeaid-cli/<cluster>/configs/secrets.yaml > /dev/null && echo "secrets.yaml is valid"
+   yq eval '.' ~/.config/clusteraid/<cluster>/configs/general.yaml > /dev/null && echo "general.yaml is valid"
+   yq eval '.' ~/.config/clusteraid/<cluster>/configs/secrets.yaml > /dev/null && echo "secrets.yaml is valid"
    ```
 
 3. **Store secrets securely:**
 
    ```bash
    # Example using pass
-   pass insert kubeaid/my-cluster/secrets.yaml < ~/.config/kubeaid-cli/<cluster>/configs/secrets.yaml
+   pass insert kubeaid/my-cluster/secrets.yaml < ~/.config/clusteraid/<cluster>/configs/secrets.yaml
    ```

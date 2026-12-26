@@ -54,7 +54,7 @@ the node one reuses the cluster's `obmondo-clientcert` — so turning either on 
 
 Each exporter names its objects after its chart, not the release: `kubeaid-security-exporter`,
 `kubeaid-backup-exporter` and `linuxaid-security-exporter`. The agent finds the backup exporter at runtime by
-its fixed label `app.kubernetes.io/component=backup-exporter` (kubeaid-cli does the same from v0.31.10), and
+its fixed label `app.kubernetes.io/component=backup-exporter` (ClusterAid does the same from v0.31.10), and
 reaches kubeaid-security-exporter at the Service name in `appConfig.securityPosture.exporterURL`, so renaming
 that one without the URL silently stops reporting. linuxaid-security-exporter reports to Vuls itself, and the
 agent never contacts it.
@@ -66,16 +66,16 @@ one is gone.
 ## Why it's in KubeAid
 
 It is the link between a KubeAid cluster and the Obmondo platform. On clusters with `obmondo.monitoring` enabled,
-`kubeaid-cli` deploys it as the `kubeaid-agent` Argo CD app (namespace `obmondo`), seals the mTLS client cert into
+ClusterAid deploys it as the `kubeaid-agent` Argo CD app (namespace `obmondo`), seals the mTLS client cert into
 the `obmondo-clientcert` Secret, and creates the Argo CD project-role token the agent uses: a `kubeaid-agent` role
-on the `kubeaid` Argo CD project, stored in the `argocd-project-role-kubeaid-agent` Secret (kubeaid-cli ≥ v0.22.4).
+on the `kubeaid` Argo CD project, stored in the `argocd-project-role-kubeaid-agent` Secret (ClusterAid ≥ v0.22.4).
 
 ## Prerequisites
 
 - `obmondo-clientcert` Secret in the release namespace: the mTLS client certificate (`tls.crt`, `tls.key`,
   `ca.crt`) issued during Obmondo onboarding. Name overridable via `obmondoAPITLSSecretName`.
 - `argocd-project-role-kubeaid-agent` Secret in the release namespace, holding the Argo CD auth token under the
-  `token` key (created automatically by `kubeaid-cli`). Name overridable via
+  `token` key (created automatically by ClusterAid). Name overridable via
   `appConfig.argocd.authTokenSecretName`.
 - kube-prometheus, if `serviceMonitor` stays enabled (default `true`), and for
   `kubeaid-security-exporter.prometheusRule` on clusters where the security exporter is turned on.

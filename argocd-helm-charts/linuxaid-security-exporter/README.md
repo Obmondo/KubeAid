@@ -36,7 +36,7 @@ reports apart.
 
 - **The `obmondo-clientcert` Secret** in the release namespace, with `tls.crt` and `tls.key`. Besides
   authenticating to the Vuls server, its common name is what the reports are filed under, so a
-  self-hosted setup needs a certificate too. It is the certificate Obmondo issues for the cluster; `kubeaid-cli` seals it into both the `obmondo` and
+  self-hosted setup needs a certificate too. It is the certificate Obmondo issues for the cluster; ClusterAid seals it into both the `obmondo` and
   `monitoring` namespaces on clusters with `obmondo.monitoring` enabled, so either works. The
   examples here use `monitoring`, next to node-exporter and the Prometheus stack.
 - **Nodes running Debian, Ubuntu, RHEL, CentOS, Rocky, Oracle Linux or SLES.** The package database

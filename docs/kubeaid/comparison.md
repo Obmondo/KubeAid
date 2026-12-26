@@ -45,7 +45,7 @@ up learning four different ways to do the same thing.
 
 KubeAid uses **Cluster API** - the official Kubernetes SIG project for
 cluster lifecycle management - to abstract all of this away. Cloud
-vendors maintain their own Cluster API drivers. You give KubeAid CLI
+vendors maintain their own Cluster API drivers. You give ClusterAid
 two YAML files (`general.yaml` for what you want, `secrets.yaml` for
 credentials), and you get a production-ready cluster with GitOps,
 monitoring, networking, and security configured out of the box.

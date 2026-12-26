@@ -614,6 +614,23 @@ global:
 
     # -- Git hosts allowed for Argo CD repo access over HTTPS/SSH (egress toFQDNs).
     gitFQDNs: []
+    # -- Ports allowed to the git hosts. Add the SSH port when it is not 22.
+    gitPorts: ["443", "22"]
+
+    egress:
+      # -- External hosts other than git: the OIDC provider, notification
+      # targets, Helm or OCI registries. One of matchName or matchPattern per
+      # entry; ports default to 443.
+      fqdns: []
+      # - matchName: keycloak.example.com
+      # -- Pods in this cluster that Argo CD calls, by Cilium identity labels:
+      # a git server or an identity provider running in this cluster. An
+      # in-cluster pod is never matched by fqdns, so it needs an entry here.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": gitea
+      #     "k8s:app.kubernetes.io/name": gitea
+      #   ports: ["3000"]
 
   # relate
   # CiliumNetworkPolicy for the Relate application pod.
@@ -732,6 +749,37 @@ global:
       # cluster's own ingress controller serves reaches the controller's pods,
       # not an external address, so it needs an entry here with the pod ports
       # and no fqdns entry.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": traefik
+      #     "k8s:app.kubernetes.io/name": traefik
+      #   ports: ["8443"]
+
+  # keycloakx
+  keycloakx:
+    # -- Enable the Keycloak network policy
+    netpol: false
+    # -- Pods that call the Keycloak Service directly on 8080, by Cilium
+    # identity labels. Clients that use the Ingress hostname need no entry.
+    clients: []
+    # - labels:
+    #     "k8s:io.kubernetes.pod.namespace": my-app
+    #     "k8s:app.kubernetes.io/name": my-app
+    # -- Let Prometheus (global.netpol.prometheus) scrape the management port
+    # 9000, which the chart's ServiceMonitor uses. On by default so that
+    # enabling the ServiceMonitor needs no second switch here.
+    prometheus:
+      enabled: true
+    # -- Egress on top of the database, DNS and the other Keycloak replicas.
+    egress:
+      # -- External hosts: SMTP, identity providers, LDAP. One of matchName or
+      # matchPattern per entry; ports default to 443.
+      fqdns: []
+      # - matchName: smtp.example.com
+      #   ports: ["587"]
+      # -- Pods in this cluster, by Cilium identity labels: an in-cluster mail
+      # relay, or the ingress controller when a realm brokers logins to a
+      # hostname this cluster serves.
       endpoints: []
       # - labels:
       #     "k8s:io.kubernetes.pod.namespace": traefik

@@ -5,7 +5,7 @@ the Prometheus API and forwards them to the Obmondo API over mTLS. It also track
 version against endoflife.date, sends node-count alerts, and can auto-sync a whitelist of Argo CD applications on
 a schedule. This chart is authored in KubeAid (not a vendored upstream wrapper).
 
-See also [`kubeaid-agent`](../kubeaid-agent), the agent `kubeaid-cli` deploys on bootstrapped clusters.
+See also [`kubeaid-agent`](../kubeaid-agent), the agent ClusterAid deploys on bootstrapped clusters.
 
 ## Why it's in KubeAid
 

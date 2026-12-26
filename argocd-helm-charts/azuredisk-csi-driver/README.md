@@ -6,7 +6,7 @@ chart (pinned to `1.34.4`, appVersion `1.34.4`), the CSI driver that provisions 
 
 ## Why it's in KubeAid
 
-Rendered for **self-managed (CAPZ) Azure clusters** — `AzureSpecificNonSecretTemplateNames` in `kubeaid-cli`.
+Rendered for **self-managed (CAPZ) Azure clusters** — `AzureSpecificNonSecretTemplateNames` in ClusterAid.
 **AKS** clusters skip it entirely: AKS already runs its own Azure Disk CSI driver, CSI snapshot controller, and
 `StorageClass`es, so `AzureAKSSpecificNonSecretTemplateNames` is empty and no azure-specific storage/CCM addon is
 rendered on AKS beyond the common set.
