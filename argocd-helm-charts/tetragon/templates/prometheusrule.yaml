@@ -1,0 +1,56 @@
+{{- if .Values.kubeaid.prometheusRule.enabled }}
+{{- $rule := .Values.kubeaid.prometheusRule }}
+{{- $policies := .Values.kubeaid.tracingPolicies.policies }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "tetragon-wrapper.name" . }}-runtime-detections
+  labels:
+    {{- include "tetragon-wrapper.labels" . | nindent 4 }}
+    {{- with $rule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $rule.additionalAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  groups:
+    # One rule per curated policy that posts policy events. The policy label is
+    # the TracingPolicy metadata.name, so each rule names its own detection. A
+    # rule only renders when its policy is shipped, so no rule waits on a metric
+    # the cluster never produces. egress, sshd and library collect to the log
+    # stream only and have no rule here.
+    - name: tetragon.runtime-detections
+      rules:
+        {{- if $policies.kernelModules }}
+        - alert: TetragonKernelModuleLoaded
+          expr: |
+            increase(tetragon_policy_events_total{policy="monitor-kernel-modules"{{ if $rule.kernelModuleAllowlist }}, binary!~"{{ join "|" $rule.kernelModuleAllowlist }}"{{ end }}}[{{ $rule.lookback }}]) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "Kernel module loaded on a node"
+            description: {{ `"monitor-kernel-modules fired on node {{ $labels.node_name }} (binary {{ $labels.binary }}, pod {{ $labels.namespace }}/{{ $labels.pod }}). Kernel module loads are near-zero in normal operation and are a common rootkit step."` }}
+        {{- end }}
+        {{- if $policies.privilegesRaise }}
+        - alert: TetragonPrivilegesRaised
+          expr: |
+            increase(tetragon_policy_events_total{policy="privileges-raise"}[{{ $rule.lookback }}]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Privilege-raising operation on a node"
+            description: {{ `"privileges-raise fired on node {{ $labels.node_name }} (binary {{ $labels.binary }}, pod {{ $labels.namespace }}/{{ $labels.pod }}): a capset, an unprivileged user namespace, or a uid/gid change to root. Investigate if the workload has no reason to do this."` }}
+        {{- end }}
+        {{- if $policies.bpf }}
+        - alert: TetragonBpfProgramLoaded
+          expr: |
+            increase(tetragon_policy_events_total{policy="bpf-library-policy"}[{{ $rule.lookback }}]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "BPF program or map load observed on a node"
+            description: {{ `"bpf-library-policy fired on node {{ $labels.node_name }} (binary {{ $labels.binary }}, pod {{ $labels.namespace }}/{{ $labels.pod }}). Cilium and Tetragon load BPF continuously, so expect a baseline; alert on loads from any other binary."` }}
+        {{- end }}
+{{- end }}

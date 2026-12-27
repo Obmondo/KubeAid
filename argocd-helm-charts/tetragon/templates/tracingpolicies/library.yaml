@@ -1,0 +1,22 @@
+{{- if and .Values.kubeaid.tracingPolicies.enabled .Values.kubeaid.tracingPolicies.policies.library }}
+# Vendored verbatim from Tetragon's curated policy library:
+# https://github.com/cilium/tetragon/blob/main/examples/policylibrary/library.yaml
+#
+# Emits a loader event when a process maps a shared library, the signal for
+# LD_PRELOAD-style injection. loader: true is a distinct event type from policy
+# events, so it feeds the log stream, not tetragon_policy_events_total; there is
+# no PrometheusRule for it.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "loader"
+  annotations:
+    description: "Monitor loading of libraries"
+  labels:
+    {{- include "tetragon-wrapper.labels" . | nindent 4 }}
+spec:
+  options:
+  - name: "disable-kprobe-multi"
+    value: "1"
+  loader: true
+{{- end }}
