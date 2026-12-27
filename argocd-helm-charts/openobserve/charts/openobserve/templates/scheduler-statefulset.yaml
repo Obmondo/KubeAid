@@ -32,13 +32,15 @@ spec:
         {{- with include "openobserve.secretChecksumAnnotation" . }}
         {{- . | nindent 8 }}
         {{- end }}
-        {{- with .Values.auth.O2_AI_INTERNAL_SECRET }}
+        {{- with include "openobserve.aiInternalSecret" . }}
         checksum/o2-ai-internal-secret: {{ printf "%s-%s" $.Release.Name . | sha256sum }}
         {{- end }}
         {{- if and .Values.enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY (not .Values.externalSecret.enabled) }}
         checksum/master-encryption-key: {{ printf "%s-%s" $.Release.Name .Values.enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY | sha256sum }}
         {{- end }}
+        {{- if not ($.Values.reportServerSecret).existingSecret }}
         checksum/report-server-secret: {{ printf "%s-%s" $.Release.Name (include "openobserve.reportServerSecret" $) | sha256sum }}
+        {{- end }}
       labels:
         {{- include "openobserve.selectorLabels" . | nindent 8 }}
         role: scheduler

@@ -23,7 +23,7 @@
   {{- fail "ERROR: Knative is experimental. Enable it by setting experimental.knative to true" -}}
 {{- end }}
 
-{{- if and (.Values.providers.kubernetesGateway.enabled) (.Values.gateway.defaultScope) (not .Values.providers.kubernetesGateway.experimentalChannel) }}
+{{- if and (.Values.providers.kubernetesGateway.enabled) (.Values.gateway).enabled (.Values.gateway.defaultScope) (not .Values.providers.kubernetesGateway.experimentalChannel) }}
   {{- fail "ERROR: The Gateway 'defaultScope' field is experimental. Enable it by setting providers.kubernetesGateway.experimentalChannel=true" }}
 {{- end }}
 
@@ -153,8 +153,15 @@
     {{- if and (ne .retryMaxRequestBodyBytes nil) (semverCompare "<v3.8.0-0" $version) }}
       {{- fail "ERROR: providers.kubernetesGateway.retryMaxRequestBodyBytes is only available for traefik >= v3.8.0." }}
     {{- end }}
-    {{- if and ($.Values.gateway).allowedListeners (semverCompare "<v3.8.0-0" $version) }}
-      {{- fail "ERROR: gateway.allowedListeners is only available for traefik >= v3.8.0-0." }}
+    {{- if ($.Values.gateway).enabled }}
+      {{- if and $.Values.gateway.allowedListeners (semverCompare "<v3.8.0-0" $version) }}
+        {{- fail "ERROR: gateway.allowedListeners is only available for traefik >= v3.8.0-0." }}
+      {{- end }}
+      {{- range $.Values.gateway.listeners }}
+        {{- if and .options (semverCompare "<v3.8.3-0" $version) }}
+          {{- fail "ERROR: gateway listener tls options are only available for traefik >= v3.8.3." }}
+        {{- end }}
+      {{- end }}
     {{- end }}
   {{- end }}
 {{- end }}
@@ -216,15 +223,17 @@
   {{- if not (regexMatch "v[0-9]+.[0-9]+.[0-9]+" (default "" $hubVersion)) -}}
     {{ $hubVersion = "v3.99" }}
   {{- end }}
+  {{- $hubTag := $hubVersion }}
+  {{- $hubVersion = include "traefik.hubSemver" $hubVersion }}
 
   {{- $hubMinVersion := index $.Chart.Annotations "traefik.io/hub-min-version" }}
   {{- $hubMaxVersion := index $.Chart.Annotations "traefik.io/hub-max-version" }}
-  {{- if eq ((semver (regexReplaceAll "(-fips)?(-hardened)?$" $hubVersion "")).Compare (semver $hubMinVersion)) -1 }}
+  {{- if eq ((semver $hubVersion).Compare (semver $hubMinVersion)) -1 }}
     {{ fail (printf "ERROR: this Chart supports *only* Traefik Hub >= %s." $hubMinVersion) }}
   {{- end }}
   {{/* Only a major-version jump is a hard failure; minor/patch above max is just a warning (see NOTES.txt). */}}
   {{- if eq (include "traefik.isMajorAboveMax" (dict "version" $hubVersion "max" $hubMaxVersion)) "true" }}
-    {{ fail (printf "ERROR: This Chart does not support Traefik Hub %s, which is a major version above the supported %s." $hubVersion $hubMaxVersion) }}
+    {{ fail (printf "ERROR: This Chart does not support Traefik Hub %s, which is a major version above the supported %s." $hubTag $hubMaxVersion) }}
   {{- end }}
 
   {{- if and (not $.Values.tracing.otlp.enabled) .Values.hub.tracing.additionalTraceHeaders.enabled }}
@@ -272,6 +281,10 @@
 
   {{- if and $.Values.hub.providers.nutanixPrismCentral.tenantName (semverCompare "<v3.22.0-0" $hubVersion) }}
     {{ fail "ERROR: hub.providers.nutanixPrismCentral.tenantName is only available for Traefik Hub >= v3.22.0." }}
+  {{- end }}
+
+  {{- if and $.Values.hub.aigateway.enabled ($.Values.hub.aigateway.pricing).filePath (semverCompare "<v3.22.0-ea.3" $hubVersion) }}
+    {{ fail "ERROR: hub.aigateway.pricing.filePath is only available for Traefik Hub >= v3.22.0-ea.3." }}
   {{- end }}
 
   {{- if and $.Values.hub.providers.vcenter.enabled (semverCompare "<v3.22.0-ea.1" $hubVersion) }}

@@ -1,6 +1,6 @@
 # core-mw
 
-![Version: 6.26.30](https://img.shields.io/badge/Version-6.26.30-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.55.0](https://img.shields.io/badge/AppVersion-8.55.0-informational?style=flat-square)
+![Version: 6.26.35](https://img.shields.io/badge/Version-6.26.35-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.55.0](https://img.shields.io/badge/AppVersion-8.55.0-informational?style=flat-square)
 
 App Suite Middleware Core Helm Chart
 
@@ -330,10 +330,8 @@ For `standalone` or `cluster` mode drop the `sentinel.masterId` property and lis
 a boolean or integer. Setting this value makes the chart ignore `redis.auth` and `redis.mode`, so anything
 you leave out of the Secret is simply absent rather than defaulted.
 
-Keep populating `redis.hosts` regardless. That value has a second consumer the Secret does not replace: when
-the list is empty the chart deploys its own single-node Redis alongside the middleware, and that decision
-does not look at `redis.existingSecret`. Leaving it at the default gets you an in-cluster Redis that nothing
-connects to.
+The chart does not deploy a Redis of its own. Provide one, for example through the App Suite stack chart,
+and point `redis.hosts` or the Secret to it.
 
 #### Environment variables — `existingEnvSecret`
 
@@ -711,29 +709,23 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | provisioningGateway.tls.mountPath | string | `"/etc/provisioning-tls"` | Where the certificate and key are mounted into the gateway container. |
 | rbac.create | bool | `true` | Whether Role-Based Access Control (RBAC) resources should be created |
 | rbac.rules | list | `[]` | Custom RBAC rules |
-| redis.affinity | object | `{}` | Affinity for pod assignment |
 | redis.auth.password | string | `""` | The `Redis` password. |
 | redis.auth.username | string | `""` | The `Redis` username. |
 | redis.cache | object | `{"auth":{"password":"","username":""},"enabled":false,"hosts":[],"mode":"","sentinelMasterId":"","tls":{"enabled":false}}` | Configuration for a separate cache for volatile data. |
 | redis.cache.auth.password | string | `""` | The `Redis` password. |
 | redis.cache.auth.username | string | `""` | The `Redis` username. |
 | redis.cache.enabled | bool | `false` | Whether a separate cache for volatile data is enabled or not, which is highly recommended in production. |
-| redis.cache.hosts | list | `[]` | List of `Redis` hosts: <br/> Example for `redis`: [ <redis_host>:<redis_port> ] <br/> Example for `redis+sentinel`: [ <sentinel1_host>:<sentinel1_port>,<sentinel2_host>:<sentinel2_port>,<sentinel3_host>:<sentinel3_port> ] <br/> > Note: If `hosts` is empty or null, then an internal `redis`-standalone instance will be deployed. |
+| redis.cache.hosts | list | `[]` | List of `Redis` hosts: <br/> Example for `redis`: [ <redis_host>:<redis_port> ] <br/> Example for `redis+sentinel`: [ <sentinel1_host>:<sentinel1_port>,<sentinel2_host>:<sentinel2_port>,<sentinel3_host>:<sentinel3_port> ] <br/> > Note: If `hosts` is empty, `global.redis.cache.hosts` applies, then the hosts of the default Redis. |
 | redis.cache.mode | string | `""` | Redis operation mode (`standalone`, `cluster`, `sentinel`). |
 | redis.cache.sentinelMasterId | string | `""` | Name of the `sentinel` masterSet, if operation mode is set to `sentinel`. |
 | redis.cache.tls | object | `{"enabled":false}` | Redis TLS configuration. |
 | redis.cache.tls.enabled | bool | `false` | Whether to use TLS to connect to Redis end-point or not. |
 | redis.existingSecret | string | `""` | Name of an existing, self-managed secret (in the release namespace) holding Redis properties. When set, this *replaces* the chart-generated Redis properties secret. Content changes trigger a rolling restart when `checksums.existingSecrets` is enabled. |
-| redis.extraEnvVars | list | `[]` | List of extra environment variables |
-| redis.hosts | list | `[]` | List of `Redis` hosts: <br/> Example for `redis`: [ <redis_host>:<redis_port> ] <br/> Example for `redis+sentinel`: [ <sentinel1_host>:<sentinel1_port>,<sentinel2_host>:<sentinel2_port>,<sentinel3_host>:<sentinel3_port> ] <br/> > Note: If `hosts` is empty or null, then an internal `redis`-standalone instance will be deployed. |
-| redis.image.repository | string | `"redis"` | Redis image repository |
-| redis.image.tag | string | `"7-alpine"` | Redis image tag |
+| redis.hosts | list | `[]` | List of `Redis` hosts: <br/> Example for `redis`: [ <redis_host>:<redis_port> ] <br/> Example for `redis+sentinel`: [ <sentinel1_host>:<sentinel1_port>,<sentinel2_host>:<sentinel2_port>,<sentinel3_host>:<sentinel3_port> ] <br/> > Note: If `hosts` is empty, `global.redis.hosts` applies, then `localhost:6379`. |
 | redis.mode | string | `""` | Redis operation mode (`standalone`, `cluster`, `sentinel`) |
-| redis.nodeSelector | object | `{}` | Node labels for pod assignment |
 | redis.sentinelMasterId | string | `""` | Name of the `sentinel` masterSet, if operation mode is set to `sentinel`. |
 | redis.tls | object | `{"enabled":false}` | Redis TLS configuration. |
 | redis.tls.enabled | bool | `false` | Whether to use TLS to connect to Redis end-point or not. |
-| redis.tolerations | list | `[]` | Tolerations for pod assignment |
 | remoteDebug.enabled | bool | `false` | Whether Java Remote Debugging is enabled. |
 | remoteDebug.nodePort | string | `nil` | The node port (default range: 30000-32767) |
 | remoteDebug.port | int | `8102` | The Java Remote Debug port. |
@@ -798,6 +790,6 @@ The following table lists the configurable parameters of the `App Suite Middlewa
 | update.job.ttlSecondsAfterFinished | int | `86400` | The number of seconds after which a job is deleted automatically |
 | update.schemata | string | `""` | Database schemata to update. If empty, all schemata will be updated. |
 | update.types | list | `[]` | Filter for which types the update tasks are triggered. Every type with an unique bundle set will create a container in the update job. All containers (except one) are configured as init containers to ensure they run sequentially. |
-| update.values | object | `{}` | Override type sepcific update values |
+| update.values | object | `{}` | Values that override the type specific ones for the update job: imagePullSecrets, nodeSelector, affinity, topologySpreadConstraints, tolerations, podSecurityContext, priorityClassName, extraPodSpec |
 | useLegacyBashScripts | bool | `true` | Whether to use the old bash style init scripts. This is necessary if you want to use bash style hooks instead of go binaries. |
 | yamlFiles | object | `{}` | Complete YAML files below `/opt/open-xchange/etc`, keyed by the file name or a path relative to that directory, with the content of the file as value. Use `secretYAMLFiles` for files holding credentials. |

@@ -2158,12 +2158,13 @@ spec:
                       Devices declares host device nodes (e.g. /dev/ttyACM0 for a Zigbee/
                       Z-Wave USB coordinator) to mount into the Home Assistant container.
                       Each entry is mounted via a hostPath volume typed as a character
-                      device; the container is never granted `privileged: true` for this.
-                      Declaring at least one entry changes the pod's security context, so
-                      this starts in spec.alpha until it stabilizes. This does not affect
-                      where the pod is scheduled — the declared device(s) must already
-                      exist on whichever node the pod lands on (see node pinning, a
-                      separate capability) for this to be useful.
+                      device. Because Kubernetes does not allow arbitrary host devices in the
+                      container's device cgroup, declaring at least one entry sets
+                      privileged: true on the main Home Assistant container. This starts in
+                      spec.alpha until it stabilizes. This does not affect where the pod is
+                      scheduled — the declared device(s) must already exist on whichever node
+                      the pod lands on (see node pinning, a separate capability) for this to
+                      be useful.
                     items:
                       description: |-
                         DevicePassthroughEntry declares one host device node to expose inside the

@@ -128,10 +128,14 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
-Name of the dedicated Secret that holds ZO_REPORT_SERVER_SECRET.
+Name of the Secret that holds ZO_REPORT_SERVER_SECRET: reportServerSecret.existingSecret when set, else the chart's own.
 */}}
 {{- define "openobserve.reportServerSecretName" -}}
+{{- if (.Values.reportServerSecret).existingSecret -}}
+{{- .Values.reportServerSecret.existingSecret -}}
+{{- else -}}
 {{- printf "%s-report-server" (include "openobserve.fullname" . | trunc 49 | trimSuffix "-") }}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -145,6 +149,35 @@ Effective ZO_REPORT_SERVER_SECRET: the user's value, else the one in the existin
 {{- $_ := set .Values.auth "ZO_REPORT_SERVER_SECRET" ($stored | default (randAlphaNum 48)) -}}
 {{- end -}}
 {{- .Values.auth.ZO_REPORT_SERVER_SECRET -}}
+{{- end }}
+
+{{/*
+"true" when enterprise.o2ai.extraEnv sets O2_INTERNAL_API_SECRET: O2 AI then reads that value instead of the chart Secret.
+*/}}
+{{- define "openobserve.o2aiExtraEnvSetsSecret" -}}
+{{- range .Values.enterprise.o2ai.extraEnv }}{{ if eq .name "O2_INTERNAL_API_SECRET" }}true{{ end }}{{ end -}}
+{{- end }}
+
+{{/*
+Effective O2_AI_INTERNAL_SECRET: the user's value; else, with O2 AI on and no externalSecret, the one in the
+chart Secret already in the cluster, or a new random one when that Secret has none. Without it, O2 AI and
+Enterprise images refuse AI approvals and identity-bound AI actions.
+Nothing is generated while the chart Secret is not in the cluster: a first install looks the same here as a
+render without a cluster (helm template, Argo CD), where a new value on every render would change every
+checksum that carries it and restart the pods on each sync. No new value is generated either when
+enterprise.o2ai.extraEnv sets O2_INTERNAL_API_SECRET, because O2 AI would not read it; a stored one is kept.
+*/}}
+{{- define "openobserve.aiInternalSecret" -}}
+{{- if and (not .Values.auth.O2_AI_INTERNAL_SECRET) .Values.enterprise.enabled .Values.enterprise.o2ai.enabled (not .Values.externalSecret.enabled) -}}
+{{- with lookup "v1" "Secret" .Release.Namespace (include "openobserve.fullname" .) -}}
+{{- $stored := dig "data" "O2_AI_INTERNAL_SECRET" "" . | b64dec -}}
+{{- if or $stored (not (include "openobserve.o2aiExtraEnvSetsSecret" $)) -}}
+{{- /* Cached in .Values so every include in one render (Secret and all checksums) sees the same value. */ -}}
+{{- $_ := set $.Values.auth "O2_AI_INTERNAL_SECRET" ($stored | default (randAlphaNum 48)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- .Values.auth.O2_AI_INTERNAL_SECRET -}}
 {{- end }}
 
 {{/*
@@ -166,6 +199,37 @@ postgres://openobserve:{{ .Values.postgres.spec.password }}@{{ include "openobse
 
 {{- define "openobserve.openfgaDatastoreSecretName" -}}
 {{- printf "%s-openfga-datastore" (include "openobserve.fullname" . | trunc 45 | trimSuffix "-") }}
+{{- end }}
+
+{{/*
+OpenFGA refuses to start when the list deadline exceeds the request timeout + 3 s, so fail at render instead.
+*/}}
+{{- define "openobserve.openfgaValidateTimeouts" -}}
+{{- $request := int .Values.enterprise.openfga.requestTimeoutMs -}}
+{{- $list := int .Values.enterprise.openfga.listObjectsDeadlineMs -}}
+{{- if lt $request 3000 -}}
+{{- fail (printf "enterprise.openfga.requestTimeoutMs must be at least 3000 (got %d); 0 is not allowed" $request) -}}
+{{- end -}}
+{{- if lt $list 3000 -}}
+{{- fail (printf "enterprise.openfga.listObjectsDeadlineMs must be at least 3000 (got %d)" $list) -}}
+{{- end -}}
+{{- if gt $list (add $request 3000) -}}
+{{- fail (printf "enterprise.openfga.listObjectsDeadlineMs (%d) must not exceed requestTimeoutMs + 3000 (%d)" $list (add $request 3000)) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+"true" when the chart deploys OpenFGA: RBAC is on and enterprise.openfga.externalUrl names no other server.
+*/}}
+{{- define "openobserve.openfgaDeployed" -}}
+{{- if and .Values.enterprise.enabled .Values.enterprise.openfga.enabled (not .Values.enterprise.openfga.externalUrl) }}true{{ end -}}
+{{- end }}
+
+{{/*
+"true" when the chart deploys Dex: SSO is on and enterprise.dex.external is not set.
+*/}}
+{{- define "openobserve.dexDeployed" -}}
+{{- if and .Values.enterprise.enabled .Values.enterprise.dex.enabled (not .Values.enterprise.dex.external) }}true{{ end -}}
 {{- end }}
 
 {{/*

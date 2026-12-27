@@ -70,6 +70,16 @@ See [storage and clustering](docs/storage-and-clustering.md) and
 
 ## Upgrade safety
 
+Stalwart 1.3.0 and 1.3.1 were withdrawn. Use [1.3.2](https://github.com/stalwartlabs/stalwart/releases/tag/v1.3.2).
+Back up configuration and data, upgrade WebUI to 2.3.0 or later, and restart
+once with STALWART_UPDATE_ROLE_PERMISSIONS=true in extraEnv, then remove it.
+Replace trustedProvider with tenantTrustedDestinations for private IdP
+endpoints and review new reserved application paths. Older RSVP links work
+again until expiry starting in 1.3.1. The 1.3.2 release improves Exchange
+client compatibility. Review the [1.3.0](https://github.com/stalwartlabs/stalwart/releases/tag/v1.3.0)
+and [1.3.1](https://github.com/stalwartlabs/stalwart/releases/tag/v1.3.1)
+changes before upgrading.
+
 [Stalwart 1.2.4](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.4)
 migrates configuration records at startup. Back up the data store and
 configuration independently before enabling the rollout. Upgrade WebUI to

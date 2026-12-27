@@ -40,7 +40,7 @@ update:
   #  tag: ""
   # -- Database schemata to update. If empty, all schemata will be updated.
   schemata: ""
-  # -- Override type sepcific update values
+  # -- Values that override the type specific ones for the update job: imagePullSecrets, nodeSelector, affinity, topologySpreadConstraints, tolerations, podSecurityContext, priorityClassName, extraPodSpec
   values: {}
   # -- Job object settings
   job:
@@ -585,7 +585,7 @@ redis:
   # -- List of `Redis` hosts: <br/>
   # Example for `redis`: [ <redis_host>:<redis_port> ] <br/>
   # Example for `redis+sentinel`: [ <sentinel1_host>:<sentinel1_port>,<sentinel2_host>:<sentinel2_port>,<sentinel3_host>:<sentinel3_port> ] <br/>
-  # > Note: If `hosts` is empty or null, then an internal `redis`-standalone instance will be deployed.
+  # > Note: If `hosts` is empty, `global.redis.hosts` applies, then `localhost:6379`.
   hosts: []
   auth:
     # -- The `Redis` username.
@@ -607,7 +607,7 @@ redis:
     # -- List of `Redis` hosts: <br/>
     # Example for `redis`: [ <redis_host>:<redis_port> ] <br/>
     # Example for `redis+sentinel`: [ <sentinel1_host>:<sentinel1_port>,<sentinel2_host>:<sentinel2_port>,<sentinel3_host>:<sentinel3_port> ] <br/>
-    # > Note: If `hosts` is empty or null, then an internal `redis`-standalone instance will be deployed.
+    # > Note: If `hosts` is empty, `global.redis.cache.hosts` applies, then the hosts of the default Redis.
     hosts: []
     auth:
       # -- The `Redis` username.
@@ -620,23 +620,6 @@ redis:
     tls:
       # -- Whether to use TLS to connect to Redis end-point or not.
       enabled: false
-  image:
-    # -- Redis image repository
-    repository: redis
-    # -- Redis image tag
-    tag: 7-alpine
-  # resources:
-  #  requests:
-  #    memory: 256Mi
-  #    cpu: 100m
-  # -- List of extra environment variables
-  extraEnvVars: []
-  # -- Node labels for pod assignment
-  nodeSelector: {}
-  # -- Tolerations for pod assignment
-  tolerations: []
-  # -- Affinity for pod assignment
-  affinity: {}
 
 
 # -- Configuration

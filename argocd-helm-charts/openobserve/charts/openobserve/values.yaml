@@ -6,11 +6,11 @@ image:
   oss:
     repository: o2cr.ai/openobserve/openobserve
     # Overrides the image tag whose default is the chart appVersion.
-    tag: "v1.1.2"
+    tag: "v1.3.0"
   enterprise:
     repository: o2cr.ai/openobserve/openobserve-enterprise
     # Overrides the image tag whose default is the chart appVersion.
-    tag: "v1.1.2"
+    tag: "v1.3.0"
   reportserver:
     repository: o2cr.ai/openobserve/report-server
     tag: "v0.11.4"
@@ -19,7 +19,7 @@ image:
     tag: 1.36.1
   o2ai:
     repository: ghcr.io/openobserve/o2-ai
-    tag: "v1.1.0"
+    tag: "v1.3.0"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -78,6 +78,7 @@ replicaCount:
   compactor: 1
   reportserver: 0
   o2ai: 2
+  dex: 1
 
 scheduler:
   extraEnv: []
@@ -116,16 +117,24 @@ router:
 ingester:
   extraEnv: []
   podLabels: {}
+  # -- Run the preStop drain hook without HPA autoscaling. Before the pod stops, the hook
+  # disables the node (PUT /node/enable?value=false) and waits for GET /node/drain_status to
+  # report it is ready (up to ~16 minutes), so a node drain, eviction or rollout does not cut
+  # ingestion short. It is always on when autoscaling.ingester.enabled is true.
+  # Enabling it changes the pod template, so the ingesters roll once.
+  drainOnShutdown:
+    enabled: false
   # -- Seconds Kubernetes waits for the ingester pod to stop before killing it.
-  # When autoscaling.ingester.enabled is true the preStop hook drains the node and uploads
-  # pending files (up to ~16 minutes), so this defaults to 1200 in that case.
-  # Leave empty to use that default (or the Kubernetes default of 30 when autoscaling is off).
+  # When the drain hook runs (autoscaling.ingester.enabled or drainOnShutdown.enabled) it can
+  # take up to ~16 minutes, so this defaults to 1200 in that case.
+  # Leave empty to use that default (or the Kubernetes default of 30 when the hook is off).
   terminationGracePeriodSeconds:
   # -- What happens to ingester PVCs when the StatefulSet is scaled down or deleted.
   # Requires Kubernetes >= 1.27. Empty keeps the Kubernetes default (Retain for both).
   # WARNING: the ingester volume holds the WAL. Only set `whenScaled: Delete` when the preStop
-  # drain is enabled (autoscaling.ingester.enabled) and terminationGracePeriodSeconds is long
-  # enough for it to finish; otherwise data not yet uploaded is lost on every scale-down.
+  # drain is enabled (autoscaling.ingester.enabled or drainOnShutdown.enabled) and
+  # terminationGracePeriodSeconds is long enough for it to finish; otherwise data not yet
+  # uploaded is lost on every scale-down.
   persistentVolumeClaimRetentionPolicy: {}
   headless:
     enabled: false
@@ -184,6 +193,18 @@ reportserver:
     - name: XDG_CACHE_HOME
       value: /tmp/.chromium
 
+# ZO_REPORT_SERVER_SECRET from a Secret you manage instead of the one the chart creates.
+# Without it the chart generates the value and reads it back with `lookup` on later upgrades.
+# `helm template`, and tools that render with it such as Argo CD, have no
+# `lookup`, so every render gets a new random value, and its checksum annotation restarts the
+# pods that read it on every sync. Name a Secret in the release namespace with the key
+# ZO_REPORT_SERVER_SECRET here: the chart then creates no Secret of its own and sets no
+# checksum for it, so restart the pods yourself when you rotate the value.
+# Do not name the chart's own <fullname>-report-server Secret: the chart stops rendering it, so Helm
+# deletes it on that upgrade and the pods that read it fail to start.
+reportServerSecret:
+  existingSecret: ""
+
 # Enable the following to use an external secret instead of placing credentials under the auth section in this values.yaml file
 externalSecret:
   enabled: false
@@ -200,6 +221,7 @@ externalSecret:
 #   ZO_ROOT_USER_EMAIL: "root@example.com"
 #   ZO_ROOT_USER_PASSWORD: "Complexpass#123"
 #   ZO_ROOT_USER_TOKEN: ""
+#   ZO_EXT_AUTH_SALT: "" # Optional; the same value in every cluster of a super cluster
 
 #   # do not need to set this if enabled minio is being used. settings will be picked from minio section. Also IRSA is preferred if on EKS. Set the Service account section with the correct IAM role ARN. Refer https://zinc.dev/docs/guide/ha_deployment/#amazon-eks-s3
 #   ZO_S3_ACCESS_KEY: ""
@@ -217,12 +239,13 @@ externalSecret:
 #   ZO_REPORT_USER_PASSWORD: ""
 #   ZO_SMTP_USER_NAME: "" # your SMTP username
 #   ZO_SMTP_PASSWORD: "" # your SMTP password
-#   O2_AI_INTERNAL_SECRET: "" # Optional; when present it is injected into both OpenObserve and o2ai (see auth.O2_AI_INTERNAL_SECRET)
+#   O2_AI_INTERNAL_SECRET: "" # Required when enterprise.o2ai.enabled; injected into both OpenObserve and o2ai (see auth.O2_AI_INTERNAL_SECRET)
 #   O2_MASTER_ENCRYPTION_KEY: "" # Optional; encrypts stored secrets at rest (see enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY)
 #   # With externalSecret the chart also keeps the values below in its ConfigMap. Values set here win over it.
 #   # For the tokens, also leave the chart values (config.*, enterprise.parameters.*) empty so the ConfigMap
-#   # holds nothing secret. That doesn't apply to O2_DEX_CLIENT_SECRET: Dex needs staticClients[0].secret.
-#   O2_DEX_CLIENT_SECRET: "" # Must match enterprise.dex.config.staticClients[0].secret
+#   # holds nothing secret. That doesn't apply to O2_DEX_CLIENT_SECRET while the chart deploys Dex: Dex needs
+#   # staticClients[0].secret. With enterprise.dex.external, leave that secret empty; the ConfigMap then holds none.
+#   O2_DEX_CLIENT_SECRET: "" # Must match the client secret Dex has: staticClients[0].secret, or the one registered with an external Dex
 #   ZO_INTERNAL_GRPC_TOKEN: ""
 #   ZO_USAGE_REPORTING_CREDS: ""
 #   O2_SUPER_CLUSTER_GRPC_TOKEN: ""
@@ -234,6 +257,12 @@ auth:
   ZO_ROOT_USER_EMAIL: "root@example.com"
   ZO_ROOT_USER_PASSWORD: "Complexpass#123"
   ZO_ROOT_USER_TOKEN: ""
+  # Salt for credentials derived from user passwords, 16 to 48 bytes. Empty: a new install generates
+  # one and stores it in the meta store. A value set here is never stored, so keep it set. Every
+  # cluster of a super cluster needs the same value. Set it before the first start: on an existing
+  # install it replaces the salt in use, and logins derived from that salt, such as presigned
+  # links, stop working.
+  ZO_EXT_AUTH_SALT: ""
 
   # do not need to set this if enabled minio is being used. settings will be picked from minio section. Also IRSA is preferred if on EKS. Set the Service account section with the correct IAM role ARN. Refer https://zinc.dev/docs/guide/ha_deployment/#amazon-eks-s3
   ZO_S3_ACCESS_KEY: ""
@@ -246,17 +275,16 @@ auth:
   ZO_TRACING_HEADER_KEY: "Authorization"
   ZO_TRACING_HEADER_VALUE: "Basic cm9vdEBleGFtcGxlLmNvbTpDb21wbGV4cGFzcyMxMjM="
   ZO_RUM_CLIENT_TOKEN: ""
-  ZO_REPORT_USER_EMAIL: "" # Check details at https://github.com/openobserve/o2_report_server
-  ZO_REPORT_USER_PASSWORD: ""
-  ZO_REPORT_SERVER_SECRET: "" # Shared by OpenObserve and the report server; empty means the chart generates one and keeps it across upgrades
+  ZO_REPORT_USER_EMAIL: "" # Check details at https://github.com/openobserve/o2_report_server. Empty means ZO_ROOT_USER_EMAIL
+  ZO_REPORT_USER_PASSWORD: "" # Empty means ZO_ROOT_USER_PASSWORD
+  ZO_REPORT_SERVER_SECRET: "" # Shared by OpenObserve and the report server; empty means the chart generates one and keeps it across upgrades (see reportServerSecret.existingSecret)
   ZO_SMTP_USER_NAME: "" # your SMTP username
   ZO_SMTP_PASSWORD: "" # your SMTP password
   O2_AI_API_KEY: "" # AI API key for o2ai
   O2_MCP_USERNAME: "" # MCP authentication username for o2ai (optional)
   O2_MCP_PASSWORD: "" # MCP authentication password for o2ai (optional)
-  # Shared secret between OpenObserve and o2ai (optional, opt-in). When set, o2ai gets it as O2_INTERNAL_API_SECRET
-  # and rejects sre-rca calls without a matching x-o2-internal-secret header; OpenObserve gets it as O2_AI_INTERNAL_SECRET
-  # and sends that header. Requires an OpenObserve image that sends the header. Generate with: openssl rand -hex 32
+  # Secret shared by OpenObserve and o2ai; empty means helm upgrade generates one once the chart Secret exists, and keeps it.
+  # Set it yourself for a first install, helm template or ArgoCD, or use externalSecret: see "Internal Secret Between OpenObserve and O2 AI" in the README.
   O2_AI_INTERNAL_SECRET: ""
 
 config:
@@ -514,7 +542,7 @@ config:
   ZO_MMDB_GEOLITE_ASNDB_URL: "https://geoip.zinclabs.dev/GeoLite2-ASN.mmdb"
   ZO_MMDB_GEOLITE_ASNDB_SHA256_URL: "https://geoip.zinclabs.dev/GeoLite2-ASN.sha256"
   ZO_REPORT_USER_NAME: ""
-  ZO_REPORT_USER_PASSWORD: "" # Only read with externalSecret; otherwise the chart Secret sets the root user's password
+  ZO_REPORT_USER_PASSWORD: "" # Only read with externalSecret; otherwise the chart Secret sets auth.ZO_REPORT_USER_PASSWORD (or the root user's password)
   ZO_REPORT_SERVER_URL: ""
   ZO_REPORT_SERVER_SKIP_TLS_VERIFY: "false"
   ZO_SELF_METRIC_CONSUMPTION_ENABLED: "false" # self-consume metrics generated by openobserve
@@ -578,6 +606,9 @@ serviceMonitor:
 service:
   type: ClusterIP
   # type: LoadBalancer
+  # With type LoadBalancer both HTTP and internal gRPC (5081) are published. Limit the allowed
+  # client CIDRs here, or use an internal load balancer. Only applied with type LoadBalancer.
+  loadBalancerSourceRanges: []
   http_port: 5080
   grpc_port: 5081
   report_server_port: 5082
@@ -589,6 +620,9 @@ service:
 serviceIngester:
   type: ClusterIP
   # type: LoadBalancer
+  # With type LoadBalancer both HTTP and internal gRPC (5081) are published. Limit the allowed
+  # client CIDRs here, or use an internal load balancer. Only applied with type LoadBalancer.
+  loadBalancerSourceRanges: []
   http_port: 5080
   grpc_port: 5081
   report_server_port: 5082
@@ -774,6 +808,11 @@ gateway:
         #   - name: eg-external
         #     namespace: custom-namespace
         #     sectionName: https
+        #   # ListenerSet (or any other parent kind) instead of a Gateway:
+        #   - name: my-listenerset
+        #     group: gateway.networking.k8s.io
+        #     kind: ListenerSet
+        #     sectionName: https
         hostnames:
           - "api.openobserve.ai"
         rules:
@@ -835,13 +874,19 @@ resources:
   scheduler: {}
   dex: {}
   reportserver: {}
-  openfga: {}
+  openfga:
+    requests:
+      cpu: 500m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
   o2ai:
     requests:
       memory: "256Mi"
       cpu: "250m"
     limits:
-      memory: "512Mi"
+      memory: "2Gi"
       cpu: "500m"
 
 # Autoscaling is set per component below. The old top-level autoscaling.enabled is no longer read.
@@ -1029,6 +1074,8 @@ enterprise:
     O2_SUPER_CLUSTER_PUBLIC_ADDR: ""
     O2_SUPER_CLUSTER_PUBLIC_PORT: ""
     O2_SUPER_CLUSTER_GRPC_TOKEN: ""
+    # Shown in the Region selector of federated search. Empty leaves it out, so OpenObserve uses "default": name each region.
+    O2_SUPER_CLUSTER_REGION: ""
     O2_SEARCH_GROUP_CPU_LIMIT_ENABLED: "false"
     O2_SEARCH_GROUP_DYNAMIC_RESOURCE: "true"
     O2_SEARCH_GROUP_LONG_MAX_CPU: "50%"
@@ -1082,6 +1129,11 @@ enterprise:
     O2_LLM_REVIEW_RECONCILE_INTERVAL_SECS: "600"
   openfga:
     enabled: true
+    # URL of an OpenFGA that runs elsewhere, such as the one OpenFGA that every cluster of a super
+    # cluster shares, without a /stores suffix. When set, the chart deploys no OpenFGA and points
+    # OpenObserve at this URL. requestTimeoutMs, listObjectsDeadlineMs, image.tag and listTestedTags
+    # must then describe that server.
+    externalUrl: ""
     podLabels: {}
     parameters:
       O2_OPENFGA_LIST_ONLY_PERMITTED: "false"
@@ -1090,10 +1142,38 @@ enterprise:
       O2_OPENFGA_PAGE_SIZE: "100"
     image:
       repository: openfga/openfga
-      tag: latest
+      tag: v1.22.1
       pullPolicy: IfNotPresent
+    # O2 is told the server list deadline only for these tags; any other tag keeps per-object checks.
+    listTestedTags: [v1.22.1]
+    replicas: 2
+    # OPENFGA_REQUEST_TIMEOUT in ms; the chart refuses values below 3000 (0 included).
+    requestTimeoutMs: 5000
+    # OPENFGA_LIST_OBJECTS_DEADLINE in ms; must be 3000 to requestTimeoutMs + 3000 or OpenFGA refuses to start.
+    listObjectsDeadlineMs: 5000
+    datastore:
+      # Per pod: (replicas + 1 surge pod) x maxOpenConns plus the OpenObserve pool must stay below Postgres max_connections.
+      maxOpenConns: 30
+      maxIdleConns: 10
+    # Server caches serve stale answers for seconds after a revoke, so they stay off.
+    caches:
+      checkQuery: false
+      checkIterator: false
+      cacheController: false
   dex:
     enabled: false
+    # true: use a Dex that runs elsewhere, such as the shared Dex of a super cluster. The chart deploys
+    # no Dex; OpenObserve uses config.issuer and the id, secret and first redirect URI of
+    # config.staticClients[0], which must be a client registered with that Dex, and
+    # parameters.O2_CALLBACK_URL, which must be this installation's /web/cb URL.
+    external: false
+    # O2_DEX_CONNECTOR_POLICY as a list: one entry per Dex connector, rendered as JSON. A string is used
+    # as the JSON itself. When set, only the connectors listed can sign users in. OpenObserve v1.1.x and
+    # v1.2.x ignore it. Example:
+    #   connectorPolicy:
+    #     - id: ldap
+    #       max_role: editor
+    connectorPolicy: []
     podLabels: {}
     parameters:
       O2_CALLBACK_URL: https://openobserve.example.com/web/cb
@@ -1245,6 +1325,13 @@ enterprise:
       O2_MCP_CONTENT_VALIDATION_ENABLED: "true"
       O2_MCP_CONTENT_VALIDATION_MODE: "hybrid"
       O2_MCP_RESPONSE_VALIDATION_ENABLED: "true"
+      # Seconds to wait for the guards. Released O2 AI images download a plugin at every start,
+      # which can take longer than their built-in 90s wait.
+      O2_OPENCODE_GUARD_BANNER_TIMEOUT: "600"
+      # Seconds to wait for opencode to start. O2 AI's own default of 20s is too short on a slow CPU.
+      O2_OPENCODE_START_TIMEOUT: "120"
+      # Runs opencode's bash commands in a sandbox. With "false", O2 AI cannot run bash at all.
+      O2_OPENCODE_BASH_SANDBOX: "true"
     extraEnv: []
     cliConfig: {}  # Leave empty to use built-in defaults. Override to customize available CLI commands.
     clusterAccess:
@@ -1478,6 +1565,16 @@ probes:
   o2ai:
     enabled: true
     config:
+      # /health answers only once O2 AI has loaded its guards, which can take minutes on a slow node.
+      # The budget of about 810s is longer than O2_OPENCODE_START_TIMEOUT=120 plus O2_OPENCODE_GUARD_BANNER_TIMEOUT=600.
+      startupProbe:
+        httpGet:
+          path: /health
+          port: 8000
+        initialDelaySeconds: 10
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 80
       readinessProbe:
         httpGet:
           path: /health
