@@ -92,7 +92,7 @@ spec:
                 - name: LOGICAL_BACKUP_S3_BUCKET
                   value: {{ (((.Values.global).postgresql).logicalbackup).s3bucket | quote }}
                 - name: LOGICAL_BACKUP_S3_RETENTION_TIME
-                  value: {{ (((.Values.global).postgresql).logicalbackup).retention | quote }}
+                  value: {{ regexReplaceAll "^([0-9]+)d$" ($backup.retention | default "" | toString) "${1} days" | quote }}
               {{- end }}
 
                 - name: PG_VERSION

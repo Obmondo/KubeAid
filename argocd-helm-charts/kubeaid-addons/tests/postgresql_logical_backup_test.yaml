@@ -87,3 +87,25 @@ tests:
       - contains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content: {name: LOGICAL_BACKUP_S3_BUCKET_SCOPE_SUFFIX, value: shop}
+
+  - it: reads a retention in short form as days
+    set:
+      global.postgresql.logicalbackup.retention: 30d
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: LOGICAL_BACKUP_S3_RETENTION_TIME, value: 30 days}
+
+  - it: keeps a retention that date can read
+    set:
+      global.postgresql.logicalbackup.retention: 4 weeks
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: LOGICAL_BACKUP_S3_RETENTION_TIME, value: 4 weeks}
+
+  - it: keeps every dump without a retention
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: LOGICAL_BACKUP_S3_RETENTION_TIME, value: ""}
