@@ -148,7 +148,13 @@ global:
       # secretName: ""      # Kubernetes Secret holding cloud credentials
 
     # -- Logical backup configuration that uses ghcr.io/obmondo/postgres-logical-backup.
-    # Dumps are written to <bucket>/cnpg/<scope>/logical_backups/.
+    # Dumps are written to <bucket>/cnpg/<s3bucketscopesuffix>/logical_backups/.
+    # The suffix defaults to instanceName, so each database has its own folder.
+    #
+    # The job dumps the app's database with pg_dump, as its owner. The owner may
+    # not read the roles, which pg_dumpall needs. To dump every database, set
+    # `user` and `secretName` to a superuser: pg_dumpall is then the default.
+    # `usePgDump` overrides that choice.
     logicalbackup:
       enabled: false
 

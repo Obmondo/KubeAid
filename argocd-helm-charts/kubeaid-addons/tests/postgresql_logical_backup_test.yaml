@@ -1,0 +1,89 @@
+suite: postgresql logical backup
+release:
+  name: test
+  namespace: app
+values:
+  - values/postgresql.yaml
+templates:
+  - templates/postgresql-logical-backup.yaml
+set:
+  global.postgresql.instanceName: shop
+  global.postgresql.logicalbackup.enabled: true
+  global.postgresql.logicalbackup.provider: s3
+tests:
+  - it: dumps the app's own database, as its owner, into a folder of its own
+    set:
+      global.postgresql.owner: null
+      global.postgresql.database: null
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: PGUSER, value: shop}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: PGDATABASE, value: shop}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: USE_PG_DUMP, value: "true"}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: LOGICAL_BACKUP_S3_BUCKET_SCOPE_SUFFIX, value: shop}
+
+  - it: uses the owner and the database that are set
+    set:
+      global.postgresql.owner: seller
+      global.postgresql.database: orders
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: PGUSER, value: seller}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: PGDATABASE, value: orders}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: USE_PG_DUMP, value: "true"}
+
+  - it: still dumps every database for a user that isn't the owner
+    set:
+      global.postgresql.logicalbackup.user: postgres
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: USE_PG_DUMP, value: "false"}
+
+  - it: stays with the postgres user for another secret without a user
+    set:
+      global.postgresql.owner: null
+      global.postgresql.logicalbackup.secretName: shop-pgsql-superuser
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: PGUSER, value: postgres}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: USE_PG_DUMP, value: "false"}
+
+  - it: keeps an explicit usePgDump, false too
+    set:
+      global.postgresql.logicalbackup.usePgDump: false
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: USE_PG_DUMP, value: "false"}
+
+  - it: keeps an explicit folder
+    set:
+      global.postgresql.logicalbackup.s3bucketscopesuffix: logicalbackup
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: LOGICAL_BACKUP_S3_BUCKET_SCOPE_SUFFIX, value: logicalbackup}
+
+  - it: gives each app a folder on Azure too
+    set:
+      global.postgresql.logicalbackup.provider: az
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: LOGICAL_BACKUP_S3_BUCKET_SCOPE_SUFFIX, value: shop}
