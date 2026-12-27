@@ -1,0 +1,33 @@
+{{- if and .Values.kubeaid.tracingPolicies.enabled .Values.kubeaid.tracingPolicies.policies.egress }}
+# Vendored verbatim from Tetragon's curated policy library:
+# https://github.com/cilium/tetragon/blob/main/examples/policylibrary/egress.yaml
+#
+# Posts a connection event when a process opens a TCP connection to an address
+# outside the pod and service CIDRs. This is the exfiltration and reverse-shell
+# signal. ${PODCIDR} and ${SERVICECIDR} are filled by Tetragon at load time.
+# High volume on busy clusters, so it feeds the log stream; alert only on a
+# destination allowlist, which is a separate decision.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "monitor-network-activity-outside-cluster-cidr-range"
+  annotations:
+    description: "Monitor connections to addresses outside the cluster CIDRs"
+  labels:
+    {{- include "tetragon-wrapper.labels" . | nindent 4 }}
+spec:
+  kprobes:
+  - call: "tcp_connect"
+    syscall: false
+    args:
+    - index: 0
+      type: "sock"
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: "NotDAddr"
+        values:
+        - 127.0.0.1
+        - ${PODCIDR}
+        - ${SERVICECIDR}
+{{- end }}
