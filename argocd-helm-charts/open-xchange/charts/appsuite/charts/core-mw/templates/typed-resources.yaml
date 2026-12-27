@@ -459,6 +459,9 @@ spec:
         - name: {{ $container.Name }}
           image: {{ include "ox-common.images.image" (dict "imageRoot" $imageRoot "global" $ "context" $globalContext ) }}
           imagePullPolicy: {{ $imageRoot.pullPolicy }}
+          {{- with $values.securityContext }}
+          securityContext: {{ toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - containerPort: 8009
               name: http
@@ -599,6 +602,16 @@ spec:
       {{- with $globalUpgradeConfig.Tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $globalUpgradeConfig.PodSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $globalUpgradeConfig.PriorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- with $globalUpgradeConfig.ExtraPodSpec }}
+      {{- toYaml . | nindent 6 }}
       {{- end }}
 ---
 {{ end -}}

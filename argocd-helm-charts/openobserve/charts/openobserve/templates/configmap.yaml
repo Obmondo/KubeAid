@@ -87,6 +87,8 @@ data:
   {{- else }}
   ZO_META_STORE: "{{ .Values.config.ZO_META_STORE }}"
   {{- end }}
+  ZO_META_CONNECTION_POOL_MIN_SIZE: "{{ .Values.config.ZO_META_CONNECTION_POOL_MIN_SIZE }}"
+  ZO_META_CONNECTION_POOL_MAX_SIZE: "{{ .Values.config.ZO_META_CONNECTION_POOL_MAX_SIZE }}"
   ZO_META_TRANSACTION_RETRIES: "{{ .Values.config.ZO_META_TRANSACTION_RETRIES }}"
   ZO_META_TRANSACTION_LOCK_TIMEOUT: "{{ .Values.config.ZO_META_TRANSACTION_LOCK_TIMEOUT }}"
   ZO_COLS_PER_RECORD_LIMIT: "{{ .Values.config.ZO_COLS_PER_RECORD_LIMIT }}"
@@ -123,6 +125,7 @@ data:
   ZO_TRACING_SEARCH_ENABLED: "{{ .Values.config.ZO_TRACING_SEARCH_ENABLED }}"
   ZO_SEARCH_INSPECTOR_ENABLED: "{{ .Values.config.ZO_SEARCH_INSPECTOR_ENABLED }}"
   ZO_TRACING_HEADER_KEY: "{{ .Values.config.ZO_TRACING_HEADER_KEY }}"
+  ZO_TRACING_EXTRA_ENVS: "{{ .Values.config.ZO_TRACING_EXTRA_ENVS }}"
   OTEL_OTLP_HTTP_ENDPOINT: "{{ .Values.config.OTEL_OTLP_HTTP_ENDPOINT }}"
   ZO_TELEMETRY: "{{ .Values.config.ZO_TELEMETRY }}"
   ZO_TELEMETRY_HEARTBEAT: "{{ .Values.config.ZO_TELEMETRY_HEARTBEAT }}"
@@ -265,10 +268,14 @@ data:
   ZO_QUERY_PARTITION_MIN_SECS: "{{ .Values.config.ZO_QUERY_PARTITION_MIN_SECS }}"
   ZO_QUERY_PARTITION_BY_SECS: "{{ .Values.config.ZO_QUERY_PARTITION_BY_SECS }}"
   O2_OPENFGA_ENABLED: "{{ .Values.enterprise.openfga.enabled }}"
+  {{- if .Values.enterprise.openfga.externalUrl }}
+  O2_OPENFGA_BASE_URL: {{ .Values.enterprise.openfga.externalUrl | quote }}
+  {{- else }}
   O2_OPENFGA_BASE_URL: "http://{{ include "openobserve.fullname" . }}-openfga.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:8080"
+  {{- end }}
   O2_DEX_ENABLED: "{{ .Values.enterprise.dex.enabled }}"
   O2_DEX_CLIENT_ID: "{{ (index .Values.enterprise.dex.config.staticClients 0).id }}"
-  {{- if and .Values.externalSecret.enabled .Values.enterprise.enabled .Values.enterprise.dex.enabled }}
+  {{- if and .Values.externalSecret.enabled (include "openobserve.dexDeployed" .) }}
   O2_DEX_CLIENT_SECRET: "{{ (index .Values.enterprise.dex.config.staticClients 0).secret }}"
   {{- end }}
   O2_DEX_REDIRECT_URL: "{{index  (index .Values.enterprise.dex.config.staticClients 0).redirectURIs 0 }}"
@@ -285,8 +292,20 @@ data:
   O2_DEX_GROUP_CLAIM: "{{ .Values.enterprise.dex.parameters.O2_DEX_GROUP_CLAIM }}"
   O2_DEX_LDAP_GROUP_ATTRIBUTE: "{{ .Values.enterprise.dex.parameters.O2_DEX_LDAP_GROUP_ATTRIBUTE }}"
   O2_DEX_LDAP_ROLE_ATTRIBUTE: "{{ .Values.enterprise.dex.parameters.O2_DEX_LDAP_ROLE_ATTRIBUTE }}"
+  {{- with .Values.enterprise.dex.connectorPolicy }}
+  {{- /* A string is taken as the JSON itself, as in an O2_DEX_CONNECTOR_POLICY extraEnv entry. */}}
+  O2_DEX_CONNECTOR_POLICY: {{ (kindIs "string" .) | ternary . (toJson .) | quote }}
+  {{- end }}
   O2_OPENFGA_PAGE_SIZE: "{{ .Values.enterprise.openfga.parameters.O2_OPENFGA_PAGE_SIZE }}"
   O2_OPENFGA_LIST_ONLY_PERMITTED: "{{ .Values.enterprise.openfga.parameters.O2_OPENFGA_LIST_ONLY_PERMITTED }}"
+  {{- if and .Values.enterprise.enabled .Values.enterprise.openfga.enabled }}
+  {{- $fga := .Values.enterprise.openfga }}
+  O2_OPENFGA_REQUEST_TIMEOUT_MS: "{{ add (int $fga.requestTimeoutMs) 1000 }}"
+  {{- /* Only tags whose list deadline behaviour was tested get a declaration; other tags keep O2 on per-object checks. */}}
+  {{- if has (toString $fga.image.tag) $fga.listTestedTags }}
+  O2_OPENFGA_LIST_SERVER_DEADLINE_MS: "{{ min (int $fga.requestTimeoutMs) (int $fga.listObjectsDeadlineMs) }}"
+  {{- end }}
+  {{- end }}
   O2_AUDIT_ENABLED: "{{ .Values.enterprise.parameters.O2_AUDIT_ENABLED }}"
   O2_AUDIT_BATCH_SIZE: "{{ .Values.enterprise.parameters.O2_AUDIT_BATCH_SIZE }}"
   O2_CUSTOM_LOGO_TEXT: "{{ .Values.enterprise.parameters.O2_CUSTOM_LOGO_TEXT }}"
@@ -297,6 +316,10 @@ data:
   O2_SUPER_CLUSTER_ENABLED: "{{ .Values.enterprise.parameters.O2_SUPER_CLUSTER_ENABLED }}"
   O2_SUPER_CLUSTER_PUBLIC_ADDR: "{{ .Values.enterprise.parameters.O2_SUPER_CLUSTER_PUBLIC_ADDR }}"
   O2_SUPER_CLUSTER_PUBLIC_PORT: "{{ .Values.enterprise.parameters.O2_SUPER_CLUSTER_PUBLIC_PORT }}"
+  {{- /* Left out when empty or absent (--reuse-values from an older release), so OpenObserve keeps its default region. */}}
+  {{- with .Values.enterprise.parameters.O2_SUPER_CLUSTER_REGION }}
+  O2_SUPER_CLUSTER_REGION: {{ . | quote }}
+  {{- end }}
   {{- if .Values.externalSecret.enabled }}
   O2_SUPER_CLUSTER_GRPC_TOKEN: "{{ .Values.enterprise.parameters.O2_SUPER_CLUSTER_GRPC_TOKEN }}"
   {{- end }}

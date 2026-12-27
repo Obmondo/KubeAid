@@ -1,4 +1,5 @@
 {{- if .Values.ebpf.enabled }}
+{{- include "openobserve-collector.validateQueue" .Values.exporters }}
 {{- $trace := .Values.ebpf.trace | default (dict) }}
 {{- $ports := $trace.ports | default (list) }}
 {{- $exePaths := $trace.exePaths | default (list) }}
@@ -195,14 +196,16 @@ spec:
           - key: k8s_cluster
             action: insert
             value: {{ .Values.k8sCluster | quote }}
-      batch:
-        send_batch_size: 2000
-        send_batch_max_size: 5000
-        timeout: 5s
     exporters:
       {{- if .Values.gateway.enabled }}
       otlphttp/gateway:
         endpoint: http://{{ include "openobserve-collector.fullname" . }}-gateway-collector.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:4318
+        {{- /* Same queue and batch settings as otlphttp/openobserve, so overrides reach this exporter.
+               Not storage: it names an extension, and this collector has none. */}}
+        {{- with (index .Values.exporters "otlphttp/openobserve" | default dict).sending_queue }}
+        sending_queue:
+          {{- toYaml (omit . "storage") | nindent 10 }}
+        {{- end }}
       {{- else }}
       otlphttp/openobserve:
         {{- toYaml (index .Values.exporters "otlphttp/openobserve") | nindent 8 }}
@@ -223,13 +226,13 @@ spec:
         {{- if $tracing }}
         traces:
           receivers: [obi]
-          processors: [memory_limiter, filter/node_processes, attributes, batch]
+          processors: [memory_limiter, filter/node_processes, attributes]
           exporters: [{{ if .Values.gateway.enabled }}otlphttp/gateway{{ else }}otlphttp/openobserve{{ end }}]
         {{- end }}
         {{- if $network }}
         metrics:
           receivers: [obi]
-          processors: [memory_limiter, attributes, batch]
+          processors: [memory_limiter, attributes]
           exporters: [{{ if .Values.gateway.enabled }}otlphttp/gateway{{ else }}otlphttp/openobserve{{ end }}]
         {{- end }}
 {{- end }}

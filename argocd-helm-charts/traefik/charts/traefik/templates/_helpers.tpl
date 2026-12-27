@@ -220,13 +220,19 @@ Renders a complete tree, even values that contains template.
 {{- end -}}
 
 
+{{/* Hub version without its image variant suffix, which would otherwise compare as a higher prerelease (v3.22.0-ea.2-fips > v3.22.0-ea.3). */}}
+{{- define "traefik.hubSemver" -}}
+{{- regexReplaceAll "(-fips)?(-hardened)?$" (default "" .) "" -}}
+{{- end -}}
+
 {{/*
 This is a hack to avoid too much complexity when proxyVersion is required on Hub.
 It requires a dict with "Version" and "Hub".
 */}}
 {{- define "traefik.proxyVersionFromHub" -}}
- {{- $version := .Version -}}
+ {{- $version := (split "@" (default "" .Version))._0 -}}
  {{- if .Hub -}}
+   {{- $version = include "traefik.hubSemver" $version }}
    {{- $hubProxyVersion := "v3.7.22" }}
    {{- if regexMatch "v[0-9]+.[0-9]+.[0-9]+" (default "" $version) }}
      {{- if semverCompare "<v3.21.1-0" $version }}
@@ -237,8 +243,10 @@ It requires a dict with "Version" and "Hub".
        {{- $hubProxyVersion = "v3.7.17" }}
      {{- else if semverCompare ">=v3.22.0-0 <v3.22.0-rc.2" $version }}
        {{- $hubProxyVersion = "v3.8.0-rc.1" }}
-     {{- else if semverCompare ">=v3.22.0-rc.2" $version }}
+     {{- else if semverCompare ">=v3.22.0-rc.2 <v3.22.0-rc.3" $version }}
        {{- $hubProxyVersion = "v3.8.2" }}
+     {{- else if semverCompare ">=v3.22.0-rc.3" $version }}
+       {{- $hubProxyVersion = "v3.8.3" }}
      {{- end -}}
    {{- end -}}
    {{- $hubProxyVersion }}
@@ -394,8 +402,10 @@ Hash: {{ sha1sum ($cert.Cert | b64enc) }}
 --{{ join "." (list $path $key)}}={{ $value }}
         {{- else if or (kindIs "int" $value) (kindIs "int64" $value) }}
 --{{ join "." (list $path $key)}}={{ $value }}
+        {{- else if kindIs "float64" $value }}
+--{{ join "." (list $path $key)}}={{ printf "%.0f" $value }}
         {{- else if not (empty $value) }}
---{{ join "." (list $path $key)}}={{ if kindIs "slice" $value }}{{ join "," $value }}{{ else if kindIs "float64" $value }}{{ printf "%.0f" $value }}{{ else }}{{ $value }}{{ end }}
+--{{ join "." (list $path $key)}}={{ if kindIs "slice" $value }}{{ join "," $value }}{{ else }}{{ $value }}{{ end }}
         {{- end -}}
     {{- end -}}
 {{- end -}}

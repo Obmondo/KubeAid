@@ -301,7 +301,7 @@ Redis connection settings for distributed caching and pub/sub.
 | `redis.tls.enabled` | `REDIS_TLS_ENABLED` | Enable TLS for Redis connections | `false` |
 | `redis.tls.ca` | `REDIS_TLS_CA` | PEM-encoded CA certificate for Redis TLS | `""` |
 | `redis.prefix` | `KEY_PREFIX` | **DEPRECATED:** Use top-level `keyPrefix` instead | `""` |
-| `redis.sidecar.image` | N/A | Redis sidecar container image (development only) | `"redis:latest"` |
+| `redis.sidecar.image` | N/A | Redis sidecar container image (development only) | pinned by digest, see `values.yaml` |
 
 ### S3 Storage Configuration
 

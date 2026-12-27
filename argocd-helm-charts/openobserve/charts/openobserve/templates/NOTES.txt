@@ -5,6 +5,11 @@
 WARNING: config.ZO_GRPC_TIMEOUT is deprecated, please rename to config.ZO_GRPC_CONNECT_TIMEOUT
 {{- end }}
 {{- end }}
+{{- if and .Values.enterprise.enabled .Values.enterprise.o2ai.enabled (not .Values.externalSecret.enabled) (not (include "openobserve.o2aiExtraEnvSetsSecret" .)) (not (include "openobserve.aiInternalSecret" .)) }}
+WARNING: O2 AI is on, auth.O2_AI_INTERNAL_SECRET is empty and this release has no generated value yet, so
+OpenObserve and O2 AI share no secret: AI approvals and identity-bound AI actions are refused. Set
+auth.O2_AI_INTERNAL_SECRET (for example: openssl rand -hex 32), or run helm upgrade once to generate it.
+{{- end }}
 
 1. Get the application URL by running these commands:
 {{- if .Values.ingress.enabled }}

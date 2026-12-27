@@ -1367,6 +1367,79 @@ Usage:
 {{- if eq (len $tolerations) 0 -}}
 {{-   $tolerations = .Nil -}}
 {{- end -}}
+{{- /* PodSecurityContext and PriorityClassName: Either overridden from Update Values, or the value the type configs agree on, otherwise not set */ -}}
+{{- $podSecurityContext := .Nil -}}
+{{- $priorityClassName := .Nil -}}
+{{- if $UpdateValues.podSecurityContext -}}
+{{-   $podSecurityContext = $UpdateValues.podSecurityContext -}}
+{{- else -}}
+{{-   $conflict := false -}}
+{{-   range $typeName, $typeValues := $ValuesCache -}}
+{{-     if $typeValues.podSecurityContext -}}
+{{-       if not $podSecurityContext -}}
+{{-         $podSecurityContext = $typeValues.podSecurityContext -}}
+{{-       else if not (deepEqual $podSecurityContext $typeValues.podSecurityContext) -}}
+{{-         $conflict = true -}}
+{{-       end -}}
+{{-     end -}}
+{{-   end -}}
+{{-   if $conflict -}}
+{{-     $podSecurityContext = .Nil -}}
+{{-   end -}}
+{{- end -}}
+{{- if $UpdateValues.priorityClassName -}}
+{{-   $priorityClassName = $UpdateValues.priorityClassName -}}
+{{- else -}}
+{{-   $conflict := false -}}
+{{-   range $typeName, $typeValues := $ValuesCache -}}
+{{-     if $typeValues.priorityClassName -}}
+{{-       if not $priorityClassName -}}
+{{-         $priorityClassName = $typeValues.priorityClassName -}}
+{{-       else if ne $priorityClassName $typeValues.priorityClassName -}}
+{{-         $conflict = true -}}
+{{-       end -}}
+{{-     end -}}
+{{-   end -}}
+{{-   if $conflict -}}
+{{-     $priorityClassName = .Nil -}}
+{{-   end -}}
+{{- end -}}
+{{- /* ExtraPodSpec: Either overridden from Update Values, or merged from all type configs per key: lists are joined without duplicates, other values are taken when all types agree and left out otherwise. Keys the job renders itself are dropped. */ -}}
+{{- $extraPodSpec := dict -}}
+{{- if $UpdateValues.extraPodSpec -}}
+{{-   $extraPodSpec = deepCopy $UpdateValues.extraPodSpec -}}
+{{- else -}}
+{{-   $conflicts := dict -}}
+{{-   range $typeName, $typeValues := $ValuesCache -}}
+{{-     range $key, $value := ($typeValues.extraPodSpec | default dict) -}}
+{{-       if hasKey $extraPodSpec $key -}}
+{{-         $known := get $extraPodSpec $key -}}
+{{-         if and (kindIs "slice" $known) (kindIs "slice" $value) -}}
+{{-           range $item := $value -}}
+{{-             if not (has $item $known) -}}
+{{-               $known = append $known $item -}}
+{{-             end -}}
+{{-           end -}}
+{{-           $_ := set $extraPodSpec $key $known -}}
+{{-         else if not (deepEqual $known $value) -}}
+{{-           $_ := set $conflicts $key true -}}
+{{-         end -}}
+{{-       else -}}
+{{-         $_ := set $extraPodSpec $key (deepCopy $value) -}}
+{{-       end -}}
+{{-     end -}}
+{{-   end -}}
+{{-   range $key, $_ := $conflicts -}}
+{{-     $_ := unset $extraPodSpec $key -}}
+{{-   end -}}
+{{- end -}}
+{{- $extraPodSpec = omit $extraPodSpec "restartPolicy" "serviceAccountName" "automountServiceAccountToken" "imagePullSecrets" "initContainers" "containers" "volumes" "nodeSelector" "affinity" "topologySpreadConstraints" "tolerations" "priorityClassName" -}}
+{{- if $podSecurityContext -}}
+{{-   $extraPodSpec = omit $extraPodSpec "securityContext" -}}
+{{- end -}}
+{{- if eq (len $extraPodSpec) 0 -}}
+{{-   $extraPodSpec = .Nil -}}
+{{- end -}}
 {{- /* Volumes: When volume config of volumes in each type match, deduplicate, otherwise prefix with typename */ -}}
 {{- $volumes := list -}}
 {{- $volumesDict := dict -}}
@@ -1433,7 +1506,7 @@ Usage:
 {{- if eq (len $sidecars) 0 -}}
 {{-   $sidecars = .Nil -}}
 {{- end -}}
-{{- dict "ImagePullSecrets" $imagePullSecrets "NodeSelector" $nodeSelector "Affinity" $affinity "TopologySpreadConstraints" $topologySpreadConstraints "Tolerations" $tolerations "Containers" $containers "Sidecars" $sidecars "ExtraVolumes" $volumes | toYaml -}}
+{{- dict "ImagePullSecrets" $imagePullSecrets "NodeSelector" $nodeSelector "Affinity" $affinity "TopologySpreadConstraints" $topologySpreadConstraints "Tolerations" $tolerations "PodSecurityContext" $podSecurityContext "PriorityClassName" $priorityClassName "ExtraPodSpec" $extraPodSpec "Containers" $containers "Sidecars" $sidecars "ExtraVolumes" $volumes | toYaml -}}
 {{- end -}}
 
 {{/*
@@ -1514,19 +1587,6 @@ Usage:
 {{- $resourceName := .ResourceName -}}
 {{- $resourceEntry := get $resourceConfig $resourceName -}}
 {{ get (get $resourceEntry.types $typeName) "name" }}
-{{- end -}}
-
-{{- define "core-mw.redis" -}}
-  {{- printf "%s-redis" (include "ox-common.names.fullname" .) -}}
-{{- end -}}
-
-{{- define "core-mw.redis.hosts" -}}
-{{- $redisHosts := include "ox-common.redis.hosts" (dict "redis" .Values.redis "context" .) -}}
-{{- if empty $redisHosts -}}
-{{ printf "%s:6379" (include "core-mw.redis" . ) }}
-{{- else -}}
-{{ $redisHosts }}
-{{- end -}}
 {{- end -}}
 
 {{/*

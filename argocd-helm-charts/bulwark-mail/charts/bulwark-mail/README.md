@@ -60,7 +60,7 @@ With `sharedStore.enabled: true`, Bulwark keeps all state in an external Redis-p
 
 ## Image and security
 
-The chart uses `ghcr.io/bulwarkmail/webmail:1.22.2-always`. The `-always` tag is the deterministic upstream index for 1.22.2. The image supports linux/amd64 and linux/arm64.
+The chart uses `ghcr.io/bulwarkmail/webmail:1.24.0-always`. The `-always` tag is the deterministic upstream index for 1.24.0. The image supports linux/amd64 and linux/arm64.
 
 Defaults match the upstream image user:
 
@@ -72,6 +72,14 @@ Defaults match the upstream image user:
 - ServiceAccount token not mounted.
 
 ## Upgrade Notes
+
+Bulwark 1.23.0 requires Stalwart 1.0.3 or newer and updates plugin signing.
+1.24.0 fixes [GHSA-r8v3-4qf2-r9vw](https://github.com/bulwarkmail/webmail/security/advisories/GHSA-r8v3-4qf2-r9vw).
+Translation through MyMemory is removed. Configure LIBRETRANSLATE_URL through
+extraEnv to enable translation and permit its network destination if egress
+is restricted. Upgrade Bulwark before upgrading official plugins. Review
+[1.23.0](https://github.com/bulwarkmail/webmail/releases/tag/1.23.0) and
+[1.24.0](https://github.com/bulwarkmail/webmail/releases/tag/1.24.0).
 
 Bulwark 1.22.0 adds shared mailbox workflows and an internal JMAP URL.
 Version 1.22.1 strengthens OAuth-only sign-in and settings session

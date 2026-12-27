@@ -148,33 +148,26 @@ When using an AI Gateway, you don't need to specify `O2_AI_PROVIDER` as the gate
 
 **Deploy Envoy Gateway and AI Gateway**: For instructions on deploying Envoy Gateway with AI routing capabilities, rate limiting, and metrics blocking, see: [https://github.com/openobserve/o2-envoy-gateway](https://github.com/openobserve/o2-envoy-gateway)
 
-#### Internal Secret Between OpenObserve and O2 AI (optional)
+#### Internal Secret Between OpenObserve and O2 AI
 
-Set `auth.O2_AI_INTERNAL_SECRET` to make O2 AI accept incident root-cause-analysis (`sre-rca`) requests only from callers that present a shared secret:
+OpenObserve and O2 AI share one secret: O2 AI gets it as `O2_INTERNAL_API_SECRET` and every OpenObserve component as `O2_AI_INTERNAL_SECRET`. It authenticates OpenObserve's calls to O2 AI, such as incident root-cause analysis (`sre-rca`), and signs AI chat approvals. With `enterprise.o2ai.enabled: true` it is required: without it, newer O2 AI and OpenObserve Enterprise images start, log an error and refuse AI approvals and identity-bound AI actions.
+
+If `auth.O2_AI_INTERNAL_SECRET` is empty, `helm upgrade` generates a random value, stores it in the chart's Secret and keeps it on later upgrades. The chart generates it only when its Secret is already in the cluster, so a first `helm install` gets none until the next `helm upgrade`, and Helm prints a warning until a value exists. To choose the value yourself:
 
 ```yaml
 auth:
   O2_AI_INTERNAL_SECRET: "<random value, e.g. from: openssl rand -hex 32>"
 ```
 
-When set, the value is stored in the chart's Secret and the same value is given to both sides:
+With `helm template` or ArgoCD the chart cannot read the cluster, so it never generates the value (one generated there would change on every render and restart the pods on each sync): set `auth.O2_AI_INTERNAL_SECRET` explicitly.
 
-- the O2 AI container as `O2_INTERNAL_API_SECRET`: it rejects `sre-rca` requests with 401 unless the `x-o2-internal-secret` header matches
-- every OpenObserve component as `O2_AI_INTERNAL_SECRET`: it sends that header on `sre-rca` calls
+If `enterprise.o2ai.extraEnv` sets `O2_INTERNAL_API_SECRET`, the chart generates no new value (it keeps one it already stored): give OpenObserve the same value as `O2_AI_INTERNAL_SECRET` in the top-level `extraEnv`.
 
-This is opt-in and empty by default, in which case nothing is set on either side. Only enable it with an OpenObserve image that sends the `x-o2-internal-secret` header; an older image would get 401 from the agent and incident RCA would stop working. Once it is set, you can also make O2 AI refuse to start without the secret:
+OpenObserve sends the secret on `sre-rca` calls from v1.1.0; with an older image those calls get 401 from O2 AI.
 
-```yaml
-enterprise:
-  o2ai:
-    extraEnv:
-      - name: O2_REQUIRE_INTERNAL_SECRET
-        value: "true"
-```
+Setting or changing the value restarts O2 AI and the OpenObserve pods together, because each pod template carries a checksum of it, so both sides switch at the same time. With `externalSecret.enabled: true` the chart cannot see the value, so after adding or rotating the key run `kubectl rollout restart` on O2 AI and every OpenObserve workload, otherwise pods that started earlier keep the old value and their calls get 401.
 
-Setting or changing the value through `auth.O2_AI_INTERNAL_SECRET` restarts O2 AI and the OpenObserve pods together, because each pod template carries a checksum of it, so both sides switch at the same time. With `externalSecret.enabled: true` the chart cannot see the value, so after adding or rotating the key run `kubectl rollout restart` on O2 AI and every OpenObserve workload, otherwise pods that started earlier keep the old value and `sre-rca` calls get 401.
-
-With `externalSecret.enabled: true`, add an `O2_AI_INTERNAL_SECRET` key to your external secret instead; both sides pick it up from there, and nothing is set while the key is absent. `auth.O2_AI_INTERNAL_SECRET` is ignored in that mode.
+With `externalSecret.enabled: true`, add an `O2_AI_INTERNAL_SECRET` key to your external secret instead; both sides read it from there, the chart generates nothing, and while the key is missing O2 AI starts but refuses AI approvals and identity-bound AI actions. `auth.O2_AI_INTERNAL_SECRET` is ignored in that mode.
 
 #### Important Notes
 
@@ -218,6 +211,127 @@ enterprise:
     O2_SERVICE_STREAMS_ENABLED: "true"
     O2_SERVICE_STREAMS_SAMPLE_EVERY_NTH_STREAM: "5"
 ```
+
+### OpenFGA (permission checks)
+
+With `enterprise.openfga.enabled: true` the chart deploys OpenFGA, pinned to `openfga/openfga:v1.22.1`, with two replicas, a `PodDisruptionBudget` (`minAvailable: 1`), a surge-only rollout (`maxSurge: 1`, `maxUnavailable: 0`) and a preferred spread across nodes. OpenFGA is CPU-bound, so each pod requests 500m CPU and may burst to 2.
+
+```yaml
+enterprise:
+  openfga:
+    image:
+      tag: v1.22.1
+    listTestedTags: [v1.22.1]
+    replicas: 2
+    requestTimeoutMs: 5000        # OPENFGA_REQUEST_TIMEOUT=5000ms
+    listObjectsDeadlineMs: 5000   # OPENFGA_LIST_OBJECTS_DEADLINE=5000ms
+    datastore:
+      maxOpenConns: 30            # per replica
+      maxIdleConns: 10
+    caches:
+      checkQuery: false
+      checkIterator: false
+      cacheController: false
+resources:
+  openfga:
+    requests: { cpu: 500m, memory: 256Mi }
+    limits: { cpu: "2", memory: 1Gi }
+```
+
+| Value | Meaning |
+|---|---|
+| `requestTimeoutMs` | OpenFGA request timeout in milliseconds. Rendering fails below 3000, including 0. OpenObserve gets `O2_OPENFGA_REQUEST_TIMEOUT_MS` = this + 1000. |
+| `listObjectsDeadlineMs` | OpenFGA list deadline in milliseconds. Rendering fails below 3000 and above `requestTimeoutMs + 3000`, because OpenFGA refuses to start with such a value. |
+| `listTestedTags` | Image tags whose list behaviour was tested. Only for these does the chart declare `O2_OPENFGA_LIST_SERVER_DEADLINE_MS` = `min(requestTimeoutMs, listObjectsDeadlineMs)` to OpenObserve. The match is exact on the whole `image.tag` string: a digest-pinned tag such as `v1.22.1@sha256:...` must be listed with its digest. With any other tag OpenObserve keeps checking objects one by one. |
+| `datastore.maxOpenConns` | Postgres connections per replica. A rollout briefly adds one pod, so (`replicas` + 1) x `maxOpenConns` plus the OpenObserve pool must stay below Postgres `max_connections`. |
+| `resources.openfga` | Helm merges a partial override over the default requests and limits. Set both, or remove one with `null`, so requests never exceed limits. |
+| `caches.*` | OpenFGA server caches. They stay off: a cached answer can outlive a revoked permission by several seconds. |
+
+The declared list deadline must never be above the deadline the OpenFGA server really applies. A declaration above the real server deadline lets truncated lists through, so users can miss objects they are allowed to see. Change the two timeouts through these values, never by setting `OPENFGA_*` variables on the OpenFGA pod directly.
+
+**An OpenFGA the chart does not deploy.** To use an OpenFGA that runs elsewhere, such as the one OpenFGA of a [super cluster](#super-cluster), keep `enterprise.openfga.enabled: true` and set `enterprise.openfga.externalUrl` to its base URL, without a `/stores` suffix. The chart then deploys no OpenFGA and points OpenObserve at that URL:
+
+```yaml
+enterprise:
+  openfga:
+    enabled: true
+    externalUrl: http://openfga.example.internal:8080
+```
+
+The config map still declares `O2_OPENFGA_REQUEST_TIMEOUT_MS` and `O2_OPENFGA_LIST_SERVER_DEADLINE_MS` from `requestTimeoutMs`, `listObjectsDeadlineMs`, `image.tag` and `listTestedTags`, so these values must describe that server. When it is another release of this chart with the same values, leave them as they are. The chart checks the timeouts only for the OpenFGA it deploys. If you do not know its deadline, set `enterprise.openfga.listTestedTags: []`, so that the config map declares none and OpenObserve checks objects one by one.
+
+**Alerts.** `examples/alerts/openfga-authz.yaml` holds example Prometheus rules for permission-check failures, calls per request and Check latency. The chart does not install them. Test them with `promtool test rules examples/alerts/openfga-authz.test.yaml`.
+
+### Dex (single sign-on)
+
+With `enterprise.dex.enabled: true` the chart deploys Dex from `enterprise.dex.config` and configures OpenObserve to use it.
+
+- **A Dex the chart does not deploy.** Also set `enterprise.dex.external: true`. The chart then deploys no Dex, and OpenObserve uses the Dex at `enterprise.dex.config.issuer` with the client in `enterprise.dex.config.staticClients[0]`: its `id`, its `secret` and its first `redirectURIs` entry, which must be this installation's `/config/redirect` URL. That client must be registered with the other Dex, including this redirect URL. Set `enterprise.dex.parameters.O2_CALLBACK_URL` to this installation's `/web/cb` URL too, or after signing in users are sent to the default, `openobserve.example.com`. Helm replaces the whole `staticClients` list, so give the complete entry:
+
+  ```yaml
+  enterprise:
+    dex:
+      enabled: true
+      external: true
+      config:
+        issuer: https://dex.example.com/dex          # the issuer of the other Dex, exactly
+        staticClients:
+          - id: o2-client
+            secret: "<client secret registered with that Dex>"
+            redirectURIs:
+              - https://o2-eu1.example.com/config/redirect
+      parameters:
+        O2_CALLBACK_URL: https://o2-eu1.example.com/web/cb
+  ```
+
+  With `externalSecret.enabled: true`, put `O2_DEX_CLIENT_SECRET` in the external Secret and leave `secret` empty: with `external: true` the chart does not copy the client secret into the ConfigMap.
+- **Connector policy.** `enterprise.dex.connectorPolicy` sets `O2_DEX_CONNECTOR_POLICY` from a list, one entry per Dex connector, which the chart renders as JSON; a string is used as the JSON itself. When it is set, only the connectors it lists can sign users in. OpenObserve v1.3.0, this chart's default image, and later read it; v1.1.x and v1.2.x ignore it. The keys are described in [Connector policy](https://openobserve.ai/docs/administration/configuration/environment-variables/#connector-policy) in the OpenObserve environment variable reference. Read it before turning the policy on: it changes more than the keys you set. For example, claims from a listed connector no longer create organizations, and place users in `_meta` only with `may_grant_meta: true`.
+
+  ```yaml
+  enterprise:
+    dex:
+      connectorPolicy:
+        - id: ldap
+          max_role: editor
+  ```
+
+### Super cluster
+
+A super cluster joins OpenObserve Enterprise clusters, usually one per region, so that federated search can read all of them. Follow the [supercluster setup guide](https://openobserve.ai/docs/enterprise-setup/supercluster/): it turns the settings below on in steps, in an order that matters, so do not install a cluster with all of them at once. Once set up, each cluster's release holds:
+
+```yaml
+config:
+  ZO_CLUSTER_NAME: eu1                 # unique in the super cluster
+  ZO_NATS_PREFIX: eu1_                 # unique in the super cluster
+auth:
+  ZO_EXT_AUTH_SALT: "<the same value in every cluster>"
+enterprise:
+  parameters:
+    O2_SUPER_CLUSTER_ENABLED: "true"
+    O2_SUPER_CLUSTER_REGION: eu-west-1
+    O2_SUPER_CLUSTER_PUBLIC_ADDR: "<address of this cluster's querier gRPC load balancer>"
+    O2_SUPER_CLUSTER_PUBLIC_PORT: "5081"
+    O2_SUPER_CLUSTER_GRPC_TOKEN: "<the same value in every cluster>"
+  openfga:
+    externalUrl: "http://<OpenFGA of the cluster that runs it>:8080"   # in every cluster but that one
+```
+
+| Value | Meaning |
+|---|---|
+| `enterprise.parameters.O2_SUPER_CLUSTER_REGION` | The region shown in the **Region** selector of federated search. Several clusters can share a region. Left empty, OpenObserve uses `default`; name each region instead. |
+| `auth.ZO_EXT_AUTH_SALT` | Salt for credentials derived from user passwords, 16 to 48 bytes, in the chart Secret when set. Every cluster needs the same value. Set it before the first start: on an existing install it replaces the salt in use, and presigned links and other logins derived from that salt stop working. OpenObserve never stores this value, so keep it set. With `externalSecret.enabled: true`, put `ZO_EXT_AUTH_SALT` in that Secret instead. |
+| `enterprise.openfga.externalUrl` | Every cluster must use one OpenFGA. Deploy it in one cluster and point the others at it. See [OpenFGA](#openfga-permission-checks). Each permission check in the other clusters then crosses to that cluster: one per stream for a search, and one per stream, 16 at a time, when a user without an organization-wide grant lists streams. OpenObserve sets no timeout on these checks, so a slow link slows their requests and a stalled one holds them. Run OpenFGA in the cluster that serves most users. |
+| `enterprise.dex.external` | With SSO, one Dex can serve every cluster. Deploy it in one cluster, with an ingress that users' browsers and the other clusters reach, and list every cluster's `/config/redirect` URL in its `staticClients[0].redirectURIs`, its own first. Set `external: true` in the others. Set the same `enterprise.dex.connectorPolicy` in every cluster. See [Dex](#dex-single-sign-on). |
+
+With `externalSecret.enabled: true`, leave `O2_SUPER_CLUSTER_GRPC_TOKEN` empty here and put it in the external Secret: the chart otherwise copies it into the ConfigMap.
+
+An `extraEnv` entry, and a key of the same name in the external Secret, still win over all of these values. If an earlier release set them that way, such as `O2_SUPER_CLUSTER_REGION`, `O2_OPENFGA_BASE_URL` or `O2_DEX_ENABLED`, remove those entries when you move to the values above: a stale `O2_OPENFGA_BASE_URL` would silently override `externalUrl`. If that release also set `enterprise.openfga.enabled: false` or `enterprise.dex.enabled: false` to avoid deploying them, set them back to `true`, or RBAC and SSO turn off.
+
+The guide also covers what this README does not repeat:
+
+- the NATS gateways, the load balancers between the clusters, and the other settings that must differ between clusters;
+- `config.ZO_NATS_QUEUE_MAX_SIZE`: with the default, the queues super cluster mode adds fill the JetStream volume and OpenObserve pods fail at startup with `insufficient storage`;
+- security: traffic between the clusters is not encrypted, and the chart's OpenFGA accepts requests without a key, so anyone who reaches it can change permissions. Keep these ports on a private network and turn on OpenFGA's pre-shared key.
 
 ## Status page custom domains
 
