@@ -14,6 +14,9 @@ FTP, WebDAV and a data volume are on. Upstream has only SFTP and the web interfa
 
 ```yaml
 sftpgo:
+  config:
+    data_provider:
+      users_base_dir: /var/lib/sftpgo/users
   ftpd:
     enabled: false
   webdavd:
@@ -46,6 +49,9 @@ sftpgo:
           hosts:
             - files.example.com
 ```
+
+Only `/var/lib/sftpgo` is on the volume. With `users_base_dir`, new users get a home directory there. If you enter
+another path for a user, such as `/srv/sftpgo`, the uploads are lost when the pod is replaced.
 
 Set `storageClassName`. The default is an empty string, which means no storage class, and the volume stays `Pending`.
 

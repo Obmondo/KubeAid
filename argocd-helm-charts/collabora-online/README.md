@@ -34,7 +34,11 @@ collabora-online:
           - collabora.example.com
 ```
 
-The chart runs one replica. Everyone who edits the same document must reach the same pod, so to run
-more, turn on `reverseProxy.enabled` together with a higher `replicaCount`. It routes by document.
+The chart runs one replica. Everyone who edits the same document must reach the same pod. To run more, use the chart's
+proxy, which routes by document:
+
+1. Raise `replicaCount` and set `reverseProxy.enabled: true`.
+2. Move everything under `ingress` to `reverseProxy.ingress`, and remove `ingress`. If you leave it, the Ingress goes
+   past the proxy, and people in the same document can land on different pods.
 
 Prometheus monitoring is off. Turn it on with `prometheus.servicemonitor.enabled` and `prometheus.rules.enabled`.

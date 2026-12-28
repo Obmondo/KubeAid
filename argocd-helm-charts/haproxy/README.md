@@ -41,10 +41,11 @@ haproxy:
 
     frontend scheduler
       bind "${NODE_IP}:20259"
-      default_backend scheduler
+      default_backend scheduler-local
 
-    backend scheduler
+    backend scheduler-local
       server local 127.0.0.1:10259
 ```
 
-Keep the quotes in the `bind` line. HAProxy reads environment variables only inside double quotes.
+Give the frontend and the backend different names, or HAProxy refuses to start. Keep the quotes in the `bind` line:
+HAProxy reads environment variables only inside double quotes.

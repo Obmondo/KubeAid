@@ -48,10 +48,10 @@ Set `CP_ANALYTICS_SALT` before the first start. Without it the chart uses a fixe
 > [!CAUTION]
 > Uploaded media isn't stored on a volume by default, so it's lost when the pod restarts.
 
-To keep it, turn on the volume `castopod-media`. It needs a storage class that supports `ReadWriteMany`:
+To keep it, turn on the volume `castopod-media`. It needs a storage class that supports `ReadWriteMany`. Add this under
+`castopod` in the example above:
 
 ```yaml
-castopod:
   persistence:
     enabled: true
     storageClass: ceph-filesystem
@@ -60,5 +60,5 @@ castopod:
 
 The upstream chart then renders a claim with the same name, so Argo CD warns about a repeated resource.
 
-The database and Redis volumes are set with `externalMariadb.storage` (10Gi) and `externalRedis.storage` (2Gi). The chart
-makes no database backups.
+The sizes of the database and Redis volumes are in `externalMariadb.storage.size` (10Gi) and `externalRedis.storage`
+(2Gi). The chart makes no database backups.

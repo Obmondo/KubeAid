@@ -2,6 +2,9 @@
 
 OpsBridge connects Mattermost and Gitea. Install it if you use both and handle alerts in Mattermost.
 
+> [!NOTE]
+> The image is in Obmondo's private registry, `harbor.obmondo.com`. Without access to it, the pod can't start.
+
 ## Install
 
 [Add the Argo CD app](../Readme.md#add-an-app). The Deployment goes to the namespace in
@@ -16,7 +19,7 @@ OpsBridge connects Mattermost and Gitea. Install it if you use both and handle a
 
 ## Configuration
 
-Set all of these, the defaults are examples:
+Set all of these. The defaults are examples, except `mattermostUrl`: that one is Obmondo's own server.
 
 ```yaml
 opsbridge:

@@ -361,7 +361,7 @@ Upstream versions are in each `Chart.yaml`. To add a chart that isn't here, see
 | Chart | What it is |
 | --- | --- |
 | [buzz](./buzz/README.md) | Messaging for people and AI agents, on Nostr |
-| [calcom](./calcom/README.md) | Appointment booking |
+| [calcom](./calcom/README.md) | Appointment booking. The image is in Obmondo's private registry |
 | [dokuwiki](./dokuwiki/README.md) | Wiki. The upstream chart is deprecated |
 | [erpnext](./erpnext/Readme.md) | ERP |
 | [errbot](./errbot/README.md) | Chatbot that you extend in Python |
@@ -370,7 +370,7 @@ Upstream versions are in each `Chart.yaml`. To add a chart that isn't here, see
 | [mattermost-operator](./mattermost-operator/Readme.md) | Mattermost team chat |
 | [odoo](./odoo/Readme.md) | ERP |
 | [openolat](./openolat/README.md) | Learning management system |
-| [opsbridge](./opsbridge/README.md) | Connects Mattermost and Gitea |
+| [opsbridge](./opsbridge/README.md) | Connects Mattermost and Gitea. The image is in Obmondo's private registry |
 | [redmine](./redmine/README.md) | Project management and issue tracking |
 | [relate](./relate/README.md) | Courses and exams |
 | [twenty](./twenty/README.md) | CRM |

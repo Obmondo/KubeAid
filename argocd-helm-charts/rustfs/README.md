@@ -46,7 +46,9 @@ backupCleanup:
 Set the volume sizes before you install: the default is 256Mi, and the size in a StatefulSet can't be changed later.
 Each replica has four data volumes, so `dataStorageSize: 100Gi` takes 1600Gi in total.
 
-If a listed bucket also holds Velero backups, add their prefix to `backupCleanup.keepOnlyLatestVersion`. Velero still
-needs old objects there.
+> [!WARNING]
+> The cleanup deletes by age, and Velero still needs old objects. Give Velero a bucket of its own and don't list it.
+> If it shares a listed bucket, add its top-level folder to `backupCleanup.keepOnlyLatestVersion`, without a slash:
+> `velero`, not `velero/`. With the slash nothing matches, and the cleanup deletes backups that you still need.
 
 Apps in the cluster use `http://<release>-svc.<namespace>.svc.cluster.local:9000`.

@@ -25,8 +25,15 @@ friendica:
     MYSQL_HOST: friendica-mariadb
     MYSQL_DATABASE: friendica
     MYSQL_USER: friendica
-  secret:
-    MYSQL_PASSWORD: "<password-from-friendica-mariadb-user>"
+    MYSQL_PASSWORD_FILE: /run/secrets/mariadb/password
+  additionalVolumes:
+    - name: mariadb-user
+      secret:
+        secretName: friendica-mariadb-user
+  additionalVolumeMounts:
+    - name: mariadb-user
+      mountPath: /run/secrets/mariadb
+      readOnly: true
   persistence:
     config:
       enabled: true
@@ -37,7 +44,7 @@ friendica:
 Set all of these variables before the first start. If one is missing, Friendica shows its web installer to the first
 visitor.
 
-The chart can't read the password from a Secret, so it's visible in your kubeaid-config repository.
+Don't put the password in `friendica.secret`. That would leave it readable in your kubeaid-config repository.
 
 The chart doesn't run Friendica's
 [background tasks](https://github.com/friendica/docker#background-tasks), which send and fetch posts. Add a container

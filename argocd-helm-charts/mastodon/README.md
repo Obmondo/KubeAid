@@ -18,24 +18,12 @@ Mastodon also reads the key `redis-password` from a Secret named `mastodon-redis
 here has no password, so create the Secret with an empty value:
 
 ```bash
-kubectl create secret generic mastodon-redis -n mastodon --dry-run=client -o yaml --from-literal=redis-password=
+kubectl create secret generic mastodon-redis -n mastodon --from-literal=redis-password=
 ```
 
 Two jobs set up and migrate the database. Argo CD runs them before it creates the database, so the first sync would
-wait forever. Turn them off for the first sync:
-
-```yaml
-mastodon:
-  mastodon:
-    hooks:
-      dbPrepare:
-        enabled: false
-      dbMigrate:
-        enabled: false
-```
-
-Mastodon's pods fail until the database has its tables. When `mastodon-pgsql` is ready, remove these lines and sync
-again.
+wait forever. Turn them off for the first sync, with the `hooks` in the example below. Mastodon's pods fail until the
+database has its tables. When `mastodon-pgsql` is ready, remove `hooks` and sync again.
 
 ## Configuration
 
@@ -44,6 +32,11 @@ Mastodon's own settings go under `mastodon.mastodon`:
 ```yaml
 mastodon:
   mastodon:
+    hooks:                # only for the first sync
+      dbPrepare:
+        enabled: false
+      dbMigrate:
+        enabled: false
     local_domain: social.example.com
     secrets:
       existingSecret: mastodon-secrets

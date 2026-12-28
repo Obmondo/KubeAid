@@ -81,6 +81,7 @@ You get a folder with a `Chart.yaml`, an empty `values.yaml` and the vendored ch
    an example.
 4. Write a README: what the app is, what KubeAid adds, what has to be set, how to check it works.
 5. Add a line to the [chart list](../../argocd-helm-charts/Readme.md#charts).
+6. Add the chart to an area in [`labels.yml`](../../.github/workflows/labels.yml), or its pull requests get no area label.
 
 ## Check and send it
 

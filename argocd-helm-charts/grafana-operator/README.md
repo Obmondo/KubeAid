@@ -6,8 +6,8 @@ to manage other instances.
 
 ## Install
 
-[Add the Argo CD app](../Readme.md#add-an-app). The chart installs the operator and its CRDs, but no
-Grafana.
+[Add the Argo CD app](../Readme.md#add-an-app), and add `ServerSideApply=true` to its `syncOptions`: the `grafanas` CRD
+is too large for a normal apply. The chart installs the operator and its CRDs, but no Grafana.
 
 ## Configuration
 
