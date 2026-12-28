@@ -20,6 +20,8 @@ dokuwiki:
   dokuwikiUsername: admin
   dokuwikiEmail: admin@example.com
   dokuwikiWikiName: Example wiki
+  service:
+    type: ClusterIP
   ingress:
     hostname: wiki.example.com
     annotations:
@@ -29,6 +31,9 @@ dokuwiki:
 
 Always set `ingress.hostname`, the default isn't yours. It also sets the old
 `kubernetes.io/ingress.class` annotation to `traefik-cert-manager`; override it if your cluster has no such class.
+
+The Service is a `LoadBalancer` by default. In a cloud, that gives the wiki a public address of its own, next to the
+Ingress.
 
 ## Backup
 
