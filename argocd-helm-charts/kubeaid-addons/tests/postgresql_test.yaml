@@ -109,3 +109,16 @@ tests:
           path: spec.bootstrap.recovery.recoveryTarget
           value:
             targetTime: "2026-12-23T10:00:00Z"
+
+  - it: leaves the postgres user without a password by default
+    asserts:
+      - notExists:
+          path: spec.enableSuperuserAccess
+
+  - it: gives the postgres user a password when asked to
+    set:
+      global.postgresql.enableSuperuserAccess: true
+    asserts:
+      - equal:
+          path: spec.enableSuperuserAccess
+          value: true
