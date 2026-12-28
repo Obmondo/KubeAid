@@ -1,0 +1,68 @@
+suite: wazuh agent groups
+release:
+  name: wazuh
+  namespace: wazuh
+values:
+  - values-credentials.yaml
+tests:
+  # remoted runs as wazuh-manager and writes merged.mg into the group's directory. In a
+  # root-owned one it cannot, and the group's agents never start their modules.
+  - it: installs a group's files owned by wazuh-manager on the master
+    template: charts/wazuh/templates/manager/master/statefulset.yaml
+    set:
+      wazuh.wazuh.agentGroupConf:
+        - name: web
+          agent: |
+            <agent_config>
+            </agent_config>
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'install -d -o 101 -g 101 -m 0770 "/pvc-etc/shared/web"'
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'install -o 101 -g 101 -m 0660 "/chart-conf/web-agent.conf" "/pvc-etc/shared/web/agent.conf"'
+      - contains:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /chart-conf
+            readOnly: true
+      # The entrypoint copies this mount as root.
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /wazuh-config-mount/etc/shared/web/agent.conf
+            subPath: web-agent.conf
+            readOnly: true
+
+  - it: installs a group's files owned by wazuh-manager on the worker
+    template: charts/wazuh/templates/manager/worker/statefulset.yaml
+    set:
+      wazuh.wazuh.agentGroupConf:
+        - name: web
+          agent: |
+            <agent_config>
+            </agent_config>
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'install -d -o 101 -g 101 -m 0770 "/pvc-etc/shared/web"'
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'install -o 101 -g 101 -m 0660 "/chart-conf/web-agent.conf" "/pvc-etc/shared/web/agent.conf"'
+      - contains:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /chart-conf
+            readOnly: true
+      # The entrypoint copies this mount as root.
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /wazuh-config-mount/etc/shared/web/agent.conf
+            subPath: web-agent.conf
+            readOnly: true
