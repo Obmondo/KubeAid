@@ -35,9 +35,8 @@ redmine:
       cert-manager.io/cluster-issuer: letsencrypt-prod
 ```
 
-The top-level `postgresql` block is required, the chart doesn't render without it. Keep `enabled: false` for the two
-databases of the Bitnami chart: they are on by default, and then Redmine connects to a host that doesn't exist.
-The Service is a `LoadBalancer` by default.
+Keep `enabled: false` for the two databases of the Bitnami chart: they are on by default, and then Redmine connects to
+a host that doesn't exist. The Service is a `LoadBalancer` by default.
 
 ## Backup
 
