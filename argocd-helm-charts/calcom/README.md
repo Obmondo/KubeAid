@@ -3,6 +3,9 @@
 [Cal.com](https://cal.com) is a scheduling and booking app. This chart wraps
 [Obmondo's calcom chart](https://obmondo.github.io/calcom-helm/).
 
+> [!NOTE]
+> The image is in Obmondo's private registry, `harbor.obmondo.com`. Without access to it, the pod can't start.
+
 ## What KubeAid adds
 
 A CloudNativePG database named `calcom-pgsql`. The app reads its connection string from the `calcom-pgsql-app` Secret.
@@ -40,5 +43,6 @@ calcom:
 ```
 
 Sign-up is off by default (`NEXT_PUBLIC_DISABLE_SIGNUP` in `calcom.extraEnv`). Database backups are off. Turn them on
-under `global.postgresql.backups`, as described for [CloudNativePG](../cloudnative-pg/readme.md#backup-and-recovery). Set
-`schedule` too: it has six fields, the first is seconds, and the chart's own value runs every hour.
+under `global.postgresql.backups`, as described for
+[CloudNativePG](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons). Set `schedule` too: it has six
+fields, the first is seconds, and the chart's own value runs every hour.

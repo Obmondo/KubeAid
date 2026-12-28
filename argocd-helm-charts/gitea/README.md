@@ -26,6 +26,7 @@ gitea:
       passwordMode: initialOnlyNoReset
     config:
       server:
+        DOMAIN: git.example.com
         ROOT_URL: https://git.example.com
       cache:
         ADAPTER: redis
@@ -50,5 +51,11 @@ gitea:
 Always set the admin Secret. Without it the first admin gets the upstream chart's published password.
 Without `passwordMode`, Gitea sets the admin's password back to the one in the Secret at every start.
 
-The Ingress is off (`gitea.ingress`), and so are database backups (`global.postgresql.backups`). Repositories are in
-the `gitea-shared-storage` volume.
+Set `DOMAIN` as well as `ROOT_URL`. SSH clone addresses use it, and the chart's own value is `git.example.com`.
+
+The Ingress is off (`gitea.ingress`).
+
+Repositories are in the `gitea-shared-storage` volume. Database backups are off. `enabled: true` isn't enough to turn
+them on, they also need a bucket and credentials. Set every value listed for
+[CloudNativePG](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons), `schedule` too: it has six
+fields, the first is seconds, and the chart's own value runs every hour.

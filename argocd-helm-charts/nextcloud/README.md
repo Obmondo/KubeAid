@@ -43,5 +43,6 @@ To edit documents in the browser, add [Collabora Online](../collabora-online/).
 
 ## Backup
 
-Back up the database and the `nextcloud-nextcloud` volume together. Database backups are off, turn them on under
-`global.postgresql.backups`.
+Back up the database and the `nextcloud-nextcloud` volume together. Database backups are off. `enabled: true` isn't
+enough to turn them on, they also need a bucket, a schedule and credentials. Set every value listed for
+[CloudNativePG](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons).

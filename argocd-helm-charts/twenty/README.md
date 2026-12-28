@@ -44,5 +44,8 @@ To use a Redis of your own, set `externalRedis.enabled: false` at the top level 
 `externalRedis.storage` is the size of the Redis volume.
 
 `acme: true` would ask for an issuer named `letsencrypt-prod`. The first host in `ingress.hosts` is also the app's
-public URL. Files are in the `twenty-twenty-server` volume. Database backups are off, turn them on under
-`global.postgresql.backups`.
+public URL.
+
+Files are in the `twenty-twenty-server` volume. Database backups are off. `enabled: true` isn't enough to turn them on,
+they also need a bucket, a schedule and credentials. Set every value listed for
+[CloudNativePG](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons).

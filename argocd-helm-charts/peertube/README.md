@@ -30,6 +30,7 @@ peertube:
   ingress:
     annotations:
       kubernetes.io/ingress.class: traefik
+      cert-manager.io/cluster-issuer: letsencrypt-prod
     tls:
       - secretName: peertube-tls
         hosts:
@@ -42,4 +43,6 @@ makes up a new one on every render. Choose `serverName` before the first start.
 To use a Redis of your own, set `externalRedis.enabled: false` at the top level and `peertube.externalRedis.host`.
 `externalRedis.storage` is the size of the Redis volume.
 
-Videos are in the `peertube` volume. Database backups are off, turn them on under `global.postgresql.backups`.
+Videos are in the `peertube` volume. Database backups are off. `enabled: true` isn't enough to turn them on, they also
+need a bucket, a schedule and credentials. Set every value listed for
+[CloudNativePG](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons).

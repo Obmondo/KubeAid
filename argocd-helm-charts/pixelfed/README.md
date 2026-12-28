@@ -69,4 +69,6 @@ mail Secret, the chart ignores `mail.host` and `mail.port`, so they have to be i
 Set `database` and `owner`: the app expects `pixelfed`, but the database is named `app` without them. Registration is
 closed by default (`pixelfed.pixelfed.open_registration`).
 
-Photos are in the `pixelfed` volume. Database backups are off, turn them on under `global.postgresql.backups`.
+Photos are in the `pixelfed` volume. Database backups are off. `enabled: true` isn't enough to turn them on, they also
+need a bucket, a schedule and credentials. Set every value listed for
+[CloudNativePG](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons).
