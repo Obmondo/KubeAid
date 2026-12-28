@@ -128,9 +128,11 @@ spec:
               {{- if .Values.puppetserver.extraInitArgs }}
               {{- .Values.puppetserver.extraInitArgs | nindent 14 }}
               {{- end }}
+              {{- if eq .Values.puppetserver.persistence.data.enabled true }}
               mkdir -p /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/;
               touch /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/dropsonde;
               chown {{ include "puppetserver.ownership" $ }} -R /opt/puppetlabs/server/data/puppetserver/;
+              {{- end }}
           securityContext:
             runAsUser: 0
             runAsNonRoot: false

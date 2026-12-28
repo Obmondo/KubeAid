@@ -58,8 +58,10 @@ spec:
               mkdir -p /etc/puppetlabs/code/environments;
               mkdir -p /etc/puppetlabs/puppet/manifests;
               mkdir -p /etc/puppetlabs/code/r10k_cache;
+              {{- if eq .Values.puppetserver.persistence.data.enabled true }}
               mkdir -p /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/;
               touch /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/dropsonde;
+              {{- end }}
               {{- if or (.Values.hiera.eyaml.public_key) (.Values.hiera.eyaml.private_key) (.Values.hiera.eyaml.existingMap) (.Values.hiera.eyaml.existingSecret) }}
               echo "Copy eyaml config"
               cp /tmp/puppet/configmap/eyaml/*private_key.pkcs7.pem /etc/puppetlabs/puppet/eyaml/keys/;
@@ -67,8 +69,10 @@ spec:
               {{- end }}
               echo "Update files owner to {{ include "puppetserver.ownership" $ }} in /etc/puppetlabs/";
               chown -R {{ include "puppetserver.ownership" $ }} /etc/puppetlabs/ -v;
+              {{- if eq .Values.puppetserver.persistence.data.enabled true }}
               echo "Update files owner to {{ include "puppetserver.ownership" $ }} in /opt/puppetlabs/server/data/puppetserver/";
               chown -R {{ include "puppetserver.ownership" $ }} /opt/puppetlabs/server/data/puppetserver/ -v;
+              {{- end }}
               {{- if .Values.puppetserver.extraInitArgs }}
               {{- .Values.puppetserver.extraInitArgs | nindent 14 }}
               {{- end }}

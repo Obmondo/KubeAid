@@ -1,0 +1,25 @@
+suite: test puppetserver masters deployment
+templates:
+  - puppetserver-deployment-masters.yaml
+  - hiera-configmap.yaml
+  - r10k-code.configmap.yaml
+  - r10k-hiera.configmap.yaml
+  - update-crl-configmap.yaml
+release:
+  name: puppetserver
+  namespace: puppet
+tests:
+  - it: should not touch the server data directory in the init container by default
+    template: puppetserver-deployment-masters.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: /opt/puppetlabs/server/data/puppetserver
+  - it: should chown the server data volume if "puppetserver.persistence.data.enabled" is true
+    set:
+      puppetserver.persistence.data.enabled: true
+    template: puppetserver-deployment-masters.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: chown 999:999 -R /opt/puppetlabs/server/data/puppetserver/
