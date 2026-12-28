@@ -136,6 +136,11 @@ from the root of the repository.
 | Gatekeeper policies | `opa test ./argocd-helm-charts/gatekeeper/policies -v --v0-compatible` |
 | The monitoring, or the alert rules of a chart | [Monitoring tests](#monitoring-tests) |
 
+Install the tools you need: [Helm 3](https://helm.sh/docs/intro/install/),
+[yamllint](https://yamllint.readthedocs.io/en/stable/quickstart.html),
+[ShellCheck](https://github.com/koalaman/shellcheck#installing) and
+[OPA](https://www.openpolicyagent.org/docs#running-opa). helm-unittest and markdownlint run in Docker.
+
 `verify-helm-chart.sh` renders the chart with its default values. Charts that need values from the user are listed in
 `.helm-template-skip`, with the reason, and are skipped. Render those yourself with `helm template` and `-f`.
 
@@ -189,7 +194,8 @@ bash e2e/run.sh
 ```
 
 `e2e/run.sh` builds the manifests for a set of example clusters and takes a minute or two. If you changed a mixin, CI
-also checks and tests its rules with `promtool`, and lints it with `mixtool`:
+also checks and tests its rules with `promtool`, from the [Prometheus download](https://prometheus.io/download/), and
+lints it with [mixtool](https://github.com/monitoring-mixins/mixtool):
 
 ```sh
 cd build/kube-prometheus/mixins
