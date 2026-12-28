@@ -1,138 +1,82 @@
-# KubeAid Release Process
+# Release procedure
 
-This guide outlines the steps to update managed charts and publish a new release of KubeAid.
+For maintainers. A KubeAid release is a Git tag. Clusters pin that tag, so nothing reaches users until it exists.
 
-## Prerequisites
+You need push access to `master`, `git`, and two remotes: `origin` for GitHub and `gitea` for Obmondo's internal
+mirror.
 
-The following tools are required locally:
+## 1. Merge the chart updates
 
-- `bash`
-- `git`
-- `helm` (>= 3.8.0)
-- `yq` (Go version)
+Every Sunday the [Helm Repo Update](https://github.com/Obmondo/KubeAid/actions/workflows/update-helm-chart.yml)
+workflow updates all charts and opens a pull request, or updates the one that is still open. Review the diff and merge
+it. If the workflow fails, it opens an issue with the label `helm-repo-update-failure`.
 
-The repository must have the `origin` remote configured for pushing to GitHub, and a `gitea`
-remote configured for pushing to the internal Gitea mirror.
+To do the same by hand, run `./bin/manage-helm-chart.sh --update-all` and open a pull request with the branch it
+creates. See [Add or update a chart](./manage-helm-charts.md).
 
-## 1. Update Managed Helm Charts
+### On macOS
 
-The first step is to synchronize all managed Helm charts with their upstream sources. This script will update the charts
-and automatically switch you to a new branch for your Pull Request.
+The script needs Linux. Run it in a container, from the root of the repository:
 
-The branch starts from your local copy of `origin/master`, so fetch it first:
-
-```bash
-git fetch origin
+```sh
+docker run --rm -it -v "$PWD:/build" -w /build ubuntu:24.04 bash
 ```
 
-### Option A: Standard (Linux/Native)
+Inside the container:
 
-```bash
+```sh
+apt-get update && apt-get install -y git curl
+curl -fsSL "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_$(dpkg --print-architecture)" \
+  -o /usr/local/bin/yq && chmod +x /usr/local/bin/yq
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+git config --global --add safe.directory /build
+git config --global user.name '<your name>'
+git config --global user.email '<your email>'
 ./bin/manage-helm-chart.sh --update-all
 ```
 
-Example output:
+Commits made in the container aren't signed. The `linuxaid-agents` chart is reported as failed, because the container
+has no GitHub CLI; the other charts are still updated.
 
-```log
-Branch 'Helm_Update_20260119_MjA5NDkK' set up to track remote branch 'master' from 'origin'.
-Switched to a new branch 'Helm_Update_20260119_MjA5NDkK'
-Current KubeAid version: 23.0.0
-Helm chart argo-cd is already on version 9.2.4
-```
+## 2. Check the version
 
-### Option B: Docker Environment (macOS)
+`VERSION` holds the number of the next release, and the chart update has already raised it. Change it if something
+else you merged calls for more: a new major version when users have to do something by hand.
 
-The script requires Linux (GNU sed). For macOS users, use the provided Docker workflow.
+If the tag already exists, the release script stops.
 
-1. Start the Builder Container from the root of the repo:
+## 3. Tag the release
 
-   ```bash
-   docker run --rm -it -v $(pwd):/build -w /build ubuntu:24.04 bash
-   ```
+On an up-to-date `master` without local changes:
 
-2. Inside the container, install dependencies and run the update:
-
-   ```bash
-   apt-get update && apt-get install -y git curl
-   curl -L https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o /usr/bin/yq && chmod +x /usr/bin/yq
-   curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
-   chmod 700 get_helm.sh && ./get_helm.sh
-   ./bin/manage-helm-chart.sh --update-all
-   ```
-
-### Script Options
-
-| Option | Description | Default |
-| --- | --- | --- |
-| `--add-helm-chart NAME REPO_URL VERSION` | Add a new Helm chart | Requires all 3 args |
-| `--update-helm-chart CHART` | Update a specific Helm chart | Requires chart name |
-| `--update-all` | Update all Helm charts | false |
-| `--skip-charts CHARTS` | Comma-separated list of charts to skip | none |
-| `--chart-version VERSION` | Set chart version to update to | latest |
-| `-h, --help` | Show help message | |
-
-### Examples
-
-Update a specific chart:
-
-```bash
-./bin/manage-helm-chart.sh --update-helm-chart traefik
-```
-
-Update a specific chart to a specific version:
-
-```bash
-./bin/manage-helm-chart.sh --update-helm-chart traefik --chart-version 25.0.0
-```
-
-Update all charts but skip some:
-
-```bash
-./bin/manage-helm-chart.sh --update-all --skip-charts 'aws-efs-csi-driver,capi-cluster,grafana-operator,strimzi-kafka-operator'
-```
-
-Add a new chart:
-
-```bash
-./bin/manage-helm-chart.sh --add-helm-chart my-chart https://example.com/charts 1.2.3
-```
-
-## 2. Merge the Pull Request
-
-Review and merge the Helm chart update PR into `master`.
-
-## 3. Bump the VERSION File
-
-Update the `VERSION` file at the root of the repo with the new release version before running the release script.
-The release script reads this file to determine the new tag and will fail if the tag already exists.
-
-## 4. Publish a New Release
-
-Once the PR is merged and `VERSION` is updated, generate the release notes and tag the release:
-
-```bash
+```sh
+git switch master
 ./bin/release.sh
 ```
 
-Example output:
+The script:
 
-```log
-Generating release notes since 22.0.0..23.0.0
-Release notes generated: CHANGELOG.md
-[master 22bed5336] chore(release): update CHANGELOG and Release Notes for Kubeaid 23.0.0
-2 files changed, 178 insertions(+), 115 deletions(-)
-rewrite .release-notes.md (97%)
-```
+1. Pulls `origin master`, and stops if you are on another branch.
+2. Writes `.release-notes.md` and adds it to `CHANGELOG.md`, from the commits since the last tag. Commits are sorted
+   by their prefix: `feat`, `fix`, `chore`, and the chart updates by size.
+3. Commits both files and `VERSION`, and creates an annotated tag.
+4. Pushes `master` and the tag to `origin`, then to `gitea`.
 
-The script will:
+`./bin/release.sh <version>` uses that version instead of the one in `VERSION`, and writes it there.
 
-1. Verify you are on the `master` branch
-2. Pull the latest changes from `origin master`
-3. Categorize all commits since the last tag (features, bug fixes, chart updates, etc.)
-4. Generate `CHANGELOG.md` and `.release-notes.md`
-5. Commit the changelog and release notes
-6. Create an annotated git tag from the `VERSION` file
-7. Push the commit and tag to both **GitHub** (`origin`) and the internal **Gitea** mirror (`gitea`)
+> [!WARNING]
+> The script pushes without asking. There is no dry run.
 
-After the tag is pushed, GoReleaser CI workflows run automatically on both Gitea and GitHub to
-publish the release using the generated `.release-notes.md`.
+## 4. Check the result
+
+The tag starts the [release workflow](https://github.com/Obmondo/KubeAid/actions/workflows/release.yaml), on GitHub
+and on Gitea:
+
+- GoReleaser publishes the [release](https://github.com/Obmondo/KubeAid/releases) with the notes from
+  `.release-notes.md`.
+- `bin/publish-helm-chart.sh` pushes the charts listed in `.helm-charts-publish.yaml` to `ghcr.io/obmondo/charts`. A
+  chart whose version is already there is skipped, so raise the `version` in its `Chart.yaml` when you change it.
+
+Clusters move to the release when their `targetRevision` is changed. See
+[Update the KubeAid release of a cluster](../operations/update-kubeaid-argocd-apps.md).
