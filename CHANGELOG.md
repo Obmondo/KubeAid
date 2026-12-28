@@ -2,6 +2,53 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 42.2.0
+
+### Major Version Upgrades
+
+- ae337a793 Updated docker-mailserver from version 7.2.0 to 8.0.1
+
+### Minor Version Upgrades
+
+- ae337a793 Updated loki from version 22.6.0 to 22.8.0
+- ae337a793 Updated openobserve from version 1.1.15 to 1.3.0
+- ae337a793 Updated openobserve-collector from version 0.10.2 to 0.12.1
+- ae337a793 Updated traefik from version 43.3.1 to 43.4.0
+
+### Patch Version Upgrades
+
+- ae337a793 Updated argo-cd from version 10.20.9 to 10.20.14
+- ae337a793 Updated bulwark-mail from version 1.3.4 to 1.3.5
+- ae337a793 Updated erpnext from version 8.0.97 to 8.0.98
+- ae337a793 Updated haproxy from version 1.32.1 to 1.32.3
+- ae337a793 Updated homeassistant-operator from version 1.8.0 to 1.8.1
+- ae337a793 Updated keycloakx from version 7.4.0 to 7.4.1
+- ae337a793 Updated nextcloud from version 9.4.6 to 9.4.7
+- ae337a793 Updated appsuite from version 8.55.1643 to 8.55.1704
+- ae337a793 Updated sonarqube from version 2026.6.1000 to 2026.6.1001
+- ae337a793 Updated stalwart from version 1.1.5 to 1.1.6
+
+### Features
+
+- 30f8386bb feat(kubeaid-addons): add enableSuperuserAccess for pg_dumpall dumps
+- 26dfab608 feat(tetragon): alert on runtime detections, ship more curated policies
+
+### Bug Fixes
+
+- 9e2264071 fix(kubeaid-addons): update the logical backup image to 26.12.54
+- b677c8802 fix(opensearch): take snapshots with an image that can be pulled
+- 54d79b975 fix(kubeaid-addons): accept a retention like 30d for Postgres dumps
+- 86260b21a fix(kubeaid-addons): dump the app's own database by default
+
+### Configuration Changes
+
+- faa717247 chore(docker-mailserver): remove the chart and set the version to 42.2.0
+
+### Other Changes
+
+- f735aa20c docs(changelog): add the upgrade notes for 42.1.0
+- d67a4521a Keep infra metrics out of OpenObserve; move collector config to the wrapper
+
 ## KubeAid Release Version 42.1.0
 
 ### Before you upgrade
