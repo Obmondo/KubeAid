@@ -1,0 +1,45 @@
+# PeerTube
+
+[PeerTube](https://joinpeertube.org) is a video platform that federates with other servers.
+
+## What KubeAid adds
+
+- a CloudNativePG database, `peertube-pgsql`
+- a Redis instance, `peertube-redis`
+
+## Install
+
+[Add the Argo CD app](../Readme.md#add-an-app). The `cloudnative-pg` and `redis-operator` charts must be
+installed first. Create a Secret named `peertube-admin` with the key `password`. It's the first password of the `root`
+user.
+
+## Configuration
+
+```yaml
+peertube:
+  config:
+    serverName: video.example.com
+    secret: "<random-string>"
+    admin:
+      email: admin@example.com
+    mail:
+      hostname: smtp.example.com
+  extraConfig:
+    signup:
+      enabled: false
+  ingress:
+    annotations:
+      kubernetes.io/ingress.class: traefik
+    tls:
+      - secretName: peertube-tls
+        hosts:
+          - video.example.com
+```
+
+Sign-up is on by default, so turn it off if the server isn't for everyone. Set `secret` to a fixed value, or the chart
+makes up a new one on every render. Choose `serverName` before the first start.
+
+To use a Redis of your own, set `externalRedis.enabled: false` at the top level and `peertube.externalRedis.host`.
+`externalRedis.storage` is the size of the Redis volume.
+
+Videos are in the `peertube` volume. Database backups are off, turn them on under `global.postgresql.backups`.

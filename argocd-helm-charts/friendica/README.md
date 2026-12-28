@@ -1,0 +1,46 @@
+# Friendica
+
+[Friendica](https://friendi.ca) is a social network server that talks to other Fediverse servers.
+
+## What KubeAid adds
+
+A MariaDB database named `<release>-mariadb`, through the MariaDB operator. Its size, image and
+resources are under `externalMariadb`.
+
+## Install
+
+[Add the Argo CD app](../Readme.md#add-an-app). The `mariadb-operator` chart must be installed first.
+With the release name `friendica`, create the Secrets `friendica-mariadb-root` and `friendica-mariadb-user`, each with
+the key `password`.
+
+## Configuration
+
+The chart doesn't connect the app to the database. Set the variables yourself:
+
+```yaml
+friendica:
+  env:
+    FRIENDICA_URL: https://social.example.com
+    FRIENDICA_ADMIN_MAIL: admin@example.com
+    MYSQL_HOST: friendica-mariadb
+    MYSQL_DATABASE: friendica
+    MYSQL_USER: friendica
+  secret:
+    MYSQL_PASSWORD: "<password-from-friendica-mariadb-user>"
+  persistence:
+    config:
+      enabled: true
+      accessMode: ReadWriteOnce
+      size: 10Gi
+```
+
+Set all of these variables before the first start. If one is missing, Friendica shows its web installer to the first
+visitor.
+
+The chart can't read the password from a Secret, so it's visible in your kubeaid-config repository.
+
+The chart doesn't run Friendica's
+[background tasks](https://github.com/friendica/docker#background-tasks), which send and fetch posts. Add a container
+that runs `cron.sh` under `friendica.additionalContainers`, with the same image, variables and `config` volume.
+
+Ingress and persistence are off by default. Without persistence, `/var/www/html` is lost when the pod restarts.
