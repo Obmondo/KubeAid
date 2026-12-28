@@ -1,6 +1,6 @@
 # KubeAid Project - Software Bill of Materials (SBOM)
 
-**Date:** December 22, 2026
+**Date:** December 28, 2026
 
 ## Summary of Dependencies
 
@@ -12,6 +12,7 @@
 - azure-workload-identity-webhook
 - azuredisk-csi-driver
 - bulwark-mail
+- buzz
 - calcom
 - capi-cluster
 - castopod
@@ -37,6 +38,7 @@
 - filebeat
 - fluent-bit
 - friendica
+- funkwhale
 - garage
 - gatekeeper
 - gitea
@@ -67,6 +69,7 @@
 - kubelet-csr-approver
 - kubescape-operator
 - kyverno
+- lemmy
 - linuxaid-agents
 - linuxaid-security-exporter
 - localpv-provisioner
@@ -84,6 +87,7 @@
 - nextcloud
 - ntfy
 - obmondo-k8s-agent
+- odoo
 - openbao
 - opencost
 - opendesk-coturn
@@ -95,6 +99,7 @@
 - opentelemetry-operator
 - openvox
 - opsbridge
+- peertube
 - postgres-operator
 - prometheus-adapter
 - prometheus-linuxaid
@@ -122,6 +127,7 @@
 - traefik
 - traefik-forward-auth
 - trivy-operator
+- twenty
 - velero
 - version-checker
 - vuls-dictionary
@@ -133,19 +139,19 @@
 ### alloy
 
 - **Images:**
-  - docker.io/grafana/alloy:v1.22.0
+  - docker.io/grafana/alloy:v1.23.0
   - quay.io/prometheus-operator/prometheus-config-reloader:v0.94.2@sha256:a1897c67478bc23434534e91ad3855280771196b1daf17144db9dbcb655bef71
 
 ### argo-cd
 
 - **Images:**
   - ecr-public.aws.com/docker/library/redis:8.6.4-alpine
-  - quay.io/argoproj/argocd:v3.6.6
+  - quay.io/argoproj/argocd:v3.6.7
 
 ### argocd-image-updater
 
 - **Images:**
-  - quay.io/argoprojlabs/argocd-image-updater:v1.5.0
+  - quay.io/argoprojlabs/argocd-image-updater:v1.5.1
 
 ### aws-ebs-csi-driver
 
@@ -161,10 +167,10 @@
 ### aws-efs-csi-driver
 
 - **Images:**
-  - public.ecr.aws/csi-components/csi-node-driver-registrar:v2.18.0-eksbuild.6
-  - public.ecr.aws/csi-components/csi-provisioner:v6.4.0-eksbuild.6
-  - public.ecr.aws/csi-components/livenessprobe:v2.20.0-eksbuild.6
-  - public.ecr.aws/efs-csi-driver/amazon/aws-efs-csi-driver:v4.0.0
+  - public.ecr.aws/csi-components/csi-node-driver-registrar:v2.18.1-eksbuild.1
+  - public.ecr.aws/csi-components/csi-provisioner:v6.4.1-eksbuild.1
+  - public.ecr.aws/csi-components/livenessprobe:v2.20.1-eksbuild.1
+  - public.ecr.aws/efs-csi-driver/amazon/aws-efs-csi-driver:v4.0.1
 
 ### azure-workload-identity-webhook
 
@@ -190,6 +196,14 @@
   - quay.io/opstree/redis-sentinel:v8.10.1
   - quay.io/opstree/redis:v8.10.1
 
+### buzz
+
+- **Images:**
+  - ghcr.io/block/buzz:0.3.0
+  - postgres:16-alpine
+  - quay.io/opstree/redis-exporter:v1.44.0
+  - quay.io/opstree/redis:v7.2.6
+
 ### calcom
 
 - **Images:**
@@ -213,8 +227,8 @@
 ### ccm-azure
 
 - **Images:**
-  - mcr.microsoft.com/oss/v2/kubernetes/azure-cloud-controller-manager:v1.36.11
-  - mcr.microsoft.com/oss/v2/kubernetes/azure-cloud-node-manager:v1.36.11
+  - mcr.microsoft.com/oss/v2/kubernetes/azure-cloud-controller-manager:v1.36.12
+  - mcr.microsoft.com/oss/v2/kubernetes/azure-cloud-node-manager:v1.36.12
 
 ### ccm-hetzner
 
@@ -229,20 +243,20 @@
 ### cert-manager
 
 - **Images:**
-  - quay.io/jetstack/cert-manager-cainjector:v1.21.3
-  - quay.io/jetstack/cert-manager-controller:v1.21.3
-  - quay.io/jetstack/cert-manager-startupapicheck:v1.21.3
-  - quay.io/jetstack/cert-manager-webhook:v1.21.3
+  - quay.io/jetstack/cert-manager-cainjector:v1.22.0
+  - quay.io/jetstack/cert-manager-controller:v1.22.0
+  - quay.io/jetstack/cert-manager-startupapicheck:v1.22.0
+  - quay.io/jetstack/cert-manager-webhook:v1.22.0
 
 ### cilium
 
 - **Images:**
-  - quay.io/cilium/cilium-envoy:v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359@sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7
-  - quay.io/cilium/cilium:v1.20.5@sha256:aa72499f075ad729947ea91b026218aceba24f1a8e4534bf36b8368c7c561526
-  - quay.io/cilium/hubble-relay:v1.20.5@sha256:d0b3f5b944adc4a79f82ac51bcdc2d723b734c2c97872d8551626ad48b3c5538
-  - quay.io/cilium/hubble-ui-backend:v0.13.6@sha256:83b3fc763f3d49948c306bf49b08277383e195904b9ca5c0c0022b2112628787
-  - quay.io/cilium/hubble-ui:v0.13.6@sha256:049a80a03585c043d0c3121bdc518c72b0fd42bae07e4bcce0fdb8f1e88041d0
-  - quay.io/cilium/operator-generic:v1.20.5@sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4
+  - quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411
+  - quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7
+  - quay.io/cilium/hubble-relay:v1.20.6@sha256:7fbe96cdbc3662a598a8dfb3e547f877822402a108b617d757041d0f1a0166b6
+  - quay.io/cilium/hubble-ui-backend:v0.13.7@sha256:e47a10fb74ee01ac6230895dafb2f180558fbfc4ff3cc0409e767ee995525b0f
+  - quay.io/cilium/hubble-ui:v0.13.7@sha256:1773bca237e3fc3d922b50f6d0e40ef17f8eca3fe5cd1abc6620eef88a640346
+  - quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c
 
 ### ciso-assistant
 
@@ -264,7 +278,7 @@
 ### collabora-online
 
 - **Images:**
-  - docker.io/collabora/code:26.04.6.2.1
+  - docker.io/collabora/code:26.04.7.1.1
 
 ### crossplane
 
@@ -283,7 +297,7 @@
 - **Images:**
   - busybox
   - docker.io/valkey/valkey:7.2
-  - frappe/erpnext:v16.63.0
+  - frappe/erpnext:v16.64.1
   - mariadb:11.6.2-noble
   - quay.io/opstree/redis-exporter:v1.44.0
   - quay.io/opstree/redis:v7.2.6
@@ -313,13 +327,22 @@
 
 - **Images:**
   - busybox:latest
-  - cr.fluentbit.io/fluent/fluent-bit:5.2.1
+  - cr.fluentbit.io/fluent/fluent-bit:5.2.2
 
 ### friendica
 
 - **Images:**
   - friendica:2024.12
   - mariadb:11.6.2-noble
+
+### funkwhale
+
+- **Images:**
+  - busybox
+  - docker.io/funkwhale/api:2.0.18
+  - docker.io/funkwhale/front:2.0.18
+  - quay.io/opstree/redis-exporter:v1.44.0
+  - quay.io/opstree/redis:v7.2.6
 
 ### garage
 
@@ -351,7 +374,7 @@
 ### gitlab-runner
 
 - **Images:**
-  - registry.gitlab.com/gitlab-org/gitlab-runner:alpine-v19.6.2
+  - registry.gitlab.com/gitlab-org/gitlab-runner:alpine-v19.7.0
 
 ### goalerts
 
@@ -401,7 +424,7 @@
 ### haproxy
 
 - **Images:**
-  - docker.io/haproxytech/haproxy-alpine:3.5.0
+  - docker.io/haproxytech/haproxy-alpine:3.5.2
 
 ### harbor
 
@@ -429,7 +452,7 @@
 ### homeassistant-operator
 
 - **Images:**
-  - ghcr.io/przemekhys/homeassistant-operator:1.7.2
+  - ghcr.io/przemekhys/homeassistant-operator:1.8.1
 
 ### ingress-nginx
 
@@ -445,15 +468,15 @@
 ### keda
 
 - **Images:**
-  - ghcr.io/kedacore/keda-admission-webhooks:2.21.1
-  - ghcr.io/kedacore/keda-metrics-apiserver:2.21.1
-  - ghcr.io/kedacore/keda:2.21.1
+  - ghcr.io/kedacore/keda-admission-webhooks:2.21.2
+  - ghcr.io/kedacore/keda-metrics-apiserver:2.21.2
+  - ghcr.io/kedacore/keda:2.21.2
 
 ### keycloakx
 
 - **Images:**
   - docker.io/busybox:1.37
-  - ghcr.io/obmondo/postgres-logical-backup:26.10.0
+  - ghcr.io/obmondo/postgres-logical-backup:26.12.54-s3
   - quay.io/keycloak/keycloak:26.8.3
 
 ### kserve
@@ -472,7 +495,7 @@
 ### kubeaid-agent
 
 - **Images:**
-  - docker.io/curlimages/curl:8.14.1
+  - docker.io/curlimages/curl:8.24.0
   - ghcr.io/obmondo/kubeaid-agent:v1.2.1
 
 ### kubeaid-backup-exporter
@@ -488,7 +511,7 @@
 ### kubearmor
 
 - **Images:**
-  - docker.io/kubearmor/kubearmor-operator:v1.7.7
+  - docker.io/kubearmor/kubearmor-operator:v1.7.8
 
 ### kubelet-csr-approver
 
@@ -500,11 +523,11 @@
 
 - **Images:**
   - quay.io/kubescape/kubescape-ops-tool:0.2.0-r1
-  - quay.io/kubescape/kubescape:v4.0.20
-  - quay.io/kubescape/kubevuln:v0.3.578
-  - quay.io/kubescape/node-agent:v0.3.310
-  - quay.io/kubescape/operator:v0.2.209
-  - quay.io/kubescape/storage:v0.0.382
+  - quay.io/kubescape/kubescape:v4.0.23
+  - quay.io/kubescape/kubevuln:v0.3.615
+  - quay.io/kubescape/node-agent:v0.3.474
+  - quay.io/kubescape/operator:v0.2.307
+  - quay.io/kubescape/storage:v0.0.451
 
 ### kyverno
 
@@ -516,6 +539,15 @@
   - reg.kyverno.io/kyverno/kyverno:v1.20.0
   - reg.kyverno.io/kyverno/kyvernopre:v1.20.0
   - reg.kyverno.io/kyverno/reports-controller:v1.20.0
+
+### lemmy
+
+- **Images:**
+  - busybox
+  - docker.io/asonix/pictrs:0.4.0-beta.19
+  - docker.io/dessalines/lemmy-ui:0.19.22
+  - docker.io/dessalines/lemmy:0.19.22
+  - nginx:1-alpine
 
 ### linuxaid-agents
 
@@ -587,13 +619,13 @@
 ### netbird
 
 - **Images:**
-  - coturn/coturn:4.14.0
-  - ghcr.io/obmondo/postgres-logical-backup:26.10.0
-  - mikefarah/yq:4.53.6
-  - netbirdio/dashboard:v2.90.9
-  - netbirdio/management:0.76.1
-  - netbirdio/relay:0.76.1
-  - netbirdio/signal:0.76.1
+  - coturn/coturn:4.19.2-alpine
+  - ghcr.io/obmondo/postgres-logical-backup:26.12.54-s3
+  - mikefarah/yq:4.55.1
+  - netbirdio/dashboard:v2.104.0
+  - netbirdio/management:0.86.0
+  - netbirdio/relay:0.86.0
+  - netbirdio/signal:0.86.0
 
 ### netbird-operator
 
@@ -603,7 +635,7 @@
 ### nextcloud
 
 - **Images:**
-  - docker.io/library/nextcloud:35.0.3-apache
+  - docker.io/library/nextcloud:35.0.4-apache
   - quay.io/opstree/redis-exporter:v1.44.0
   - quay.io/opstree/redis:v7.2.6
 
@@ -618,17 +650,22 @@
 - **Images:**
   - ghcr.io/obmondo/obmondo-k8s-agent:v1.1.6
 
+### odoo
+
+- **Images:**
+  - docker.io/odoo:19.0
+
 ### openbao
 
 - **Images:**
   - docker.io/hashicorp/vault-k8s:1.7.6
-  - quay.io/openbao/openbao:2.7.3
+  - quay.io/openbao/openbao:2.7.4
 
 ### opencost
 
 - **Images:**
-  - ghcr.io/opencost/opencost-ui:1.121.5@sha256:ead6e6dc09c84b34aeb850dfeef84dca9410c9d85fe980d2359a66a14ccde809
-  - ghcr.io/opencost/opencost:1.121.5@sha256:29e7becb7b04b935d85031c7fb43bb3731b53899b3f05353c83c5850619ade3e
+  - ghcr.io/opencost/opencost-ui:1.122.0@sha256:18a87fb496cd854f35d0d20ae0d0aec11645759afcc712747a4fcdbe2bb26efc
+  - ghcr.io/opencost/opencost:1.122.0@sha256:8e8f5ef74550f15878689de8ed57bafa3205e1a11e2f8c8b71f8f14b17ee65a1
 
 ### opendesk-coturn
 
@@ -644,11 +681,10 @@
   - natsio/nats-box:0.19.7
   - natsio/nats-server-config-reloader:0.23.0
   - natsio/prometheus-nats-exporter:0.20.1
-  - o2cr.ai/openobserve/openobserve-enterprise:v1.1.2
+  - o2cr.ai/openobserve/openobserve-enterprise:v1.3.0
   - o2cr.ai/openobserve/report-server:v0.11.4
-  - openfga/openfga:latest
+  - openfga/openfga:v1.22.1
   - public.ecr.aws/docker/library/busybox:1.36.1
-  - registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.15.0
 
 ### openolat
 
@@ -676,7 +712,7 @@
 - **Images:**
   - busybox:latest
   - ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.165.0
-  - otel/opentelemetry-collector-k8s:0.166.0
+  - otel/opentelemetry-collector-k8s:0.167.0
 
 ### openvox
 
@@ -694,6 +730,15 @@
 
 - **Images:**
   - harbor.obmondo.com/obmondo/opsbridge:v1.0.0
+
+### peertube
+
+- **Images:**
+  - busybox
+  - chocobozzz/peertube:v8.3.2
+  - docker.io/library/busybox
+  - quay.io/opstree/redis-exporter:v1.44.0
+  - quay.io/opstree/redis:v7.2.6
 
 ### postgres-operator
 
@@ -716,7 +761,7 @@
 ### qdrant
 
 - **Images:**
-  - docker.io/qdrant/qdrant:v1.20.3
+  - docker.io/qdrant/qdrant:v1.21.0
   - registry.suse.com/bci/bci-base:latest
 
 ### rabbitmq-operator
@@ -728,7 +773,7 @@
 ### redis-operator
 
 - **Images:**
-  - quay.io/opstree/redis-operator:v0.28.0
+  - quay.io/opstree/redis-operator:v0.28.1
 
 ### redmine
 
@@ -749,7 +794,7 @@
 ### rook-ceph
 
 - **Images:**
-  - docker.io/rook/ceph:v1.21.4
+  - docker.io/rook/ceph:v1.21.5
   - quay.io/ceph/ceph:v20.2.5
   - quay.io/cephcsi/ceph-csi-operator:v1.1.0
 
@@ -761,7 +806,7 @@
 ### seaweedfs
 
 - **Images:**
-  - chrislusf/seaweedfs:4.57
+  - chrislusf/seaweedfs:4.59
 
 ### sftpgo
 
@@ -803,25 +848,25 @@
   - alpine/curl:latest
   - busybox:latest
   - cr.smallstep.com/smallstep/step-ca-bootstrap:latest
-  - cr.smallstep.com/smallstep/step-ca:0.30.2
-  - cr.step.sm/smallstep/step-issuer:0.11.0
+  - cr.smallstep.com/smallstep/step-ca:0.31.0
+  - cr.step.sm/smallstep/step-issuer:0.12.1
   - quay.io/jetstack/trust-manager:v0.26.0
   - quay.io/jetstack/trust-pkg-debian-trixie:20250419-deb13u1.1
 
 ### strimzi-kafka-operator
 
 - **Images:**
-  - quay.io/strimzi/operator:1.3.1
+  - quay.io/strimzi/operator:1.4.0
 
 ### teleport-cluster
 
 - **Images:**
-  - public.ecr.aws/gravitational/teleport-distroless:19.0.3
+  - public.ecr.aws/gravitational/teleport-distroless:19.1.0
 
 ### teleport-kube-agent
 
 - **Images:**
-  - public.ecr.aws/gravitational/teleport-distroless:19.0.3
+  - public.ecr.aws/gravitational/teleport-distroless:19.1.0
 
 ### tetragon
 
@@ -838,7 +883,7 @@
 ### traefik
 
 - **Images:**
-  - docker.io/traefik:v3.8.1
+  - docker.io/traefik:v3.8.3
 
 ### traefik-forward-auth
 
@@ -853,10 +898,18 @@
   - mirror.gcr.io/aquasec/trivy-operator:0.37.0
   - mirror.gcr.io/aquasec/trivy:0.77.0
 
+### twenty
+
+- **Images:**
+  - postgres:16-alpine
+  - quay.io/opstree/redis-exporter:v1.44.0
+  - quay.io/opstree/redis:v7.2.6
+  - twentycrm/twenty:v2.8.3
+
 ### velero
 
 - **Images:**
-  - docker.io/velero/velero:v1.18.2
+  - docker.io/velero/velero:v1.18.5
 
 ### version-checker
 
