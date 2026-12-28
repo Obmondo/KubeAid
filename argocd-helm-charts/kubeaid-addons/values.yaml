@@ -102,6 +102,11 @@ global:
     # -- Database owner created during initdb
     owner: app
 
+    # -- Give the postgres superuser a password, which CNPG stores in the Secret
+    # <instanceName>-pgsql-superuser. Needed for logical backups with pg_dumpall.
+    # Turning it off again removes the password and the Secret.
+    enableSuperuserAccess: false
+
     # -- SQL run inside the application database right after initdb, for
     # extensions an app needs (CREATE EXTENSION requires superuser, so the
     # app cannot do it itself). Only runs on a fresh bootstrap.
@@ -148,7 +153,18 @@ global:
       # secretName: ""      # Kubernetes Secret holding cloud credentials
 
     # -- Logical backup configuration that uses ghcr.io/obmondo/postgres-logical-backup.
-    # Dumps are written to <bucket>/cnpg/<scope>/logical_backups/.
+    # Dumps are written to <bucket>/cnpg/<s3bucketscopesuffix>/logical_backups/.
+    # The suffix defaults to instanceName, so each database has its own folder.
+    #
+    # The job dumps the app's database with pg_dump, as its owner. The owner may
+    # not read the roles, which pg_dumpall needs. To dump every database and the
+    # roles, turn on enableSuperuserAccess above and set:
+    #   user: postgres
+    #   secretName: <instanceName>-pgsql-superuser
+    # pg_dumpall is then the default. `usePgDump` overrides that choice.
+    #
+    # `retention` (S3 only) is an age such as 30d, "30 days" or "4 weeks". Older
+    # dumps are deleted, except the last one. Without it every dump is kept.
     logicalbackup:
       enabled: false
 
