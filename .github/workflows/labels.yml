@@ -92,7 +92,10 @@ jobs:
               if [ -n "$area" ]; then labels+=("$area"); fi
             done
           else
-            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files" --jq '.[] | "\(.changes) \(.filename)"')
+            # A file name can contain a line break. Keep each file on one line: the arithmetic below would run commands
+            # from a name that starts a line of its own.
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files" \
+              --jq '.[] | "\(.changes) \(.filename | gsub("[\r\n]"; " "))"')
             # only <pattern>: every changed file matches it.
             only() { ! cut -d' ' -f2- <<<"$files" | grep -qvE "$1"; }
             if only '\.(md|svg|png|gif)$|^docs/'; then labels+=(documentation); fi
