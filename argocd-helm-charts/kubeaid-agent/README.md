@@ -170,9 +170,16 @@ service window handling, no reboot. The agent stops at the first failed node.
 
 The agent never cordons, drains or reboots. A node that needs a reboot after its update shows up as
 `kubeaid_agent_node_update_reboot_required == 1` and as `KubeAidNodeRebootRequired` after 24 h. Both
-clear once the node has rebooted (its boot ID changed). To retry a failed node, remove its
-`kubeaid.io/node-update` annotation; the agent replaces the failed Job, which is why its Role may
-delete Jobs.
+clear once the node has rebooted (its boot ID changed). A node that is not Ready or is cordoned is left
+out and shows up as `kubeaid_agent_node_update_skipped == 1`.
+
+The agent records the progress in the ConfigMap `kubeaid-agent-node-update`, one key per node. To retry
+a failed node, remove its key. The agent then replaces the failed Job:
+
+```sh
+kubectl -n <release namespace> patch configmap kubeaid-agent-node-update --type merge \
+  -p '{"data":{"<node>":null}}'
+```
 
 Before enabling:
 
@@ -186,9 +193,13 @@ Before enabling:
 - The kyverno Job quota is 100 per namespace. The agent keeps one Job per node for 24 h, so raise
   `overrides.<ns>.resourceQuota.jobs` on clusters with close to 100 nodes.
 
-The chart then adds a ClusterRole (nodes `get list patch`, events `create patch`), a Role in the release
-namespace (jobs `create get delete`, pods `get list`), the Job service account (no bindings, no token) and the
-two alerts below.
+This gives the agent `list` on nodes. In the release namespace it gives `create` and `delete` on Jobs,
+`list` on pods, and `get` and `patch` on the ConfigMap above. The agent cannot change a node object.
+
+A privileged Job is root on its node, and RBAC cannot limit what a Job contains. So the chart also
+installs a ValidatingAdmissionPolicy (Kubernetes 1.30 or later): the agent can create only the update
+Job, with `jobImage` and `jobServiceAccount` from the values. That service account has no bindings and
+no token.
 
 ## Alerting
 

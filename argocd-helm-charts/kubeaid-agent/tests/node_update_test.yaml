@@ -1,18 +1,27 @@
 suite: node update
 templates:
-  - templates/rbac-node-update.yaml
-  - templates/serviceaccount-node-update.yaml
   - templates/configmap.yaml
+  - templates/configmap-node-update.yaml
   - templates/prometheusrule.yaml
+  - templates/rbac-cluster-read.yaml
+  - templates/role-node-update.yaml
+  - templates/rolebinding-node-update.yaml
+  - templates/serviceaccount-node-update.yaml
+  - templates/validatingadmissionpolicy-node-update.yaml
+  - templates/validatingadmissionpolicybinding-node-update.yaml
 release:
   name: kubeaid-agent
   namespace: obmondo
 
 tests:
-  - it: renders no node-update RBAC or service account by default
+  - it: renders no node-update objects by default
     templates:
-      - templates/rbac-node-update.yaml
+      - templates/configmap-node-update.yaml
+      - templates/role-node-update.yaml
+      - templates/rolebinding-node-update.yaml
       - templates/serviceaccount-node-update.yaml
+      - templates/validatingadmissionpolicy-node-update.yaml
+      - templates/validatingadmissionpolicybinding-node-update.yaml
     asserts:
       - hasDocuments:
           count: 0
@@ -31,16 +40,28 @@ tests:
           path: spec.groups[*].rules[*].alert
           pattern: KubeAidNode
 
+  - it: gives the agent no access to nodes by default
+    template: templates/rbac-cluster-read.yaml
+    documentSelector:
+      path: kind
+      value: ClusterRole
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            resources: ["nodes"]
+          any: true
+
   - it: refuses to render when enabled without a job image
-    template: templates/rbac-node-update.yaml
+    template: templates/validatingadmissionpolicy-node-update.yaml
     set:
       appConfig.nodeUpdate.enabled: true
     asserts:
       - failedTemplate:
           errorPattern: appConfig.nodeUpdate.jobImage
 
-  - it: grants node read/annotate and events, but no eviction, delete or exec
-    template: templates/rbac-node-update.yaml
+  - it: lets the agent list nodes when enabled
+    template: templates/rbac-cluster-read.yaml
     set:
       appConfig.nodeUpdate.enabled: true
       appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
@@ -53,44 +74,136 @@ tests:
           content:
             apiGroups: [""]
             resources: ["nodes"]
-            verbs: ["get", "list", "patch"]
-      - contains:
-          path: rules
-          content:
-            apiGroups: [""]
-            resources: ["events"]
-            verbs: ["create", "patch"]
-      - notMatchRegex:
-          path: rules[*].resources[*]
-          pattern: "eviction|exec"
-      - notMatchRegex:
-          path: rules[*].verbs[*]
-          pattern: "^delete"
+            verbs: ["list"]
 
-  - it: lets the agent create, read and replace Jobs and read their pods in its own namespace only
-    template: templates/rbac-node-update.yaml
+  - it: keeps the cluster-wide access of the agent read-only
+    template: templates/rbac-cluster-read.yaml
     set:
       appConfig.nodeUpdate.enabled: true
       appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
     documentSelector:
       path: kind
-      value: Role
+      value: ClusterRole
+    asserts:
+      - matchRegex:
+          path: rules[*].verbs[*]
+          pattern: ^(get|list)$
+
+  - it: lets the agent change only Jobs and its progress ConfigMap, in its own namespace
+    template: templates/role-node-update.yaml
+    set:
+      appConfig.nodeUpdate.enabled: true
+      appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
     asserts:
       - equal:
           path: metadata.namespace
           value: obmondo
-      - contains:
+      - equal:
           path: rules
-          content:
-            apiGroups: ["batch"]
-            resources: ["jobs"]
-            verbs: ["create", "get", "delete"]
+          value:
+            - apiGroups: ["batch"]
+              resources: ["jobs"]
+              verbs: ["create", "delete"]
+            - apiGroups: [""]
+              resources: ["pods"]
+              verbs: ["list"]
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              resourceNames: ["kubeaid-agent-node-update"]
+              verbs: ["get", "patch"]
+
+  - it: binds the node-update Role to the agent
+    template: templates/rolebinding-node-update.yaml
+    set:
+      appConfig.nodeUpdate.enabled: true
+      appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: obmondo
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: kubeaid-agent
+              namespace: obmondo
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: kubeaid-agent-node-update
+
+  - it: creates the progress ConfigMap without data
+    template: templates/configmap-node-update.yaml
+    set:
+      appConfig.nodeUpdate.enabled: true
+      appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: obmondo
+      - notExists:
+          path: data
+
+  - it: keeps the ConfigMap name that the agent looks for, whatever the release is called
+    template: templates/configmap-node-update.yaml
+    set:
+      fullnameOverride: demo-agent
+      appConfig.nodeUpdate.enabled: true
+      appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: kubeaid-agent-node-update
+
+  - it: checks every Job that the agent's service account creates
+    template: templates/validatingadmissionpolicy-node-update.yaml
+    set:
+      fullnameOverride: demo-agent
+      appConfig.nodeUpdate.enabled: true
+      appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
+    asserts:
+      - equal:
+          path: spec.matchConstraints.resourceRules
+          value:
+            - apiGroups: ["batch"]
+              apiVersions: ["v1"]
+              operations: ["CREATE"]
+              resources: ["jobs"]
+      - equal:
+          path: spec.matchConditions[0].expression
+          value: request.userInfo.username == "system:serviceaccount:obmondo:demo-agent"
+
+  - it: accepts only the configured job image and service account
+    template: templates/validatingadmissionpolicy-node-update.yaml
+    set:
+      appConfig.nodeUpdate.enabled: true
+      appConfig.nodeUpdate.jobImage: registry.example.com/team/linuxaid-cli:v1.13.0
+      appConfig.nodeUpdate.jobServiceAccount: node-updater
+    asserts:
       - contains:
-          path: rules
+          path: spec.validations
           content:
-            apiGroups: [""]
-            resources: ["pods"]
-            verbs: ["get", "list"]
+            expression: variables.container.image == "registry.example.com/team/linuxaid-cli:v1.13.0"
+          any: true
+      - contains:
+          path: spec.validations
+          content:
+            expression: variables.pod.serviceAccountName == "node-updater"
+          any: true
+
+  - it: denies the Jobs that the policy does not accept
+    template: templates/validatingadmissionpolicybinding-node-update.yaml
+    set:
+      appConfig.nodeUpdate.enabled: true
+      appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
+    asserts:
+      - equal:
+          path: spec
+          value:
+            policyName: kubeaid-agent-node-update
+            validationActions: ["Deny"]
 
   - it: names the Job service account after appConfig.nodeUpdate.jobServiceAccount, without a token
     template: templates/serviceaccount-node-update.yaml
@@ -147,3 +260,13 @@ tests:
           content:
             alert: KubeAidNodeRebootRequired
           any: true
+
+  - it: names the ConfigMap to clear in the failed-update alert
+    template: templates/prometheusrule.yaml
+    set:
+      appConfig.nodeUpdate.enabled: true
+      appConfig.nodeUpdate.jobImage: ghcr.io/obmondo/linuxaid-cli:v1.12.0
+    asserts:
+      - matchRegex:
+          path: spec.groups[?(@.name == "kubeaid-node-update")].rules[0].annotations.description
+          pattern: ConfigMap obmondo/kubeaid-agent-node-update

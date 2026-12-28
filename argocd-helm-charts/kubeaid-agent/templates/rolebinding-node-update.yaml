@@ -1,0 +1,17 @@
+{{- if .Values.appConfig.nodeUpdate.enabled }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "kubeaid-agent.fullname" . }}-node-update
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubeaid-agent.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kubeaid-agent.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "kubeaid-agent.fullname" . }}-node-update
+{{- end }}

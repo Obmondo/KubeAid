@@ -59,11 +59,19 @@ rules:
     verbs: ["get", "list"]
 
   # Job is read to reach its owning CronJob, both for their pod templates.
+  # The node update reads its own Jobs until they finish (nodeupdate/jobs.go).
   - apiGroups: ["batch"]
     resources:
       - jobs
       - cronjobs
     verbs: ["get"]
+  {{- if .Values.appConfig.nodeUpdate.enabled }}
+
+  # The node update plans its run from the nodes (nodeupdate/handler.go).
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["list"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

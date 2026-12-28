@@ -31,7 +31,7 @@ spec:
         - alert: KubeAidNodeUpdateFailed
           annotations:
             summary: OS package update failed on node **{{ "{{ $labels.node }}" }}** of **{{ "{{ $labels.certname }}" }}**
-            description: kubeaid-agent stopped the node package update at node **{{ "{{ $labels.node }}" }}**; the remaining nodes were not updated. Check the node's NodeUpdateFailed event and the update Job's logs, then remove the kubeaid.io/node-update annotation from the node to retry.
+            description: kubeaid-agent stopped the node package update at node **{{ "{{ $labels.node }}" }}**; the remaining nodes were not updated. The error is in the node's entry of the ConfigMap {{ .Release.Namespace }}/kubeaid-agent-node-update and in the update Job's logs. Remove the entry to retry the node.
           expr: max by (certname, node) (kubeaid_agent_node_update_status) == 2
           labels:
             alert_id: KubeAidNodeUpdateFailed
