@@ -34,41 +34,43 @@ jobs:
         run: |
           labels=()
 
-          # area_of <chart>: add new charts here.
+          # area_of <chart>: add new charts here, with the short name people use in an issue if it differs.
           area_of() {
             case $1 in
               kubeaid-agent | linuxaid-agents | obmondo-k8s-agent | openvox)
                 echo 'area: agents' ;;
               bulwark-mail | buzz | calcom | castopod | collabora-online | dokuwiki | erpnext | errbot | friendica | \
                 funkwhale | gitea | gitea-actions | gitlab-runner | gpu-operator | hami | harbor | \
-                homeassistant-operator | kserve | lemmy | mail | mastodon | matomo | mattermost-operator | \
-                nextcloud | odoo | open-xchange | opendesk | opendesk-coturn | openolat | opsbridge | peertube | \
-                pixelfed | redmine | relate | sftpgo | sonarqube | spegel | stalwart | twenty | whoami)
+                homeassistant-operator | kserve | lemmy | mail | mastodon | matomo | mattermost | \
+                mattermost-operator | nextcloud | odoo | open-xchange | opendesk | opendesk-coturn | openolat | \
+                opsbridge | peertube | pixelfed | redmine | relate | sftpgo | sonarqube | spegel | \
+                stalwart | twenty | whoami)
                 echo 'area: apps' ;;
-              argo-cd | argocd-image-updater)
+              argo-cd | argocd | argocd-image-updater)
                 echo 'area: argocd' ;;
               azure-workload-identity-webhook | capi-cluster | ccm-aws | ccm-azure | ccm-hetzner | \
                 cluster-api-operator | cluster-autoscaler | crossplane | crossplane-compositions | \
                 hcloud-fip-controller | hetzner-robot | keda | kube2iam | kubelet-csr-approver | metal3)
                 echo 'area: cluster' ;;
-              cloudnative-pg | everest | kubeaid-addons | mariadb-operator | mongodb-kubernetes | \
-                postgres-operator | qdrant | rabbitmq-operator | redis-operator | strimzi-kafka-operator)
+              cloudnative-pg | cnpg | everest | kafka | kubeaid-addons | mariadb | mariadb-operator | mongodb | \
+                mongodb-kubernetes | postgres | postgres-operator | postgresql | qdrant | rabbitmq | \
+                rabbitmq-operator | redis | redis-operator | strimzi-kafka-operator)
                 echo 'area: databases' ;;
-              alloy | cerebro | filebeat | fluent-bit | goalerts | grafana-operator | graylog | k8s-event-logger | \
-                kube-prometheus | loki | metrics-server | mimir | ntfy | opencost | openobserve | opensearch | \
-                opensearch-dashboards | opensearch-operator | opentelemetry-operator | prometheus-adapter | \
-                prometheus-linuxaid | smartmon-exporter)
+              alertmanager | alloy | cerebro | filebeat | fluent-bit | goalerts | grafana | grafana-operator | \
+                graylog | k8s-event-logger | kube-prometheus | loki | metrics-server | mimir | ntfy | opencost | \
+                openobserve | opensearch | opensearch-dashboards | opensearch-operator | opentelemetry | \
+                opentelemetry-operator | prometheus | prometheus-adapter | prometheus-linuxaid | smartmon-exporter)
                 echo 'area: monitoring' ;;
               cert-manager | cilium | coredns | egress-node-labeller | external-dns | haproxy | ingress-nginx | \
                 metallb | netbird | netbird-operator | network-policies | tigera-operator | traefik)
                 echo 'area: networking' ;;
-              ciso-assistant | gatekeeper | keycloakx | kubeaid-security-config | \
+              ciso-assistant | gatekeeper | keycloak | keycloakx | kubeaid-security-config | \
                 kubeaid-security-exporter | kubearmor | kubescape-operator | kyverno | \
-                linuxaid-security-exporter | openbao | reloader | sealed-secrets | step-ca | teleport-cluster | \
-                teleport-kube-agent | tetragon | traefik-forward-auth | trivy-operator | version-checker | \
-                vuls-dictionary | wazuh)
+                linuxaid-security-exporter | openbao | reloader | sealed-secrets | step-ca | teleport | \
+                teleport-cluster | teleport-kube-agent | tetragon | traefik-forward-auth | trivy | trivy-operator | \
+                version-checker | vuls-dictionary | wazuh)
                 echo 'area: security' ;;
-              aws-ebs-csi-driver | aws-efs-csi-driver | azuredisk-csi-driver | etcd-backup | garage | \
+              aws-ebs-csi-driver | aws-efs-csi-driver | azuredisk-csi-driver | ceph | etcd-backup | garage | \
                 hcloud-csi-driver | kubeaid-backup-exporter | kubeaid-custom-azure | localpv-provisioner | \
                 rook-ceph | rustfs | seaweedfs | snapshot-controller | velero | zfs-localpv)
                 echo 'area: storage' ;;
@@ -87,9 +89,14 @@ jobs:
               'Monitoring and alerts') labels+=("area: monitoring") ;;
               Documentation) labels+=(documentation) ;;
             esac
+            # "Cert Manager" is the chart cert-manager, so also try every two words together.
+            previous=''
             for word in $(field 'Chart or page' | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9-' '\n'); do
-              area=$(area_of "$word")
-              if [ -n "$area" ]; then labels+=("$area"); fi
+              for name in "$word" "$previous-$word"; do
+                area=$(area_of "$name")
+                if [ -n "$area" ]; then labels+=("$area"); fi
+              done
+              previous=$word
             done
           else
             # A file name can contain a line break. Keep each file on one line: the arithmetic below would run commands
