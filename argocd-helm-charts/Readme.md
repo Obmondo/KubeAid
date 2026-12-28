@@ -102,6 +102,7 @@ Never put a password in a values file. Seal it and save it as
 `k8s/<cluster>/sealed-secrets/<namespace>/<name>.yaml`:
 
 ```sh
+mkdir -p k8s/<cluster>/sealed-secrets/<namespace>
 kubectl create secret generic <name> --namespace <namespace> \
   --from-literal=password='<password>' --dry-run=client -o yaml |
   kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \

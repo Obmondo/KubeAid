@@ -10,15 +10,20 @@
 ## Install
 
 [Add the Argo CD app](../Readme.md#add-an-app). The `cloudnative-pg` and `redis-operator` charts must be
-installed first. Create a Secret named `mastodon-secrets` with the keys `SECRET_KEY_BASE`, `OTP_SECRET`,
-`VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`, `ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY`,
-`ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY` and `ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT`.
+installed first. [Seal a Secret](../Readme.md#3-add-secrets-if-the-app-needs-any) named `mastodon-secrets` in the
+namespace `mastodon`, with the keys `SECRET_KEY_BASE`, `OTP_SECRET`, `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`,
+`ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY`, `ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY` and
+`ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT`.
 
 Mastodon also reads the key `redis-password` from a Secret named `mastodon-redis`, which nothing creates. The Redis
-here has no password, so create the Secret with an empty value:
+here has no password, so seal one with an empty value:
 
 ```bash
-kubectl create secret generic mastodon-redis -n mastodon --from-literal=redis-password=
+mkdir -p k8s/<cluster>/sealed-secrets/mastodon
+kubectl create secret generic mastodon-redis --namespace mastodon \
+  --from-literal=redis-password= --dry-run=client -o yaml |
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+    --format yaml > k8s/<cluster>/sealed-secrets/mastodon/mastodon-redis.yaml
 ```
 
 Two jobs set up and migrate the database. Argo CD runs them before it creates the database, so the first sync would
