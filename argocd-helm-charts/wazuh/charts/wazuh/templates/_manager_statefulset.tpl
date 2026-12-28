@@ -6,6 +6,8 @@ Follows wazuh/wazuh-kubernetes v5.0.0 (wazuh-master-sts.yaml, wazuh-worker-sts.y
 - the manager lives in /var/wazuh-manager and its configuration in /etc/wazuh-manager;
 - an init container seeds /etc/wazuh-manager and /var/wazuh-manager/data on an empty claim,
   and installs the TLS files as regular files root:wazuh-manager 0640;
+- the same init container installs the agent group files (wazuh.agentGroupConf) owned by
+  wazuh-manager, as the image ships shared/default: remoted writes merged.mg next to them;
 - no fsGroup: the manager refuses a group-writable configuration directory;
 - credentials come from the environment, which the credential resolver reads first
   and the entrypoint unsets once they are stored.
@@ -21,6 +23,11 @@ Follows wazuh/wazuh-kubernetes v5.0.0 (wazuh-master-sts.yaml, wazuh-worker-sts.y
 {{- include "wazuh.requireRoot" (list (printf "wazuh.%s.securityContext" $type) $v.securityContext) }}
 {{- if $root.Values.wazuh.syslog_enable }}
 {{- fail "wazuh.syslog_enable: Wazuh 5.0 has no syslog listener in the manager (remote takes https and legacy agents only)" }}
+{{- end }}
+{{- range $root.Values.wazuh.agentGroupConf }}
+{{- if not (regexMatch "^[A-Za-z0-9._-]+$" (toString .name)) }}
+{{- fail (printf "wazuh.agentGroupConf: group name %q may only contain letters, digits, '.', '_' and '-'" (toString .name)) }}
+{{- end }}
 {{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -159,6 +166,16 @@ spec:
               if [ -z "$(ls -A /pvc-data)" ]; then
                 cp -a /var/wazuh-manager/data/. /pvc-data/
               fi
+              {{- with $root.Values.wazuh.agentGroupConf }}
+              # Agent groups: remoted runs as wazuh-manager and writes merged.mg into each group
+              # directory, so they get the owner and modes the image gives shared/default
+              # (wazuh-manager 0770, agent.conf 0660); a copy through /wazuh-config-mount is made
+              # by root and leaves them root-owned. Installed on every start: the ConfigMap wins.
+              {{- range . }}
+              install -d -o 101 -g 101 -m 0770 "/pvc-etc/shared/{{ .name }}"
+              install -o 101 -g 101 -m 0660 "/chart-conf/{{ .name }}-agent.conf" "/pvc-etc/shared/{{ .name }}/agent.conf"
+              {{- end }}
+              {{- end }}
               # Trust material as regular files, root:wazuh-manager 0640, as the manager
               # requires. One chart CA signs the manager and the indexer certificates.
               {{- if and (eq $type "master") $root.Values.wazuh.manager.enrollmentPassword }}
@@ -191,6 +208,11 @@ spec:
             - name: {{ $name }}
               mountPath: /pvc-data
               subPath: wazuh/var/wazuh-manager/data
+            {{- if $root.Values.wazuh.agentGroupConf }}
+            - name: config
+              mountPath: /chart-conf
+              readOnly: true
+            {{- end }}
             - name: manager-tls-raw
               mountPath: /certs-raw
               readOnly: true
@@ -236,12 +258,6 @@ spec:
               mountPath: /wazuh-config-mount/etc/wazuh-manager.conf
               subPath: {{ $type }}.conf
               readOnly: true
-            {{- range $root.Values.wazuh.agentGroupConf }}
-            - name: config
-              mountPath: /wazuh-config-mount/etc/shared/{{ .name }}/agent.conf
-              subPath: {{ .name }}-agent.conf
-              readOnly: true
-            {{- end }}
             # Persistent data (permanent_data.env of the 5.0 image, plus data/)
             - name: {{ $name }}
               mountPath: /etc/wazuh-manager
