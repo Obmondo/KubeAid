@@ -33,3 +33,27 @@ groups:
       annotations:
         summary: "No offsite {{ $labels.backup }} backup from **{{ $labels.certname }}** for {{ $value | humanizeDuration }}"
         description: "The last successful offsite copy of the {{ $labels.backup }} backup on **{{ $labels.certname }}** was {{ $value | humanizeDuration }} ago. Check `systemctl list-timers {{ $labels.backup }}-backup.timer` and `journalctl -u {{ $labels.backup }}-backup.service`."
+
+  # Written by the LinuxAid database backup script (common::backup::db::pgsql)
+  # after each run, one series per database. A run that fails sets
+  # last_run_success to 0; a backup that stops running at all leaves the old
+  # values in place, which the age check catches. Backups run daily and a big
+  # database takes hours to dump, hence 28h.
+  - name: monitor::system::backup::db
+    rules:
+    - alert: monitor::system::backup::db
+      expr: |
+        (
+          time() - linuxaid_db_backup_last_success_timestamp_seconds > 28 * 3600
+          or
+          linuxaid_db_backup_last_run_success == 0
+        )
+        and
+        on(certname) obmondo_monitoring{alert_id="monitor::system::backup::db"} > 0
+      for: 10m
+      labels:
+        severity: critical
+        alert_id: monitor::system::backup::db
+      annotations:
+        summary: "No good backup of database {{ $labels.database }} on **{{ $labels.certname }}**"
+        description: "The last backup of database {{ $labels.database }} on **{{ $labels.certname }}** failed, or there has been no successful one for 28 hours. Check that the daily job in `/etc/cron.d` still runs, that the dump directory has free space, and that the database server is up. Old dumps are kept while a backup fails."
