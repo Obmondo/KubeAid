@@ -55,5 +55,8 @@ postgres-operator:
     logical_backup_cronjob_environment_secret: <secret>   # AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
 ```
 
-This applies to every database of the operator. Attached files are in the `redmine` volume. That volume isn't in the
-dump, so back it up with Velero.
+This applies to every database of the operator. The Secret must be in the namespace of each database. For Redmine
+that is the app's own. Where it's missing, the operator makes no backup job. Uploads ask for server-side encryption
+with `AES256`. If your store doesn't support that, set `logical_backup_s3_sse: ""` too.
+
+Attached files are in the `redmine` volume. That volume isn't in the dump, so back it up with Velero.

@@ -42,7 +42,11 @@ friendica:
 ```
 
 Set all of these variables before the first start. If one is missing, Friendica shows its web installer to the first
-visitor.
+visitor. The same happens if the first start is cut short, for example because the database isn't ready yet. So set
+`friendica.replicas: 0` for the first sync. When the MariaDB resource `friendica-mariadb` is ready, remove it and sync
+again.
+
+If you see the installer anyway, delete the `config` volume and let the pod start again.
 
 Don't put the password in `friendica.secret`. That would leave it readable in your kubeaid-config repository.
 

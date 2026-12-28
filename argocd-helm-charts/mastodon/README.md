@@ -25,6 +25,9 @@ Two jobs set up and migrate the database. Argo CD runs them before it creates th
 wait forever. Turn them off for the first sync, with the `hooks` in the example below. Mastodon's pods fail until the
 database has its tables. When `mastodon-pgsql` is ready, remove `hooks` and sync again.
 
+After that, set `mastodon.mastodon.hooks.dbPrepare.enabled: false` and keep it. Otherwise Argo CD runs that job before
+every sync. At an upgrade it would then also run the migrations that must wait until the new version is up.
+
 ## Configuration
 
 Mastodon's own settings go under `mastodon.mastodon`:

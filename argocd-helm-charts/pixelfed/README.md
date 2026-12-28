@@ -66,8 +66,9 @@ pixelfed:
 Without the key names under `externalDatabase` and `externalValkey`, the pod refers to Secrets that don't exist. With a
 mail Secret, the chart ignores `mail.host` and `mail.port`, so they have to be in the Secret.
 
-Set `database` and `owner`: the app expects `pixelfed`, but the database is named `app` without them. Registration is
-closed by default (`pixelfed.pixelfed.open_registration`).
+Without `database` and `owner`, the database and its user are named `app`.
+
+Registration is closed by default (`pixelfed.pixelfed.open_registration`).
 
 Photos are in the `pixelfed` volume. Database backups are off. `enabled: true` isn't enough to turn them on, they also
 need a bucket, a schedule and credentials. Set every value listed for

@@ -34,7 +34,8 @@ The Ingress always serves `serverName`. `ingress.hosts` takes more names, as a l
 Choose `serverName` before the first start. Other servers know yours by that name.
 
 The chart makes up the admin password. Read it right after the first sync, because Argo CD renders a new one each
-time. That also changes the API key for images, and restarts the Lemmy pod after each sync:
+time. That also changes the API key for images, and restarts the Lemmy pod after each sync. The `lemmy-pictrs` pod
+keeps the old key, so purging images fails until you restart it too:
 
 ```bash
 kubectl get secret -n <namespace> lemmy -o jsonpath='{.data.admin_password}' | base64 -d

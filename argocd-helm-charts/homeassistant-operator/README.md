@@ -19,6 +19,8 @@ homeassistant-operator:
     - home-assistant
 ```
 
+Create these namespaces before you sync. The chart puts a `RoleBinding` in each one.
+
 Then create a `HomeAssistant` resource. The upstream documentation has examples, and this command lists the fields:
 
 ```bash

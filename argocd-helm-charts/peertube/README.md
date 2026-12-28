@@ -10,8 +10,12 @@
 ## Install
 
 [Add the Argo CD app](../Readme.md#add-an-app). The `cloudnative-pg` and `redis-operator` charts must be
-installed first. Create a Secret named `peertube-admin` with the key `password`. It's the first password of the `root`
-user.
+installed first. Create two Secrets:
+
+| Secret | Key |
+| --- | --- |
+| `peertube-admin` | `password`: the first password of the `root` user |
+| `peertube-secret` | `secret`: a long random string |
 
 ## Configuration
 
@@ -19,11 +23,17 @@ user.
 peertube:
   config:
     serverName: video.example.com
-    secret: "<random-string>"
+    secret: unused
     admin:
       email: admin@example.com
     mail:
       hostname: smtp.example.com
+  extraEnv:
+    - name: PEERTUBE_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: peertube-secret
+          key: secret
   extraConfig:
     signup:
       enabled: false
@@ -37,8 +47,11 @@ peertube:
           - video.example.com
 ```
 
-Sign-up is on by default, so turn it off if the server isn't for everyone. Set `secret` to a fixed value, or the chart
-makes up a new one on every render. Choose `serverName` before the first start.
+Sign-up is on by default, so turn it off if the server isn't for everyone. Choose
+`serverName` before the first start.
+
+PeerTube uses the key from the Secret. `config.secret` still needs a fixed value, or the chart makes up a new one on
+every render.
 
 To use a Redis of your own, set `externalRedis.enabled: false` at the top level and `peertube.externalRedis.host`.
 `externalRedis.storage` is the size of the Redis volume.

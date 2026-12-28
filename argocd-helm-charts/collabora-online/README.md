@@ -41,4 +41,6 @@ proxy, which routes by document:
 2. Move everything under `ingress` to `reverseProxy.ingress`, and remove `ingress`. If you leave it, the Ingress goes
    past the proxy, and people in the same document can land on different pods.
 
-Prometheus monitoring is off. Turn it on with `prometheus.servicemonitor.enabled` and `prometheus.rules.enabled`.
+Prometheus monitoring is off. Turn it on with `prometheus.servicemonitor.enabled` and `prometheus.rules.enabled`. The
+rules need at least one label in `prometheus.rules.additionalLabels`, such as `app: collabora`. Without one the chart
+doesn't render.

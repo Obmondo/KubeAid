@@ -10,8 +10,8 @@
 ## Install
 
 [Add the Argo CD app](../Readme.md#add-an-app). The `mariadb-operator` and `redis-operator` charts must
-be installed first. Use the release name `castopod`, because the Secret and Redis names below depend on it. Create
-these Secrets:
+be installed first. Use the release name `castopod`, because the app looks for its Redis and its media volume under that
+name. Create these Secrets:
 
 | Secret | Keys |
 | --- | --- |

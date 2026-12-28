@@ -42,8 +42,13 @@ funkwhale:
         secretKeyRef:
           name: funkwhale-django
           key: DJANGO_SECRET_KEY
+  persistence:
+    accessMode: ReadWriteMany
+    storageClass: ceph-filesystem
   ingress:
     host: music.example.com
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
     tls:
       - secretName: funkwhale-tls
         hosts:
@@ -55,6 +60,10 @@ funkwhale:
 Funkwhale uses the key from the Secret. `djangoSecret` still needs a fixed value: if it's empty, Argo CD renders a new
 one each time and restarts the pods.
 
-Music files are in the `funkwhale` volume. Database backups are off. `enabled: true` isn't enough to turn them on, they
+Music files are in the `funkwhale` volume, which the app and its worker share. By default it is `ReadWriteOnce`. If they
+then run on different nodes, one of them can't start. Choose a storage class that supports `ReadWriteMany` before the
+first sync. On a cluster with one node, leave `persistence` out.
+
+Database backups are off. `enabled: true` isn't enough to turn them on, they
 also need a bucket, a schedule and credentials. Set every value listed for
 [CloudNativePG](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons).
