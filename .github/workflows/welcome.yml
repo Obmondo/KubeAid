@@ -1,0 +1,42 @@
+---
+name: Welcome
+
+# pull_request_target can comment on pull requests from forks. Never check out or run the pull request's code here.
+"on":
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  first-pull-request:
+    # Skips bots and the project's own members.
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Welcome a first-time contributor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          MESSAGE: |
+            Thanks for your first pull request to KubeAid!
+
+            A maintainer will review it. While you wait, please check that:
+
+            - every commit is signed off (`git commit -s`). To add it to your last commit, run `git commit --amend -s --no-edit` and push again with `--force-with-lease`
+            - nothing in a chart's `charts/` folder is edited by hand, because the next update overwrites it
+            - you ran the [checks for what you changed](https://github.com/Obmondo/KubeAid/blob/master/CONTRIBUTING.md#run-the-checks)
+
+            The checks on this page may not start until a maintainer approves them. That is normal for a first pull request.
+
+            Stuck, or have a question? Ask here, or in [#kubeaid](https://cloud-native.slack.com/archives/C0BLNEHJY8K) on the CNCF Slack ([get an invite](https://slack.cncf.io/)).
+        run: |
+          earlier=$(gh pr list --author "$AUTHOR" --state all --json number --jq "map(select(.number != $NUMBER)) | length")
+          if [ "$earlier" -eq 0 ]; then
+            gh pr comment "$NUMBER" --body "$MESSAGE"
+          fi
