@@ -194,7 +194,7 @@ also checks and tests its rules with `promtool`, and lints it with `mixtool`:
 ```sh
 cd build/kube-prometheus/mixins
 promtool check rules <mixin>/prometheus.yaml
-promtool test rules <mixin>/*_test.yaml
+promtool test rules <mixin>/*test*.yaml
 ```
 
 CI also tests the alert rules in `prometheus-linuxaid`, `kubeaid-backup-exporter` and `trivy-operator`. The commands, and

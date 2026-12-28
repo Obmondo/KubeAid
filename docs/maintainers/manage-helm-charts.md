@@ -95,7 +95,7 @@ A chart that can't render without the user's values goes in `.helm-template-skip
 The script commits without a sign-off. Add it, together with your own changes, before you push:
 
 ```sh
-git add argocd-helm-charts/<name>
+git add argocd-helm-charts .github/workflows/labels.yml .helm-template-skip
 git commit --amend --signoff
 ```
 
