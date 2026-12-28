@@ -76,6 +76,45 @@ An alternative to pinning every cluster is an [image catalog](https://cloudnativ
 
 ### Backup and Recovery
 
+#### Physical backups with kubeaid-addons
+
+For S3 and S3-compatible stores. In the values of the app that owns the database:
+
+```yaml
+global:
+  postgresql:
+    revision: 0               # backups go to <destinationPath>/revision-0
+    backups:
+      enabled: true
+      cloud: aws
+      destinationPath: s3://my-bucket/cnpg/my-app
+      endpointURL: https://s3.example.com   # leave out for AWS
+      schedule: "0 0 0 * * *"               # six fields, the first is seconds
+      retentionPolicy: 30d
+      aws:
+        enableKube2IAMIntegration: false    # true takes the credentials from the pod's IAM role
+```
+
+Set all of these. `kubeaid-addons` has no defaults for `revision`, `schedule`, `retentionPolicy` and
+`aws.enableKube2IAMIntegration`; some application charts do.
+
+> [!CAUTION]
+> Don't change `global.postgresql.instanceName`. The app's chart sets it, and it is part of the database's name: with
+> `nextcloud`, the `Cluster` is called `nextcloud-pgsql`. Another name creates a second, empty database, and the backups
+> cover only that one. A sync with prune then deletes the real one. Before you sync, check in the app's diff that no
+> `Cluster` is added or removed.
+
+With `enableKube2IAMIntegration: false`, create the Secret `<instanceName>-pgsql-backup-creds` in the app's namespace,
+with the keys `ACCESS_KEY_ID` and `ACCESS_SECRET_KEY`. For Nextcloud that is `nextcloud-pgsql-backup-creds`. With `true`,
+name the role in `global.postgresql.annotations`, as `iam.amazonaws.com/role`.
+
+The store must accept server-side encryption: `kubeaid-addons` always uploads WAL files with `AES256`.
+
+Give every database its own `destinationPath`. Two databases in one folder would both write to `revision-0`.
+
+The chart renders an `ObjectStore` (`<instanceName>-pgsql-backups`), a `ScheduledBackup` (`<instanceName>-pgsql`) and
+the plugin entry in the `Cluster`.
+
 #### Backup
 
 Taking a backup of your data is very important since this is what gonna help you recover the data if data is lost
