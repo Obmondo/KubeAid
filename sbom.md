@@ -29,7 +29,6 @@
 - coredns
 - crossplane
 - crossplane-compositions
-- docker-mailserver
 - dokuwiki
 - erpnext
 - errbot
@@ -273,11 +272,6 @@
   - busybox
   - ghcr.io/crossplane-contrib/crossview:v4.8.0
   - xpkg.crossplane.io/crossplane/crossplane:v2.5.0
-
-### docker-mailserver
-
-- **Images:**
-  - mailserver/docker-mailserver:17.0.0
 
 ### dokuwiki
 
