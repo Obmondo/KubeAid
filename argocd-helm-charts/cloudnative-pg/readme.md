@@ -83,8 +83,6 @@ For S3 and S3-compatible stores. In the values of the app that owns the database
 ```yaml
 global:
   postgresql:
-    enabled: true
-    instanceName: my-app      # the Cluster is called my-app-pgsql
     revision: 0               # backups go to <destinationPath>/revision-0
     backups:
       enabled: true
@@ -100,16 +98,22 @@ global:
 Set all of these. `kubeaid-addons` has no defaults for `revision`, `schedule`, `retentionPolicy` and
 `aws.enableKube2IAMIntegration`; some application charts do.
 
-With `enableKube2IAMIntegration: false`, create the Secret `my-app-pgsql-backup-creds` in the app's namespace, with the
-keys `ACCESS_KEY_ID` and `ACCESS_SECRET_KEY`. The name is always `<instanceName>-pgsql-backup-creds`. With `true`, name
-the role in `global.postgresql.annotations`, as `iam.amazonaws.com/role`.
+> [!CAUTION]
+> Don't change `global.postgresql.instanceName`. The app's chart sets it, and it is part of the database's name: with
+> `nextcloud`, the `Cluster` is called `nextcloud-pgsql`. Another name creates a second, empty database, and the backups
+> cover only that one. A sync with prune then deletes the real one. Before you sync, check in the app's diff that no
+> `Cluster` is added or removed.
+
+With `enableKube2IAMIntegration: false`, create the Secret `<instanceName>-pgsql-backup-creds` in the app's namespace,
+with the keys `ACCESS_KEY_ID` and `ACCESS_SECRET_KEY`. For Nextcloud that is `nextcloud-pgsql-backup-creds`. With `true`,
+name the role in `global.postgresql.annotations`, as `iam.amazonaws.com/role`.
 
 The store must accept server-side encryption: `kubeaid-addons` always uploads WAL files with `AES256`.
 
 Give every database its own `destinationPath`. Two databases in one folder would both write to `revision-0`.
 
-The chart renders an `ObjectStore` (`my-app-pgsql-backups`), a `ScheduledBackup` (`my-app-pgsql`) and the plugin entry
-in the `Cluster`.
+The chart renders an `ObjectStore` (`<instanceName>-pgsql-backups`), a `ScheduledBackup` (`<instanceName>-pgsql`) and
+the plugin entry in the `Cluster`.
 
 #### Backup
 
