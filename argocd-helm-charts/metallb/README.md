@@ -1,38 +1,39 @@
 # MetalLB
 
-[MetalLB](https://metallb.universe.tf/) is a load-balancer implementation for bare-metal Kubernetes
-clusters. It gives `Service` objects of type `LoadBalancer` a real, externally reachable IP on
-clusters that don't run on a cloud provider with a built-in load-balancer integration, by announcing
-addresses via Layer 2 (ARP/NDP) or BGP.
+[MetalLB](https://metallb.io/) gives Services of type `LoadBalancer` an address on clusters without a cloud load
+balancer. It announces the addresses on the local network (Layer 2) or over BGP.
 
-This wrapper (chart version 0.11.0) pins the Bitnami `metallb` chart (currently `6.4.22`, from
-`https://charts.bitnami.com/bitnami`) and adds the `IPAddressPool` / `L2Advertisement` CRs KubeAid
-needs to hand out addresses.
+On clusters with Cilium you may not need it: the [`cilium`](../cilium/README.md#load-balancer-addresses) chart can assign
+such addresses too.
 
-## Why it's in KubeAid
+## Install
 
-Bare-metal and Hetzner-style KubeAid clusters have no cloud load-balancer to satisfy `type:
-LoadBalancer` Services (ingress-nginx/Traefik entrypoints, etc.). MetalLB fills that gap.
+Add the Application as described in [Applications](../Readme.md). ClusterAid doesn't install it. You need a range of free
+addresses that is routed to your nodes.
 
-## Prerequisites
+## Configuration
 
-- Kubernetes 1.23+, Helm 3.8.0+ (upstream chart requirement).
-- A block of IPs routable to the cluster's nodes for Layer 2 mode, or a BGP route reflector/peer for
-  BGP mode.
+This chart wraps the [Bitnami chart](https://github.com/bitnami/charts/tree/main/bitnami/metallb). Its values go under
+`metallb:`.
 
-## Key values / KubeAid-specific configuration
+MetalLB needs an address pool before it can give out addresses:
 
-- `values.yaml` in this wrapper ships empty — all Bitnami `metallb` subchart configuration and the
-  address pool below are expected to come from a cluster's own values file.
-- `ipaddresspool.name` / `ipaddresspool.addresses` — rendered into an `IPAddressPool`
-  (`templates/ipaddresspool.yaml`); `addresses` accepts a list of CIDRs or explicit start-end IP
-  ranges.
-- `ipaddresspool.layer` (truthy) — when set, renders an `L2Advertisement`
-  (`templates/layer.yaml`) named `l2advertisement1` advertising the pool above over Layer 2. Leave
-  unset for BGP-only setups.
+```yaml
+ipaddresspool:
+  name: public
+  addresses:
+    - 192.0.2.32/28
+  layer: true
+```
 
-## Docs links
+| Key | Meaning |
+|---|---|
+| `ipaddresspool.name` | Name of the pool. |
+| `ipaddresspool.addresses` | One address range, as a CIDR or as `192.0.2.32-192.0.2.40`. |
+| `ipaddresspool.layer` | Announce the pool over Layer 2. Leave it out if you use BGP. |
 
-- Upstream chart: <https://github.com/bitnami/charts/tree/main/bitnami/metallb>
-- MetalLB docs: <https://metallb.universe.tf/>
-- Address pools / L2 configuration: <https://metallb.universe.tf/configuration/>
+Give exactly one range. With several, the chart renders an invalid pool. Create further `IPAddressPool` resources next to
+your other manifests in kubeaid-config.
+
+BGP peers aren't covered by the chart's values either. See
+[MetalLB configuration](https://metallb.io/configuration/) for the resources.

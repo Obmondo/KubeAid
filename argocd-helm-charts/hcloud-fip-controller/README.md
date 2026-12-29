@@ -1,31 +1,37 @@
-# hcloud-fip-controller
+# Hetzner Cloud Floating IP controller
 
-Wrapper chart for [cbeneke/hcloud-fip-controller](https://github.com/cbeneke/hcloud-fip-controller).
+[hcloud-fip-controller](https://github.com/cbeneke/hcloud-fip-controller) keeps a Hetzner Cloud Floating IP on a working
+node. Its pods elect a leader, and the leader assigns the address to its own node. When that node fails, a new leader
+takes the address over, after about 15 seconds by default.
 
-It keeps a Hetzner Cloud **Floating IP** attached to the active (leader-elected)
-node, so a `hostNetwork` workload that must be reachable at a fixed public IP —
-e.g. NetBird **Coturn** (STUN/TURN, UDP 3478 / 5349 + the 49152–65535 relay
-range, which an LB can't front) — survives node failures: the leader pod assigns
-the Floating IP to its own node, and when that node dies a new leader reassigns
-it (lease-based, ~15s failover by default).
+Use it for a service on the host network that needs a fixed public address and can't sit behind a load balancer. In
+KubeAid that is Coturn, which NetBird uses for STUN and TURN: UDP 3478 and 5349, and the relay ports 49152 to 65535.
 
-## Operator responsibilities
+## Install
 
-This chart deploys the controller only. Two things must be arranged outside it:
+ClusterAid installs it in `kube-system` on Hetzner Cloud VPN clusters with several control-plane nodes. It creates the
+Floating IP, writes it to the values and seals the token. See
+[VPN cluster with a highly available control plane](../../docs/operations/vpn-cluster-ha-control-plane.md).
 
-1. **`floatingIPs`** + **`existingSecretName`** — set per-cluster in the values
-   overlay. `existingSecretName` must point to a Secret carrying an
-   `HCLOUD_API_TOKEN` key (use a kubeaid SealedSecret; don't inline the token via
-   `hcloudApiToken`).
-2. **Node networking** — the controller only moves the API *assignment*; it does
-   **not** configure the node's interface. The Floating IP must already be bound
-   on every candidate node's NIC via cloud-init / netplan, or the node won't
-   answer for it once the IP lands there.
+To install it yourself you need two things the chart doesn't do:
 
-## Notes
+- A Secret with the API token in the key `HCLOUD_API_TOKEN`. Create it as a SealedSecret. Don't use the value
+  `hcloudApiToken`, which would put the token in Git.
+- The Floating IP configured on the network card of every node that may take it over, with cloud-init or netplan. The
+  controller changes only the assignment at Hetzner. On clusters from [`capi-cluster`](../capi-cluster/README.md), list
+  the address under `hetzner.controlPlane.hcloud.floatingIPs` there.
 
-- For real HA, spread the 3 replicas across nodes (podAntiAffinity / topology
-  spread) so leader election can fail over when a node dies.
-- Land the workload it protects (e.g. Coturn) on a **dedicated worker**, not a
-  control-plane node — a public 16k-port UDP relay does not belong next to
-  etcd/apiserver.
+## Configuration
+
+```yaml
+hcloud-fip-controller:
+  floatingIPs:
+    - 192.0.2.50
+  existingSecretName: hcloud-fip-controller-token
+```
+
+It runs three replicas, but nothing keeps them on different nodes. Add a pod anti-affinity, otherwise all three can be on
+the node that fails.
+
+ClusterAid runs Coturn on the control-plane nodes. If you have the choice, put it on a separate worker: a public UDP
+relay with 16,000 open ports is better kept away from etcd and the API server.

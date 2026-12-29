@@ -1,4 +1,28 @@
-# Scaleway
+# ExternalDNS with Scaleway
+
+## Configuration
+
+```yaml
+external-dns:
+  provider:
+    name: scaleway
+  txtOwnerId: my-cluster
+  domainFilters:
+    - example.com
+  env:
+    - name: SCW_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: scaleway-api-key
+          key: SCW_ACCESS_KEY
+    - name: SCW_SECRET_KEY
+      valueFrom:
+        secretKeyRef:
+          name: scaleway-api-key
+          key: SCW_SECRET_KEY
+```
+
+The Secret must be in the namespace of the Application.
 
 ## Moving an external domain to Scaleway
 
@@ -31,7 +55,7 @@ If the domain has DNSSEC, it must be unsigned while the name servers change. Do 
 
 6. Add the DS record from `ds_records` at the registrar. From the [Scaleway SDK documentation](https://pkg.go.dev/github.com/scaleway/scaleway-sdk-go/api/domain/v2beta1#RegistrarAPI.EnableDomainDNSSEC):
 
-   > If your domain uses another registrar and has the default Scaleway NS, you have to **update the DS record at your registrar**.
+   > If your domain uses another registrar and has the default Scaleway NS, you have to update the DS record at your registrar.
 
 Do not add the DS record before Scaleway signs the zone. If the DS record does not match the signed zone,
 validating resolvers cannot resolve the domain.
