@@ -28,3 +28,6 @@ MongoDB TLS (cert-manager, self-signed CA scoped to the instance) is opt-in via
 the same release — e.g. one app needing several databases — goes under
 `global.mongodb.instances: [...]`, one full instance config per entry; see
 [`values.yaml`](../../values.yaml) for the complete shape of both.
+
+`global.mongodb.logicalbackup` dumps the database to S3 or Azure. Each instance has its own folder, see
+[Backup folders](../../README.md#backup-folders).

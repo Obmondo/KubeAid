@@ -198,6 +198,43 @@ This chart only emits custom resources, so the operators must already exist in t
 `rabbitmq-cluster-operator`, `redis-operator` for Redis, `cert-manager` for `tlsChains`, and Cilium
 for any `netpol`.
 
+## Backup folders
+
+Every database backs up to its own folder in the bucket:
+
+```text
+<bucket>/<engine>/<namespace>/<instanceName>/logical_backups/   dumps
+<bucket>/<engine>/<namespace>/<instanceName>/revision-N/        point in time, PostgreSQL only
+```
+
+`<engine>` is `cnpg`, `mariadb` or `mongodb`. The namespace keeps apart two apps with the same `instanceName`,
+and the `instanceName` keeps apart two databases in one namespace.
+
+**Use one bucket per cluster.** The path has no cluster name, so two clusters that share a bucket would mix their
+backups.
+
+The chart sets the folder for dumps. For point-in-time backups, set it yourself:
+`global.postgresql.backups.destinationPath: s3://<bucket>/cnpg/<namespace>/<instanceName>`. The chart adds `revision-N`.
+
+### Upgrading from a chart older than 1.9.0
+
+Older versions had other default folders. If you already have dumps and didn't set a folder, set the old one before
+you upgrade, so that nothing moves:
+
+| Database | Setting | Old default |
+|---|---|---|
+| PostgreSQL | `global.postgresql.logicalbackup.s3bucketscopesuffix` | `<instanceName>` (`logicalbackup` before 1.8.0) |
+| MariaDB | `global.mariadb.backup.s3.prefix` | `mariadb/<instanceName>` |
+| MongoDB on Azure | `global.mongodb.logicalbackup.azbackuppath` | `mongodb-backup/graylog-mongodb` |
+| MongoDB on S3 | `global.mongodb.logicalbackup.s3backuppath` | none: dumps went to the top level of the bucket, and now move |
+
+To use the new folder instead, run each backup job once right after the upgrade and check that the dump is there.
+Until then, the new folder is empty, and `clusteraid cluster recover` would bring the database back empty. Old dumps
+stay in the old folder until you delete them.
+
+Don't change `destinationPath` for a running database. Its existing point-in-time backups stay in the old folder,
+where a restore no longer looks.
+
 ## Adding a new operator resource type
 
 1. Add a template in `templates/<resource>.yaml` guarded by `{{- if ((.Values.global).<type>).enabled }}`

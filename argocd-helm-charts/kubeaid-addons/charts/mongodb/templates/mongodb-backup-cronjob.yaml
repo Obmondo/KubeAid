@@ -1,5 +1,6 @@
 {{- /* Gated on logicalbackup.enabled only, so an externally managed instance can be backed up. */ -}}
 {{- range (include "kubeaid-addons.mongodb.backupTargets" . | fromJsonArray) }}
+{{- $folder := printf "mongodb/%s/%s/logical_backups" $.Release.Namespace .instanceName }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -48,7 +49,7 @@ spec:
                 - name: S3_BUCKET
                   value: {{ .logicalbackup.s3bucket | quote }}
                 - name: S3_PATH
-                  value: {{ .logicalbackup.s3backuppath | quote }}
+                  value: {{ .logicalbackup.s3backuppath | default $folder | quote }}
               {{- if not .logicalbackup.useiamrole }}
                 - name: BACKUP_S3_REGION
                   value: {{ .logicalbackup.s3region | default "us-east-1" | quote }}
@@ -73,7 +74,7 @@ spec:
               {{- end }}
               {{- else if eq .logicalbackup.provider "az" }}
                 - name: AZ_BACKUP_PATH
-                  value: {{ .logicalbackup.azbackuppath | default "mongodb-backup/graylog-mongodb" | quote }}
+                  value: {{ .logicalbackup.azbackuppath | default $folder | quote }}
                 - name: AZURE_STORAGE_ACCOUNT_NAME
                   valueFrom:
                     secretKeyRef:

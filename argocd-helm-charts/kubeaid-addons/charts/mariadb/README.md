@@ -49,6 +49,8 @@ global:
 
 Good to know:
 
+- **Each instance backs up to its own folder**, `mariadb/<namespace>/<instanceName>/logical_backups`. See
+  [Backup folders](../../README.md#backup-folders).
 - **Pin `image`.** Otherwise the operator picks its own default.
 - **Removing a database, user or grant from the values never drops it** (`cleanupPolicy: Skip`): a
   removed user can still log in until you drop it in SQL. Resource names are `<instanceName>-<name>`.
