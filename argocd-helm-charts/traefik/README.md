@@ -15,8 +15,8 @@ other clusters, [add the Argo CD app](../Readme.md) in the namespace `traefik`. 
 - An access log, a `ServiceMonitor`, and no anonymous usage reports.
 
 The chart also has keys of its own, at the top level of the values: [`wildcardCertificates`](#wildcard-certificates),
-[`ipwhitelists`](#limit-access-by-ip-address) and [`middleware.jwt`](#check-a-jwt). All values of the upstream chart go under
-`traefik:`.
+[`ipwhitelists`](#limit-access-by-ip-address) and [`middleware.jwt`](#check-a-jwt). All values of the upstream chart go
+under `traefik:`.
 
 ## Use it
 
@@ -167,25 +167,62 @@ JWT plugin with the name `jwt` for it, under `traefik.experimental.plugins`.
        traefik.ingress.kubernetes.io/router.tls.options: traefik-tls-client-auth@kubernetescrd
    ```
 
-See [client authentication](https://doc.traefik.io/traefik/https/tls/#client-authentication-mtls) in Traefik's docs.
+Traefik's docs have more on
+[client authentication](https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-options/#client-authentication-mtls).
 
 ## More than one Traefik
 
-Give each instance its own class, or they overwrite each other's Ingress status. For a second one:
+Give each instance its own class. By default Traefik serves every Ingress whose class belongs to any Traefik, so without
+step 1 the public instance also publishes your internal sites.
 
-```yaml
-traefik:
-  fullnameOverride: traefik-internal
-  instanceLabelOverride: traefik-internal
-  ingressClass:
-    name: traefik-internal
-    isDefaultClass: false
-  additionalArguments:
-    - --providers.kubernetesingress.ingressclass=traefik-internal
-```
+> [!WARNING]
+> After step 1 the first instance stops serving Ingresses that have another class, or none. This lists them:
+>
+> ```sh
+> kubectl get ingress -A -o json | jq -r '.items[]
+>   | (.spec.ingressClassName // .metadata.annotations["kubernetes.io/ingress.class"] // "none") as $class
+>   | select($class != "traefik") | "\(.metadata.namespace)/\(.metadata.name): \($class)"'
+> ```
+>
+> Set `ingressClassName: traefik` on the ones that should stay public.
 
-`additionalArguments` replaces KubeAid's list. Add the PROXY protocol arguments from
-[values.yaml](./values.yaml) again if this instance needs them.
+1. Limit the first instance to the class `traefik`:
+
+   ```yaml
+   traefik:
+     providers:
+       kubernetesIngress:
+         ingressClass: traefik
+   ```
+
+2. Add the second instance as its own Argo CD app. This one is only reachable inside the cluster:
+
+   ```yaml
+   traefik:
+     fullnameOverride: traefik-internal
+     instanceLabelOverride: traefik-internal
+     ingressClass:
+       name: traefik-internal
+       isDefaultClass: false
+     service:
+       spec:
+         type: ClusterIP
+     additionalArguments: []
+     providers:
+       kubernetesIngress:
+         ingressClass: traefik-internal
+         publishedService:
+           enabled: false
+         ingressEndpoint:
+           hostname: traefik-internal.traefik.svc
+       kubernetesCRD:
+         ingressClass: traefik-internal
+   ```
+
+   The empty `additionalArguments` turns the PROXY protocol off. Leave that key out if this instance has a load balancer
+   too, and also `service` and the two settings about the Ingress address, `publishedService` and `ingressEndpoint`.
+
+An `IngressRoute` goes to the second instance only with `spec.ingressClassName: traefik-internal`.
 
 ClusterAid can set up `traefik-internal`, for services that are only reachable over the NetBird mesh.
 
