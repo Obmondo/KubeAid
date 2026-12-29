@@ -1,134 +1,96 @@
-# Realm, User & Authentication Management
+# Realms, users and login rules in Keycloak
 
-This document covers initial Keycloak administration, realm creation, user management, browser authentication flows, WebAuthn/YubiKey 2FA configuration, and SMTP email setup.
+The examples use `https://keycloak.example.com` and a realm `<realm>`.
 
----
+## First login
 
-## Table of Contents
-- [Basic Keycloak Setup](#basic-keycloak-setup)
-- [User Administration](#user-administration)
-- [Make Logins Easier for the User](#make-logins-easier-for-the-user)
-- [Set a Specific Client to a Specific Authentication Flow](#set-a-specific-client-to-a-specific-authentication-flow)
-- [Enabling and Forcing YubiKey (WebAuthn) Authentication](#enabling-and-forcing-yubikey-webauthn-authentication)
-- [Configure Keycloak to Send Email](#configure-keycloak-to-send-email)
+1. Open `https://keycloak.example.com/auth/admin/` and log in as `admin`. The password is in the Secret:
 
----
+   ```sh
+   kubectl -n keycloakx get secret keycloak-admin -o jsonpath='{.data.KEYCLOAK_PASSWORD}' | base64 -d
+   ```
 
-## Basic Keycloak Setup
+2. Create a personal administrator, as [below](#add-an-administrator), and use it from now on.
 
-* Log into the Keycloak server as admin: `https://keycloak.example.com/auth/admin/`
-  * The password can be extracted from the `keycloak-admin` secret.
-* Make sure that you are in the `Master` realm
-* Create a personal admin user account:
-  * Manage -> Users -> Add user
-  * Fill out `Username`, `Email`, `First name` and `Last name`
-  * Email Verified: `On`
-  * Click `Save`
-  * Give the user admin rights:
-    * Role mappings -> Available Roles -> `admin` -> Add selected
-* Set a password for your personal admin account:
-  * Click `Credentials`
-  * Enter your unique password in both fields
-  * Temporary: `Off`
-  * Click `Set Password`
-* Create a new realm:
-  * Skip this step if the `<customer_name>` realm already exists
-  * Move the pointer to `Master ∨` in the top left corner, and click `Add realm`
-  * Name: `<customer_name>` (without any spaces)
+3. Create a realm for your users: go to **Manage realms > Create realm** and choose a name without spaces. Skip this if
+   ClusterAid already made one.
 
----
+Keep the `master` realm for administrators of Keycloak. An `admin` there can change every realm.
 
-## User Administration
+## Add a user
 
-### Adding Normal Users to the Customer Realm
+1. Choose your realm, go to **Users > Add user**, and enter username, email and name.
+2. Under **Credentials**, set a password with **Temporary** on. The user has to change it on the first login.
+3. Under **Groups > Join Group**, add the groups that give the access they need.
 
-* Have the user access `https://keycloak.example.com/auth/realms/<customer_name>/account/`
-  * Click `Personal Info` link
-  * The basic user account is now created
-* Add the user to the group that describes their access needs:
-  * Log into the Keycloak server using your personal admin user
-  * Go to the `<customer_name>` realm
-  * Manage -> Users -> View all users
-  * Click `Edit` on the row describing the user
-  * Groups -> Available groups
-  * Click the group where the user belongs, and click `Join`
+People who come from [another identity provider](idp-integrations.md) don't need step 1 and 2. Their account is created
+when they first log in, for example on `https://keycloak.example.com/auth/realms/<realm>/account/`. Then add the groups.
 
-### Adding Admin Users in Master Realm
+## Add an administrator
 
-* Select realm `master`
-  > **NOTE:** The `master` realm is sacred. Add users wisely. For general devops purposes, use a dedicated realm (such as `devops`).
-* From [Keycloak homepage](https://keycloak.your.domain.com/auth/admin/master/console/), go to [users](https://keycloak.your.domain.com/auth/admin/master/console/#/realms/master/users) and click `View all users`
-* Click `Add User`
-* Fill in user details. Under `Required User Actions`, add `Update Password` (so user changes password on login)
-* Click `Save`
-* Click `Credentials`, specify a temporary password, and make sure `Temporary` is set to **ON**
-* Click `Role Mappings`, and under `Available Roles` select `admin` and click `Add Selected`
-  > **NOTE:** The `admin` role in `master` realm is very powerful; assign it with caution.
+1. Choose the realm `master`, and add a user as above.
+2. Under **Role mapping > Assign role**, choose the realm role `admin`.
+3. Have the person set up a second factor on the first login.
 
----
+## Send people directly to one provider
 
-## Make Logins Easier for the User
+If nearly everyone logs in through Google, skip Keycloak's own page:
 
-If users log in to `<customer_name>` primarily using Google OAuth, you can set Google as the default redirector:
+1. Go to **Authentication > Flows > browser**.
+2. Open the settings (gear) of **Identity Provider Redirector**.
+3. Set **Alias** to any name and **Default Identity Provider** to the alias of the provider, for example `google`.
 
-* Log into Keycloak using your personal admin account
-* Go to the `<customer_name>` realm
-* Configure -> Authentication -> Flows -> Browser -> Identity Provider Redirector -> Actions -> Config
-  * Alias: `google`
-  * Default Identity Provider: `google`
+People with a local password then don't see a form for it any more. The `master` realm isn't affected.
 
----
+## Use another login flow for one client
 
-## Set a Specific Client to a Specific Authentication Flow
+For example, if Argo CD should still show the page with all choices:
 
-If specific clients (e.g., ArgoCD) need to display multiple OIDC providers on the Keycloak login page:
+1. Go to **Authentication > Flows > browser > Duplicate**, and choose a name.
+2. In the copy, make sure **Identity Provider Redirector** has no default provider.
+3. Go to **Clients** > the client > **Advanced > Authentication flow overrides**, and choose the copy as
+   **Browser Flow**.
 
-1. Go to the `<customer_name>` realm
-2. Navigate to **Authentication -> Flows -> Browser -> Duplicate flow -> Set name for flow**
-3. Ensure **Identity Provider Redirector -> Actions -> Config** has **no** default IdP set
-4. Go to the client (e.g., ArgoCD) in the `<customer_name>` realm
-5. Select **Clients -> Client details -> Advanced -> Authentication flow overrides -> Select duplicated flow**
+## Require a YubiKey or another second factor
 
----
+> [!WARNING]
+> From step 5 on, everybody who logs in to the realm with a password needs a security key. Keycloak has them register it
+> on their next login, and people without a key can't get in. Codes from an authenticator app no longer work, so people
+> who use one register a key too. Keep a second browser logged in as administrator until you've tested it.
 
-## Enabling and Forcing YubiKey (WebAuthn) Authentication
+1. In your realm, go to **Authentication > Flows**, and duplicate the "browser" flow.
+2. In the copy, set **Browser - Conditional 2FA** to **Required**. In realms from before Keycloak 26.3, it's called
+   **Browser - Conditional OTP** and has no **WebAuthn Authenticator** yet. Add it there with **+ > Add execution**.
+3. Below it, set **OTP Form** to **Disabled** and **WebAuthn Authenticator** to **Required**. Don't use **Alternative**
+   for them: people without a second factor then only see "Invalid username or password".
+4. Under **Required actions**, check that **Webauthn Register** is on. Without it, nobody can register a key.
+5. Open the copy again, go to **Action > Bind flow**, choose **Browser flow** and save.
+6. Log in as a test user in a private window. Keycloak asks for a new key after the password, and for the same key on
+   the next login.
 
-By default, Keycloak uses username/password authentication. To enable and prioritize YubiKey 2FA:
+To require an authenticator app instead of a key, swap step 3: **OTP Form** on **Required** and
+**WebAuthn Authenticator** on **Disabled**.
 
-1. Go to `<customer_name>` realm, and click on **Authentication**.
-2. Navigate to **Authentication -> Flows** and duplicate the default **Browser** flow.
-3. In your duplicated flow, set **Browser - Conditional 2FA** to **Required**.
-4. Drag **WebAuthn Authenticator** directly *above* the **OTP Form** so hardware keys are prompted first.
-5. Set both **WebAuthn Authenticator** and **OTP Form** to **Alternative**.
-6. Click the action menu and select **Bind flow** to set this as default **Browser flow**.
-7. Go to **Authentication -> Policies -> WebAuthn Policy**.
-8. Configure **Require discoverable credential** to **No** (if supporting YubiKey v4).
-9. Go back to **Authentication -> Required actions**.
-10. Set **Set as default action** in **WebAuthn Register** to **On**.
+To go back, bind the original "browser" flow again.
 
----
+## Send email
 
-## Configure Keycloak to Send Email
+Keycloak needs a mail server to reset passwords and verify addresses.
 
-* Extract SMTP username and password from Terraform state:
-  * Navigate to your `iac_iam` repository directory
-  * Execute `terraform refresh`
-  * Execute:
+1. Add an email address to your own administrator account. The test goes there.
+2. In the realm, go to **Realm settings > Email**:
 
-    ```sh
-    terraform show -json | jq -e '.values.root_module.child_modules[].resources[] | select(.name=="keycloak-smtp") | select(.type=="aws_iam_access_key")|{cluster:.index,smtp_user:.values.id,smtp_pass:.values.ses_smtp_password_v4}'
-    ```
+   | Setting | Example |
+   | --- | --- |
+   | From | `keycloak@example.com` |
+   | From display name | `Example login` |
+   | Host | `smtp.example.com` |
+   | Port | `587` |
+   | Enable StartTLS | on |
+   | Authentication | on, with the username and password of the mail server |
 
-* Log into Keycloak as admin and go to `<customer_name>` realm
-* Configure -> Realm Settings -> Email
-  * Host: `email-smtp.eu-west-1.amazonaws.com`
-  * Port: `587`
-  * From Display Name: `<Customer Name> Keycloak`
-  * From: `info@<customer_name>.com`
-  * Envelope From: `info@<customer_name>.com`
-  * Enable StartTLS: `On`
-  * Enable Authentication: `On`
-  * Username: &lt;*Extracted from Terraform state*&gt;
-  * Password: &lt;*Extracted from Terraform state*&gt;
-* Click `Test connection` (must succeed)
-* Click `Save`
+   For Amazon SES, the host is `email-smtp.<region>.amazonaws.com` and the username is the ID of an IAM access key. The
+   password is the SES SMTP password made from that key (`ses_smtp_password_v4` in Terraform), not the secret key
+   itself.
+
+3. Click **Test connection**, and save if it works.

@@ -1,83 +1,103 @@
 # ZFS LocalPV
 
-Wrapper chart for the upstream [`zfs-localpv`](https://github.com/openebs/zfs-localpv) chart (pinned to `2.10.1`,
-appVersion `2.10.1`), OpenEBS's CSI driver (`zfs.csi.openebs.io`) that provisions **ZFS dataset**-backed local
-`PersistentVolume`s, with snapshot/clone and per-volume ZFS tuning (recordsize, compression, dedup).
+OpenEBS [ZFS LocalPV](https://github.com/openebs/zfs-localpv) creates volumes as datasets in a ZFS pool on the node. The
+volumes are local to one node, like those of [`localpv-provisioner`](../localpv-provisioner/README.md), and they support
+snapshots, clones, compression and a record size per volume.
 
-## Why it's in KubeAid
+Use it on bare-metal servers with a mirrored pool. The mirror protects against a failed disk, not against the loss of the
+server.
 
-Not currently rendered automatically by ClusterAid (no entry in `pkg/constants/templates.go`) — it's an
-opt-in chart for **Hetzner bare-metal** clusters that allocate NVMe disks to a mirrored ZFS pool, per
-`docs/hosting/cloud-providers.md`'s bare-metal disk-layout guidance ("Allocate NVMes to a ZPool (mirror mode) for
-ContainerD, logs, and OpenEBS ZFS LocalPV"). Where it's used, it's the higher-performance NVMe-backed alternative
-to [`localpv-provisioner`](../localpv-provisioner)'s hostPath storage.
+## Install
 
-## Prerequisites
+Add the Application as described in [Applications](../Readme.md). ClusterAid doesn't install it. For the disk layout on
+Hetzner servers, see [Cloud providers](../../docs/hosting/cloud-providers.md).
 
-1. A ZFS pool already created on every node that will run the driver, e.g.:
+1. Create a pool on each node that should hold volumes. This one is named `nvmelocal`, and the disks are lost to it. List
+   them with `lsblk` first:
 
    ```sh
-   sudo zpool create -m /mnt/nvmelocal mypool mirror /dev/sdb /dev/sdc
+   sudo zpool create -m /mnt/nvmelocal nvmelocal mirror /dev/nvme0n1 /dev/nvme1n1
    ```
 
-   (assuming `/dev/sdb` and `/dev/sdc` are the disks for the mirrored pool, and `nvmelocal` is the pool name,
-   mounted at `/mnt/nvmelocal`; use `sudo fdisk -l` to check available drives first).
-2. Nodes labelled so `zfsController`/`zfsNode` land only where the pool exists — this chart's default
-   `nodeSelector` is `disk: nvme` (label nodes with `kubectl label node <name> disk=nvme`, and `filesystem=zfs` if
-   scoping further, e.g. via a custom `nodeSelector` — see
-   [examples/values-nodeselector.yaml](examples/values-nodeselector.yaml)). Verify with
-   `kubectl get node <node_name> --show-labels`.
+2. Label those nodes. By default the driver runs only on nodes with this label:
 
-## Key values / KubeAid-specific configuration
+   ```sh
+   kubectl label node <node> disk=nvme
+   ```
 
-Upstream values live under the `zfs-localpv:` key; the chart adds one KubeAid-specific top-level key.
+3. If you want snapshots, install [`snapshot-controller`](../snapshot-controller/README.md). It has the CRDs, and this
+   chart doesn't install them.
 
-- `zfs-localpv.zfsNode.nodeSelector` / `zfsController.nodeSelector`: `disk: nvme` — restrict the driver to
-  NVMe-labelled nodes (`values.yaml`).
-- `zfs-localpv.zfsExporter`: a Prometheus exporter (`obmondo/zfs_exporter`, from `harbor.obmondo.com/`) is
-  bundled and enabled by default, with a `ServiceMonitor` scraping `/metrics` every 10s on port 9134.
-- `zfs-localpv.zfsNode.priorityClass.name: zfs-csi-node-critical` / `zfsController.priorityClass.name:
-  zfs-csi-controller-critical` — dedicated `PriorityClass`es, created by default.
-- `storageClass.enabled` (default `false`, chart-added key) — when `true`, `templates/storageclass.yaml` renders
-  a `zfs-localpv` `StorageClass` (and, if `storageClass.shared: true`, also a `zfs-localpv-shared` one) using
-  `storageClass.poolName` (**required** when enabled), `storageClass.reclaimPolicy` (default `Delete`) and
-  `storageClass.volumeBindingMode` (default `WaitForFirstConsumer`, so the volume is created on the node the pod
-  is scheduled to and pod anti-affinity is honoured). See
-  [examples/values-storageclass.yaml](examples/values-storageclass.yaml) for a worked example; confirm with
-  `kubectl get sc` once deployed.
-- `zfs-localpv.crds.csi.volumeSnapshots.enabled` / `zfsController.snapshotController.enabled`: `false` — the
-  VolumeSnapshot CRDs and the `snapshot-controller` come from the [`snapshot-controller`](../snapshot-controller)
-  chart, which every cluster taking volume snapshots needs.
+## Configuration
 
-## Upgrading
+```yaml
+storageClass:
+  enabled: true
+  poolName: nvmelocal
+```
 
-Earlier versions installed the VolumeSnapshot CRDs and ran a `snapshot-controller` container in the controller
-pod. On a cluster that ran those, roll out in this order:
+| Key | Default | Meaning |
+|---|---|---|
+| `storageClass.enabled` | `false` | Create the StorageClass `zfs-localpv`. |
+| `storageClass.poolName` | none | Name of the ZFS pool. Required when enabled. |
+| `storageClass.shared` | `true` | Also create `zfs-localpv-shared`, for volumes that several pods on the same node mount. |
+| `storageClass.reclaimPolicy` | `Delete` | What happens to a dataset when its claim is deleted. |
+| `storageClass.volumeBindingMode` | `WaitForFirstConsumer` | Creates the volume on the node where the pod is scheduled. |
 
-1. Deploy the [`snapshot-controller`](../snapshot-controller) chart and sync it, so its Argo CD app takes over
-   the `snapshot.storage.k8s.io` CRDs.
-2. Sync zfs-localpv without pruning, and check the CRDs no longer show under the zfs-localpv app.
+The two StorageClasses use a record size of 4k, without compression or deduplication. For other settings, create your own
+StorageClass with the [upstream parameters](https://github.com/openebs/zfs-localpv/blob/develop/docs/storageclasses.md).
 
-Syncing zfs-localpv with pruning while it still owns the CRDs can delete them, and every `VolumeSnapshot`,
-`VolumeSnapshotContent` and `VolumeSnapshotClass` with them. To keep the bundled pieces instead, set both values
-back to `true` and don't run the snapshot-controller chart.
+Upstream values go under `zfs-localpv:`. To run the driver on only some of the labelled nodes, add a second label to both
+parts. It doesn't replace `disk: nvme`, because Helm merges the two, so the nodes need both labels:
 
-The StorageClasses used to be created with the default `volumeBindingMode: Immediate`, which places the volume
-before the pod. A StatefulSet with pod anti-affinity could then get two replicas' volumes on the same node and
-leave one replica Pending for good. `volumeBindingMode` can't be changed in place, so the sync fails until the old
-StorageClasses are deleted:
+```yaml
+zfs-localpv:
+  zfsNode:
+    nodeSelector:
+      filesystem: zfs
+  zfsController:
+    nodeSelector:
+      filesystem: zfs
+```
+
+## Check it works
+
+```sh
+kubectl get storageclass
+kubectl get zfsnodes -A
+```
+
+## Upgrade
+
+### From a version with its own snapshot controller
+
+Earlier versions installed the VolumeSnapshot CRDs and ran a `snapshot-controller` container in the controller pod. On a
+cluster that ran those, roll out in this order:
+
+1. Deploy the [`snapshot-controller`](../snapshot-controller/README.md) chart and sync it, so that its Application takes
+   over the `snapshot.storage.k8s.io` CRDs.
+2. Sync `zfs-localpv` without pruning, and check that the CRDs no longer show under it.
+
+> [!CAUTION]
+> Don't delete these CRDs. Every `VolumeSnapshot`, `VolumeSnapshotContent` and `VolumeSnapshotClass` goes with them.
+> KubeAid's Argo CD doesn't prune CRDs, but an Argo CD that tracks resources by label can.
+
+To keep the bundled controller instead, set `zfs-localpv.crds.csi.volumeSnapshots.enabled` and
+`zfs-localpv.zfsController.snapshotController.enabled` to `true`, and don't run the `snapshot-controller` chart.
+
+### From StorageClasses with immediate binding
+
+The StorageClasses used to have `volumeBindingMode: Immediate`, which places the volume before the pod. A StatefulSet
+with pod anti-affinity could then get the volumes of two replicas on the same node, and one replica stayed `Pending` for
+good.
+
+`volumeBindingMode` can't be changed in place, so the sync fails until the old StorageClasses are deleted:
 
 ```sh
 kubectl delete storageclass zfs-localpv zfs-localpv-shared
 ```
 
-Then sync zfs-localpv to recreate them. Existing PersistentVolumes and PVCs are not affected, but new PVCs can't be
-provisioned in between, so sync right away. To keep the old behaviour, set `storageClass.volumeBindingMode:
-Immediate`. A volume already on the wrong node still has to be recreated (delete its PVC and pod).
+Sync `zfs-localpv` right after that to create them again. In between, new claims stay `Pending`. Existing volumes aren't
+affected. A volume that is already on the wrong node has to be recreated: delete its claim and its pod.
 
-## Docs links
-
-- Upstream chart & storageclass reference: <https://github.com/openebs/zfs-localpv/blob/develop/docs/storageclasses.md>
-- OpenEBS docs: <https://openebs.io/docs>
-- [Hetzner bare-metal disk layout](../../docs/hosting/cloud-providers.md)
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+To keep the old behaviour, set `storageClass.volumeBindingMode: Immediate`.

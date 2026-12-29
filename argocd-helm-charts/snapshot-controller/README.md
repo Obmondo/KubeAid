@@ -1,40 +1,35 @@
-# Snapshot Controller
+# Snapshot controller
 
-Deploys the [external-snapshotter](https://github.com/kubernetes-csi/external-snapshotter)
-`snapshot-controller`, which is what makes `VolumeSnapshotClass` / `VolumeSnapshot` /
-`VolumeSnapshotContent` work. It's required for CSI snapshotting and isn't tied to any specific CSI
-driver — many Kubernetes distributions bundle it, but not all do.
+The [snapshot controller](https://github.com/kubernetes-csi/external-snapshotter) and its CRDs let Kubernetes take
+snapshots of volumes. Every storage driver that supports snapshots needs it, and so does Velero when it backs up volumes
+through them.
 
-This wrapper (chart version 1.0.0) pins the Piraeus `snapshot-controller` chart (currently `5.2.0`,
-from `https://piraeus.io/helm-charts`) and wires up a self-signed cert-manager `Issuer` for the
-controller's webhook.
+## Install
 
-## Why it's in KubeAid
+ClusterAid installs it in the namespace `snapshot-controller` on AWS, on self-managed Azure, and on Hetzner clusters with
+[`rook-ceph`](../rook-ceph/README.md). Some platforms include it, AKS for example. Check before you add it:
 
-CSI drivers used across KubeAid clusters (Rook-Ceph, hcloud-csi, EBS/EFS CSI, etc.) rely on the
-snapshot CRDs and controller to support snapshotting/restoring PVCs. If a cluster doesn't already
-have `volumesnapshotclasses.snapshot.storage.k8s.io` (check with `kubectl get crd
-volumesnapshotclasses.snapshot.storage.k8s.io`), it needs this chart.
+```sh
+kubectl get crd volumesnapshotclasses.snapshot.storage.k8s.io
+```
 
-## Key values / KubeAid-specific configuration
+To take a snapshot, see [Volume snapshots](https://kubernetes.io/docs/concepts/storage/volume-snapshots/) in the
+Kubernetes docs.
 
-- `networkpolicies: true` (default) — enables `templates/netpol-snapshot-controller.yaml` and
-  `templates/netpol-snapshot-validation-webhook.yaml`.
-- `snapshot-controller.webhook.tls.certManagerIssuerRef` points the webhook's TLS at the
-  `Issuer`/`selfsigned` this chart creates (`templates/Issuer.yaml`, a cert-manager `Issuer` with
-  `selfSigned: {}` in the release namespace) rather than requiring a pre-existing issuer.
-- `snapshot-controller.webhook.revisionHistoryLimit` / `snapshot-controller.controller.revisionHistoryLimit`
-  both set to `0` — no old ReplicaSets retained.
+## Configuration
 
-## Operational notes
+Turn the network policies off. They are on by default, but they are Calico resources and one of them goes to a namespace
+named `aws`, so the sync fails on a cluster without Calico. ClusterAid writes this value:
 
-`VolumeSnapshot`s created by Velero (or similar backup tooling) can outlive the backup they belong
-to and keep costing money on the cloud provider's snapshot storage. Periodically check for orphaned
-snapshots — see the [Velero chart README](../velero/README.md#troubleshooting) for the cleanup
-procedure.
+```yaml
+networkpolicies: false
+```
 
-## Docs links
+Upstream values go under `snapshot-controller:`. The conversion webhook is off by default
+(`snapshot-controller.webhook.enabled`). The chart always creates the self-signed Issuer for its certificate, so
+[`cert-manager`](../cert-manager/README.md) has to be on the cluster, also without the webhook.
 
-- Upstream chart: <https://github.com/piraeus-datastore/helm-charts/tree/main/charts/snapshot-controller>
-- external-snapshotter: <https://github.com/kubernetes-csi/external-snapshotter>
-- Kubernetes volume snapshots: <https://kubernetes.io/docs/concepts/storage/volume-snapshots/>
+## Old snapshots
+
+Snapshots that Velero created can stay behind after their backup is gone, and the cloud provider keeps charging for them.
+The [Velero README](../velero/README.md#troubleshooting) describes how to find and remove them.

@@ -1,188 +1,172 @@
 # RabbitMQ operator
 
-This chart is based on the Bitnami [RabbitMQ cluster operator helm chart](https://github.com/bitnami/bitnami-docker-rabbitmq-cluster-operator).
-It includes both of the [RabbitMQ maintained Kubernetes operators](https://www.rabbitmq.com/kubernetes/operator/operator-overview.html).
+This chart installs the two [RabbitMQ operators](https://www.rabbitmq.com/kubernetes/operator/operator-overview). The
+cluster operator runs RabbitMQ clusters from `RabbitmqCluster` resources. The messaging topology operator creates users,
+queues and permissions in them from resources such as `User` and `Queue`.
 
-## Configuration hints
+It wraps the Bitnami chart, with the images from `bitnamilegacy`, which no longer gets updates.
 
-### Replicated setup
+## Install
 
-To run a proper RabbitMQ cluster, we need more then one instance of RabbitMQ.
-And the cluster operator makes this quite easy.
-Just specify 3 replicas, and the operator will setup the replication.
-One peculiarity is that we also need to specify the antiAffinity rules.
-This results in the following RabbitmqCluster object:
+Install [`cert-manager`](../cert-manager) first, the webhook certificate comes from it. Then
+[add the Argo CD app](../Readme.md).
+
+## Create a cluster
+
+For an app in KubeAid, let [`kubeaid-addons`](../kubeaid-addons/README.md) create the cluster:
+
+```yaml
+global:
+  rabbitmq:
+    enabled: true
+    instanceName: my-app-rabbitmq
+    replicas: 3
+```
+
+It puts each replica on its own node, sets resources, and excludes the cluster from Velero.
+
+To write the resource yourself, use three replicas and set the anti-affinity, which the operator doesn't do:
 
 ```yaml
 apiVersion: rabbitmq.com/v1beta1
 kind: RabbitmqCluster
 metadata:
-  name: <Cluster name>
-  namespace: <Cluster namespace>
+  name: my-app-rabbitmq
+  namespace: my-app
+  labels:
+    velero.io/exclude-from-backup: "true"
 spec:
   replicas: 3
-  affinity:
-    podAntiAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-      - labelSelector:
-          matchExpressions:
-            - key: app.kubernetes.io/name
-              operator: In
-              values:
-              - <Cluster name>
-        topologyKey: kubernetes.io/hostname
-```
-
-In addition to this, it also makes sense to include a pod disruption budget. Like this one:
-
-```yaml
-apiVersion: policy/v1beta1
-kind: PodDisruptionBudget
-metadata:
-  name: <Cluster name>-rabbitmq
-spec:
-  maxUnavailable: 1
-  selector:
-    matchLabels:
-      app.kubernetes.io/component: rabbitmq
-      app.kubernetes.io/name: <Cluster name>
-```
-
-## Adding resource limits
-
-To make the RabbitMQ cluster a proper Kubernetes citizen, we also need to add resource limits.
-The following example includes resource limits, resonable for a low traffic cluster, for a high traffic
-cluster look [here](https://github.com/rabbitmq/cluster-operator/tree/main/docs/examples/production-ready).
-
-```yaml
-apiVersion: rabbitmq.com/v1beta1
-kind: RabbitmqCluster
-metadata:
-  name: <Cluster name>
-  namespace: <Cluster namespace>
-spec:
   resources:
     requests:
       cpu: 500m
       memory: 1Gi
     limits:
-      cpu: 800m
       memory: 1Gi
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - my-app-rabbitmq
+          topologyKey: kubernetes.io/hostname
 ```
 
-## Accessing the RabbitMQ management web UI
+These resources fit a cluster with little traffic. For a busy one, start from the upstream
+[production example](https://github.com/rabbitmq/cluster-operator/tree/main/docs/examples/production-ready). There are
+also examples for [network policies](https://github.com/rabbitmq/cluster-operator/tree/main/docs/examples/network-policies)
+and [JSON logs](https://github.com/rabbitmq/cluster-operator/tree/main/docs/examples/json-log).
 
-While the web interface is enabled by default, we need to add an ingress, to make it available outside the cluster.
-The username and password is available in a Kubernetes secret.
+Add a disruption budget, so that a node drain takes down one replica at a time:
+
+```yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: my-app-rabbitmq
+  namespace: my-app
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: rabbitmq
+      app.kubernetes.io/name: my-app-rabbitmq
+```
+
+### Velero
+
+The operator copies the label `velero.io/exclude-from-backup` to everything it creates, so Velero skips it. Argo CD can
+create those objects again from Git. The PVCs come from the StatefulSet and don't get the label, so Velero still backs
+them up. Objects from the messaging topology operator don't get it either.
+
+## Open the management UI
+
+The admin user name and password are in the Secret `<cluster>-default-user`:
+
+```bash
+kubectl get secret my-app-rabbitmq-default-user -n my-app -o jsonpath='{.data.password}' | base64 -d
+kubectl port-forward -n my-app svc/my-app-rabbitmq 15672
+```
+
+Or add an ingress, here behind [`traefik-forward-auth`](../traefik-forward-auth):
 
 ```yaml
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
+  name: my-app-rabbitmq
+  namespace: my-app
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt
+    cert-manager.io/cluster-issuer: letsencrypt-prod
     traefik.ingress.kubernetes.io/router.middlewares: traefik-traefik-forward-auth@kubernetescrd
-  name: <Cluster name>
-  namespace: <Cluster namespace>
 spec:
   rules:
-  - host: <management interface FQDN>
-    http:
-      paths:
-      - backend:
-          service:
-            name: <Cluster name>
-            port:
-              number: 15672
-        path: /
-        pathType: ImplementationSpecific
+    - host: rabbitmq.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: my-app-rabbitmq
+                port:
+                  number: 15672
   tls:
-  - hosts:
-    - <management interface FQDN>
-    secretName: <Cluster name>-management-tls
+    - hosts:
+        - rabbitmq.example.com
+      secretName: my-app-rabbitmq-management-tls
 ```
 
-## Writing a network policy for a RabbitMQ cluster
-
-You can find some examples [here](https://github.com/rabbitmq/cluster-operator/tree/main/docs/examples/network-policies).
-
 ## Create a RabbitMQ user
-
-In this example, we create an administrator user:
 
 ```yaml
 apiVersion: rabbitmq.com/v1beta1
 kind: User
 metadata:
-  name: <Name of user object>
-  namespace: <Cluster namespace>
+  name: my-admin
+  namespace: my-app
 spec:
   tags:
-  - administrator
+    - administrator
   rabbitmqClusterReference:
-    name: <Cluster name>
+    name: my-app-rabbitmq
 ```
 
-The different tags are used by the management interface, and are documented [here](https://www.rabbitmq.com/management.html#permissions).
-The user credentials will be stored in a secret called ```<Name of user object>-user-credentials```.
+The credentials are in the Secret `my-admin-user-credentials`. The tags decide what the user can see in the
+[management UI](https://www.rabbitmq.com/docs/management#permissions). To publish and consume, a user also needs a
+`Permission` resource.
 
-## Logging as JSON
+## Backup
 
-When using RabbitMQ >= 3.9, it is possible to log everything as JSON objects, as documented [here](https://github.com/rabbitmq/cluster-operator/tree/main/docs/examples/json-log).
+KubeAid has no scheduled backup for RabbitMQ. Two things can be saved by hand, see the
+[RabbitMQ docs](https://www.rabbitmq.com/docs/backup).
 
-## Disable Velero backup of most of a RabbitMQ cluster
+The definitions are the users, queues, exchanges and policies. Export them from a running node:
 
-It does not make sense to take backup of most of the RabbitMQ cluster objects.
-To disable this, it is possible to add the needed label to the RabbitmqCluster object, like this:
-
-```yaml
-apiVersion: rabbitmq.com/v1beta1
-kind: RabbitmqCluster
-metadata:
-  name: <Cluster name>
-  namespace: <Cluster namespace>
-  labels:
-    velero.io/exclude-from-backup: "true"
-spec:
-......
+```bash
+kubectl exec -n my-app my-app-rabbitmq-server-0 -- rabbitmqctl export_definitions /tmp/definitions.json
+kubectl cp my-app/my-app-rabbitmq-server-0:/tmp/definitions.json definitions.json
 ```
 
-This will result in all objects created by the cluster operator, getting this label,
-which will make Velero not back them up.
-This is not a problem, since it can easily be re-created by adding the RabbitmqCluster object,
-from the application helm chart.
-This label will not propergate to the PVC, since they are created by the stateful set, which is actually what we want.
+The file has the password hashes of all users, so store it like a secret.
 
-This will not affect objects created by the messaging topology operator.
+The messages are in the data directory of each node.
 
-## Backup of a RabbitMQ cluster'
+> [!WARNING]
+> Stop RabbitMQ on the node before you copy its data. A copy from a running node is not consistent. While it's stopped,
+> clients can't use this node.
 
-- Backup the rabbitmq cluster definition, by running the following command inside rabbimq pod:
+```bash
+kubectl exec -it -n my-app my-app-rabbitmq-server-0 -- bash
+DATA=$(rabbitmqctl eval 'rabbit_mnesia:dir().' | tr -d '"')   # for example /bitnami/rabbitmq/mnesia/rabbit@...
+rabbitmqctl stop_app
+tar czf /tmp/rabbitmq-backup.tgz "$DATA"
+rabbitmqctl start_app
+exit
+kubectl cp my-app/my-app-rabbitmq-server-0:/tmp/rabbitmq-backup.tgz rabbitmq-backup.tgz
+```
 
-  ```bash
-  rabbitmqctl export_definitions /tmp/definition.json
-  ```
-
-- Backup the rabbitmq cluster data, by running the following command:
-
-  ```bash
-  # Get the data directory by running the command
-  $ DataPath=$(rabbitmqctl eval 'rabbit_mnesia:dir().')
-  "/bitnami/rabbitmq/mnesia/rabbit@product-catalog-rabbitmq-server-0.product-catalog-rabbitmq-nodes.product-catalog-rabbitmq"
-  ```
-
-- Backup the data directory
-
-  ```bash
-  # Run inside the rabbitmq pod
-  tar cvf rabbitmq-backup.tgz $DataPath
-  ```
-
-- Copy the backup files locally
-
-  ```bash
-  kubectl cp <rabbitmq-pod-name>:/tmp/definition.json definition.json
-  kubectl cp <rabbitmq-pod-name>:rabbitmq-backup.tgz rabbitmq-backup.tgz
-  ```
-
-- For more information [refer](https://www.rabbitmq.com/backup.html)
+The data belongs to the node name in the path. It can only be restored to a node with the same name.

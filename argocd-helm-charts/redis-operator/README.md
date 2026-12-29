@@ -1,34 +1,41 @@
-# Redis-Operator
+# Redis operator
 
-## Summary
+The [redis-operator](https://github.com/OT-CONTAINER-KIT/redis-operator) from Opstree runs Redis in Kubernetes. It adds
+four kinds of resources:
 
-Wraps the [OT-CONTAINER-KIT redis-operator](https://github.com/OT-CONTAINER-KIT/redis-operator) chart, used to
-manage redis instances.
+| Kind | What you get |
+|---|---|
+| `Redis` | One Redis pod |
+| `RedisReplication` | A primary with replicas |
+| `RedisSentinel` | Sentinels that watch a `RedisReplication` and fail over |
+| `RedisCluster` | Redis Cluster, with the data split over several primaries |
 
-It has Custom Resource named:
+## Install
 
-- Redis
-- RediCluster
-- RedisSentinel
-- RedisReplication.
+[Add the Argo CD app](../Readme.md) in the namespace `redis-operator`, and turn on `ServerSideApply=true` in its sync
+options. The CRDs are too large for a normal apply. The network policies in `kubeaid-addons` expect the operator in this
+namespace.
 
-To support HA in every scenerio.
+## Create a Redis
 
-You need to apply the above CRDs via server-side apply to avoid huge metadata annotations,
+For an app in KubeAid, use `global.redis` in [`kubeaid-addons`](../kubeaid-addons/docs/redis.md). It creates a primary
+with replicas, and three Sentinels.
 
-## Why it's in KubeAid
+For a `RedisCluster`, start from the [example](./examples/README.md).
 
-Apps deployed onto a KubeAid cluster that need a cache or a small HA Redis/Sentinel/Cluster deployment can
-get one via CRD instead of everyone hand-rolling their own StatefulSet + Sentinel wiring.
+## Configuration
 
-## Key values
+Upstream values are nested twice:
 
-Chart-level toggle in `argocd-helm-charts/redis-operator/values.yaml`:
+```yaml
+redisOperator:
+  redisOperator:
+    webhook: true
+  certmanager:
+    enabled: true
+```
 
-- `certmanager.enabled: false` — only relevant if `webhook: true` (the `masterSlaveAntiAffinity` webhook,
-  off by default upstream). Kept `false` here so, if the webhook is ever turned on, the operator falls back
-  to a self-signed cert instead of requiring cert-manager.
-
-### upstream status
-
-Project is active.
+The webhook keeps the primary and the replica of the same shard of a `RedisCluster` on different nodes. It is off by
+default, and it only acts on a `RedisCluster` with the annotation
+`redisclusters.redis.redis.opstreelabs.in/role-anti-affinity: "true"`. The
+`certmanager` key at the top level of this chart's `values.yaml` has no effect.

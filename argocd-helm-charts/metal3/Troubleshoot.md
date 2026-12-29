@@ -1,134 +1,87 @@
-# Basic Troubleshooting steps
+# Troubleshooting Metal3
 
-## Redfish API and BMC Communication
+Start with the host. The `ERROR` column and the events usually name the cause:
 
-Metal3 communicates with server hardware through the BMC (Baseboard Management Controller), typically using one of these protocols:
-
-### Redfish API
-
-Redfish is a modern, RESTful API for out-of-band server management. Metal3 uses Redfish to:
-
-- Power servers on/off
-- Configure boot devices
-- Mount virtual media (ISO images)
-- Monitor hardware health
-- Access server console
-
-Example Redfish BMC configuration in a `BareMetalHost`:
-
-```yaml
-spec:
-  bmc:
-    address: redfish://<bmc-ip>/redfish/v1/Systems/1
-    credentialsName: server1-bmc-credentials
+```sh
+kubectl -n metal3 get bmh
+kubectl -n metal3 describe bmh <host>
 ```
 
-#### Redfish API Examples
+Then read the logs of the operator and of Ironic:
 
-Here are some practical examples of interacting directly with the Redfish API using curl with basic authentication:
-
-**1. Get System Information**
-
-```bash
-# Get basic system information
-curl -k -X GET \
-  https://<bmc-ip>/redfish/v1/Systems/1 \
-  -u admin:password \
-  | jq
+```sh
+kubectl -n metal3 logs deploy/baremetal-operator-controller-manager
+kubectl -n metal3 logs deploy/metal3-metal3-ironic -c ironic
 ```
 
-**2. Power Operations**
+Ironic's name is `metal3-metal3-ironic` when the Application is named `metal3`.
 
-```bash
-# Get current power state
-curl -k -X GET \
-  https://<bmc-ip>/redfish/v1/Systems/1 \
-  -u admin:password \
-  | jq '.PowerState'
+| The host is stuck in | Check |
+|---|---|
+| `registering` | The BMC address, the credentials Secret, and that the Ironic node reaches the BMC |
+| `inspecting` | That the BMC can read the boot ISO from port 6185, and that the server gets a network address |
+| `provisioning` | That the server reaches the image URL, and that the checksum matches |
 
-# Power on a server
-curl -k -X POST \
-  https://<bmc-ip>/redfish/v1/Systems/1/Actions/ComputerSystem.Reset \
-  -H "Content-Type: application/json" \
-  -u admin:password \
+The [firewall table](./README.md#firewall) lists the ports.
+
+## Ask the BMC over Redfish
+
+These commands talk to the server's BMC without Metal3. They show whether the address and credentials work. Paths differ
+between vendors: `Systems/1` and `Managers/1` may have other names. List them with
+`https://<bmc-ip>/redfish/v1/Systems` and `https://<bmc-ip>/redfish/v1/Managers`.
+
+```sh
+export BMC=https://<bmc-ip>
+export BMC_AUTH='<user>:<password>'
+```
+
+State of the server, and its power state only:
+
+```sh
+curl -k -u "$BMC_AUTH" "$BMC/redfish/v1/Systems/1" | jq
+curl -k -u "$BMC_AUTH" "$BMC/redfish/v1/Systems/1" | jq .PowerState
+```
+
+Power on. Use `ForceOff` to cut the power:
+
+```sh
+curl -k -u "$BMC_AUTH" -X POST -H 'Content-Type: application/json' \
+  "$BMC/redfish/v1/Systems/1/Actions/ComputerSystem.Reset" \
   -d '{"ResetType": "On"}'
-
-# Power off a server
-curl -k -X POST \
-  https://<bmc-ip>/redfish/v1/Systems/1/Actions/ComputerSystem.Reset \
-  -H "Content-Type: application/json" \
-  -u admin:password \
-  -d '{"ResetType": "ForceOff"}'
 ```
 
-**3. Boot Configuration**
+Boot from the network once. Use `Hdd` to boot from disk:
 
-```bash
-# Set next boot to PXE
-curl -k -X PATCH \
-  https://<bmc-ip>/redfish/v1/Systems/1 \
-  -H "Content-Type: application/json" \
-  -u admin:password \
+```sh
+curl -k -u "$BMC_AUTH" -X PATCH -H 'Content-Type: application/json' \
+  "$BMC/redfish/v1/Systems/1" \
   -d '{"Boot": {"BootSourceOverrideTarget": "Pxe", "BootSourceOverrideEnabled": "Once"}}'
-
-# Set next boot to disk
-curl -k -X PATCH \
-  https://<bmc-ip>/redfish/v1/Systems/1 \
-  -H "Content-Type: application/json" \
-  -u admin:password \
-  -d '{"Boot": {"BootSourceOverrideTarget": "Hdd", "BootSourceOverrideEnabled": "Once"}}'
 ```
 
-**4. Virtual Media Operations**
+Virtual media: list the devices, insert an image, eject it. This tests whether the BMC supports it at all:
 
-```bash
-# Get available virtual media devices
-curl -k -X GET \
-  https://<bmc-ip>/redfish/v1/Managers/1/VirtualMedia \
-  -u admin:password \
-  | jq
+```sh
+curl -k -u "$BMC_AUTH" "$BMC/redfish/v1/Managers/1/VirtualMedia" | jq
 
-# Insert ISO image (virtual CD)
-curl -k -X POST \
-  https://<bmc-ip>/redfish/v1/Managers/1/VirtualMedia/CD/Actions/VirtualMedia.InsertMedia \
-  -H "Content-Type: application/json" \
-  -u admin:password \
-  -d '{"Image": "http://webserver/image.iso", "Inserted": true, "WriteProtected": true}'
+curl -k -u "$BMC_AUTH" -X POST -H 'Content-Type: application/json' \
+  "$BMC/redfish/v1/Managers/1/VirtualMedia/CD/Actions/VirtualMedia.InsertMedia" \
+  -d '{"Image": "http://images.example.com/image.iso", "Inserted": true, "WriteProtected": true}'
 
-# Eject virtual media
-curl -k -X POST \
-  https://<bmc-ip>/redfish/v1/Managers/1/VirtualMedia/CD/Actions/VirtualMedia.EjectMedia \
-  -H "Content-Type: application/json" \
-  -u admin:password
+curl -k -u "$BMC_AUTH" -X POST -H 'Content-Type: application/json' \
+  "$BMC/redfish/v1/Managers/1/VirtualMedia/CD/Actions/VirtualMedia.EjectMedia" -d '{}'
 ```
 
-**5. Hardware Inventory**
+Processors, memory and disks. The disk serial number for `rootDeviceHints` is in the storage output:
 
-```bash
-# Get processor information
-curl -k -X GET \
-  https://<bmc-ip>/redfish/v1/Systems/1/Processors \
-  -u admin:password \
-  | jq
-
-# Get memory information
-curl -k -X GET \
-  https://<bmc-ip>/redfish/v1/Systems/1/Memory \
-  -u admin:password \
-  | jq
-
-# Get disk/storage information
-curl -k -X GET \
-  https://<bmc-ip>/redfish/v1/Systems/1/Storage \
-  -u admin:password \
-  | jq
+```sh
+curl -k -u "$BMC_AUTH" "$BMC/redfish/v1/Systems/1/Processors" | jq
+curl -k -u "$BMC_AUTH" "$BMC/redfish/v1/Systems/1/Memory" | jq
+curl -k -u "$BMC_AUTH" "$BMC/redfish/v1/Systems/1/Storage" | jq
 ```
 
-**Note:** The exact Redfish API structure may vary between server vendors. The examples above follow the Redfish standard, but you may need to adjust paths or payload formats based on your specific hardware.
+### Servers without Redfish
 
-### IPMI
-
-For older hardware without Redfish support, IPMI (Intelligent Platform Management Interface) can be used:
+Use IPMI for older hardware. Virtual media isn't available then, so the server has to boot over PXE:
 
 ```yaml
 spec:
@@ -137,135 +90,58 @@ spec:
     credentialsName: server1-bmc-credentials
 ```
 
-## Using Ironic APIs Directly
+## Ask Ironic
 
-While Metal3 provides a Kubernetes-native interface, you can also interact directly with the Ironic API for advanced use cases:
+The Bare Metal Operator owns the nodes in Ironic. Use the API to read their state. Changes you make there are
+overwritten, or leave the host and Ironic disagreeing, so change the `BareMetalHost` instead.
 
-### Ironic API Endpoints
+Read the password and set up the call:
 
-- Node management: `http://<ironic-ip>:6385/v1/nodes`
-- Image service: `http://<ironic-ip>:<vmediaTLSPort>/images`
+```sh
+export IRONIC=https://<ironic-ip>:6385
+export IRONIC_AUTH="$(kubectl -n metal3 get secret ironic-basic-auth -o jsonpath='{.data.username}' | base64 -d):$(
+  kubectl -n metal3 get secret ironic-basic-auth -o jsonpath='{.data.password}' | base64 -d)"
 
-### Ironic API Examples Using curl
-
-Here are some practical examples of interacting with the Ironic API using curl:
-
-**1. Node Management**
-
-```bash
-# List all nodes with details
-curl -X GET http://<ironic-ip>:6385/v1/nodes/detail | jq
-
-# Get information about a specific node
-curl -X GET http://<ironic-ip>:6385/v1/nodes/<node-uuid> | jq
-
-# Create a new node
-curl -X POST \
-  http://<ironic-ip>:6385/v1/nodes \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "test-node",
-    "driver": "ipmi",
-    "driver_info": {
-      "ipmi_address": "<bmc-ip>",
-      "ipmi_username": "admin",
-      "ipmi_password": "password"
-    },
-    "properties": {
-      "cpu_arch": "x86_64",
-      "local_gb": 100,
-      "cpus": 4,
-      "memory_mb": 16384
-    }
-  }' | jq
-
-# Delete a node
-curl -X DELETE http://<ironic-ip>:6385/v1/nodes/<node-uuid>
+ironic() {
+  curl -sk -u "$IRONIC_AUTH" -H 'X-OpenStack-Ironic-API-Version: latest' "$@"
+}
 ```
 
-**2. Node Power Management**
+The version header matters. Without it Ironic answers as its oldest API version and leaves out newer fields.
 
-```bash
-# Get the current power state
-curl -X GET http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states | jq
+List the nodes, then look at one. `last_error` has the reason a step failed:
 
-# Power on a node
-curl -X PUT \
-  http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states/power \
-  -H "Content-Type: application/json" \
-  -d '{"target": "power on"}' | jq
-
-# Power off a node
-curl -X PUT \
-  http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states/power \
-  -H "Content-Type: application/json" \
-  -d '{"target": "power off"}' | jq
-
-# Reboot a node
-curl -X PUT \
-  http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states/power \
-  -H "Content-Type: application/json" \
-  -d '{"target": "reboot"}' | jq
+```sh
+ironic "$IRONIC/v1/nodes" | jq '.nodes[] | {name, uuid, provision_state, power_state}'
+ironic "$IRONIC/v1/nodes/<node-uuid>" | jq '{provision_state, last_error, driver_info, instance_info}'
+ironic "$IRONIC/v1/nodes/<node-uuid>/states" | jq
 ```
 
-**3. Node Provisioning**
+Hardware found by inspection. The operator also stores it in the cluster:
 
-```bash
-# Set node to available state (after cleaning)
-curl -X PUT \
-  http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states/provision \
-  -H "Content-Type: application/json" \
-  -d '{"target": "available"}'
-
-# Deploy a node with an image
-curl -X PUT \
-  http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states/provision \
-  -H "Content-Type: application/json" \
-  -d '{
-    "target": "active",
-    "configdrive": {"user_data": "BASE64_ENCODED_USER_DATA_HERE"},
-    "instance_info": {
-      "image_source": "http://webserver/image.qcow2",
-      "image_checksum": "md5sum_value_here",
-      "root_gb": 20
-    }
-  }'
-
-# Clean a node
-curl -X PUT \
-  http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states/provision \
-  -H "Content-Type: application/json" \
-  -d '{"target": "clean", "clean_steps": [{"interface": "deploy", "step": "erase_devices"}]}'
+```sh
+ironic "$IRONIC/v1/nodes/<node-uuid>/inventory" | jq
+kubectl -n metal3 get hardwaredata <host> -o yaml
 ```
 
-**4. Node Inspection**
+### Power
 
-```bash
-# Trigger hardware inspection on a node
-curl -X PUT \
-  http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states/provision \
-  -H "Content-Type: application/json" \
-  -d '{"target": "inspect"}'
+The operator sets the power state back to `spec.online` of the host. To keep a server off, change it there:
 
-# Get inspection data
-curl -X GET http://<ironic-ip>:6385/v1/nodes/<node-uuid>/states/inventory | jq
+```sh
+kubectl -n metal3 patch bmh <host> --type merge -p '{"spec": {"online": false}}'
 ```
 
-**5. Ironic Image Management**
+To reboot a `provisioned` host, annotate it. The operator removes the annotation when the power is back:
 
-```bash
-# List available images
-curl -X GET http://<ironic-ip>:<vmediaTLSPort>/images | jq
-
-# Upload a kernel image
-curl -X PUT \
-  http://<ironic-ip>:<vmediaTLSPort>/images/kernel-image \
-  --data-binary @/path/to/kernel
-
-# Upload an initramfs image
-curl -X PUT \
-  http://<ironic-ip>:<vmediaTLSPort>/images/initramfs-image \
-  --data-binary @/path/to/initramfs
+```sh
+kubectl -n metal3 annotate bmh <host> reboot.metal3.io=""
 ```
 
-**Note:** When interacting with the Ironic API and enable_basicAuth is present then used flag -u with parameters ironicUsername:ironicPassword.
+### Inspect again
+
+After you change the hardware, set this annotation. It is ignored unless the host is `available`:
+
+```sh
+kubectl -n metal3 annotate bmh <host> inspect.metal3.io=""
+```

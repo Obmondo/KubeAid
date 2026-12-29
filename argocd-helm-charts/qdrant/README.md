@@ -1,37 +1,33 @@
 # Qdrant
 
-Wrapper around the upstream [Qdrant](https://qdrant.tech/) chart from `https://qdrant.github.io/qdrant-helm`.
-Qdrant is a vector database: it stores vectors with a JSON payload and returns the nearest ones to a query,
-filtered on payload fields.
+[Qdrant](https://qdrant.tech/) is a vector database. It stores vectors with a JSON payload, and finds the ones nearest to
+a query, with filters on the payload.
 
-The chart deploys:
-- a StatefulSet with one PersistentVolumeClaim per pod;
-- a Service with ports 6333 (HTTP), 6334 (gRPC) and 6335 (peer-to-peer), plus a headless Service;
-- a ConfigMap and a ServiceAccount.
+## Install
 
-It has no CRDs.
+[Add the Argo CD app](../Readme.md) with a block storage class and API keys, as below. Clients connect to port 6333 for
+HTTP or 6334 for gRPC.
 
-`values.yaml` changes one default: `qdrant.config.telemetry_disabled: true`. Without it, Qdrant sends anonymous
-usage statistics to the Qdrant team. The chart writes `qdrant.config` into Qdrant's `production.yaml`. Cluster
-values merge into that map, so they keep this key.
+KubeAid turns off the usage statistics that Qdrant sends to its makers (`qdrant.config.telemetry_disabled`).
 
-## Storage
+### Storage
 
-Qdrant needs a block-level volume with a POSIX filesystem. Its installation guide says it won't work with network
-file systems such as NFS, or with object storage such as S3. That rules out CephFS and RustFS. Use a local or block
-StorageClass such as zfs-localpv or Ceph RBD:
+Qdrant needs a block volume. It doesn't work on a network file system such as NFS or CephFS, nor on object storage. Use
+a class such as zfs-localpv or Ceph RBD:
 
 ```yaml
 qdrant:
   persistence:
-    storageClassName: <block StorageClass>
-    size: <size>
+    storageClassName: rook-ceph-block
+    size: 20Gi
 ```
 
-## API keys
+### API keys
 
-Qdrant has no authentication by default: anything that reaches the Service can read and write. Put the keys in a
-Secret (a SealedSecret in your kubeaid-config) and pass them as environment variables:
+> [!WARNING]
+> Without a key, everything that reaches the Service can read and change all data.
+
+Put the keys in a SealedSecret `qdrant-api-key`, and pass them in as environment variables:
 
 ```yaml
 qdrant:
@@ -48,18 +44,16 @@ qdrant:
           key: read-only-api-key
 ```
 
-Leave the chart's own `apiKey` and `readOnlyApiKey` unset. Both read the existing Secret with Helm's `lookup` at
-render time, and Argo CD renders without cluster access. So `true` gets a new random key on every sync, and
-`valueFrom` gets an empty one.
+Don't use the chart's own `apiKey` and `readOnlyApiKey`. They look up the existing Secret while Helm renders, and Argo CD
+renders without access to the cluster. With `true`, each sync makes a new key. With `valueFrom`, the key is empty.
 
-Two more things:
-- The pod doesn't restart when that Secret changes, so restart it after a rotation.
-- To scrape `/metrics` once keys are set, put the API key in `qdrant.metrics.serviceMonitor.authorization`.
+Restart the pod after you change a key. To scrape `/metrics`, put the key in
+`qdrant.metrics.serviceMonitor.authorization` too.
 
-## Snapshots to S3-compatible storage
+## Snapshots
 
-Snapshots can go to a bucket instead of the pod's volume. `endpoint_url` points Qdrant at an S3-compatible store
-such as RustFS:
+By default, snapshots are written to a temporary directory in the pod and are gone after a restart. Send them to a
+bucket instead, for example in [`rustfs`](../rustfs/README.md):
 
 ```yaml
 qdrant:
@@ -68,9 +62,9 @@ qdrant:
       snapshots_config:
         snapshots_storage: s3
         s3_config:
-          bucket: <bucket>
-          region: <region>
-          endpoint_url: https://<s3 endpoint>
+          bucket: qdrant-snapshots
+          region: eu-west-1
+          endpoint_url: https://s3.example.com
   env:
     - name: QDRANT__STORAGE__SNAPSHOTS_CONFIG__S3_CONFIG__ACCESS_KEY
       valueFrom:
@@ -84,18 +78,9 @@ qdrant:
           key: secret-key
 ```
 
-Notes:
-- `qdrant.env` is a list. A cluster that sets both the API keys and these credentials must put all four entries in
-  one list.
-- Qdrant's docs don't say whether it uses path-style bucket addressing. Test creating and restoring a snapshot
-  against your store before relying on it.
-- Qdrant documents restores from a URL, a file or an upload, not from the bucket itself.
-- Snapshots kept on the pod sit in an emptyDir unless `qdrant.snapshotPersistence.enabled` is set.
+`qdrant.env` is a list. If you also set the API keys, put all four entries in the same list.
 
-## Updating
+Create a snapshot and restore it before you rely on this. Qdrant's docs don't say if it uses path-style addresses for the
+bucket, and they describe a restore from a URL, a file or an upload, but not directly from the bucket.
 
-The chart uses plain semver versions, so the weekly Helm update bumps it. To bump it by hand:
-
-```sh
-bin/manage-helm-chart.sh --update-helm-chart qdrant
-```
+To keep snapshots on a volume of the pod, set `qdrant.snapshotPersistence.enabled` instead.

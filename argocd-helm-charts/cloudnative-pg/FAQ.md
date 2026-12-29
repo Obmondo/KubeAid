@@ -3,53 +3,52 @@
 ## pg_dump / logical-backup fails with `ERROR: out of shared memory`
 
 ### Symptoms
-While running a logical backup (e.g., `postgres-logical-backup` job), the backup fails  
-with errors similar to:  
-```
+
+The logical backup job fails with:
+
+```text
 pg_dump: error: query failed: ERROR:  out of shared memory
 HINT:  You might need to increase "max_locks_per_transaction".
 pg_dumpall: error: pg_dump failed on database "<db_name>", exiting
 ```
-The logs may also show extremely long `LOCK TABLE ...` statements when many partitions  
-or child tables exist.  
+
+The log can also show very long `LOCK TABLE ...` statements when there are many partitions or child tables.
 
 ### Cause
-PostgreSQL uses a shared lock table whose size is controlled by the parameter:  
+
+PostgreSQL keeps all locks in a shared table. Its size depends on `max_locks_per_transaction`: how many objects (tables,
+partitions, indexes) one transaction can lock on average. `pg_dump` locks every table it dumps, in one transaction. With
+hundreds or thousands of partitions that is more than the default of 64 allows.
+
+See the current value:
+
+```bash
+kubectl -n <namespace> exec <cluster>-1 -c postgres -- psql -U postgres -c 'SHOW max_locks_per_transaction;'
 ```
-max_locks_per_transaction
-```
-This parameter determines how many distinct objects (tables, partitions, indexes, etc.) a single  
-backend can lock on average.  
-If a database has **hundreds or thousands of partitions**, utilities such as `pg_dump` can  
-temporarily require more locks than the default 64.  
 
-As a result, logical backups can fail with `out of shared memory`.
+### Fix
 
-### Temporary Fix
+Raise the value. 128 was enough in the case this entry comes from. PostgreSQL only reads it at startup, so the operator
+restarts the instances one by one.
 
-The logical backup was failing with `ERROR: out of shared memory`, caused by the default value of:
-```
-kubectl exec -it <pod> -n <namespace> -- \
-  psql -U postgres -c "SHOW max_locks_per_transaction;"
-
- max_locks_per_transaction
----------------------------
- 64
-(1 row)
-```
-A temporary increase to **128** allowed `pg_dump` to complete successfully.  
-This was done by locating the `postgresql` kind and editing the relevant **YAML object** to add  
-the `max_locks_per_transaction` parameter with the new value, as shown in the permanent fix.  
-
-### Permanent Fix
-
-This parameter must be configured in the PostgreSQL cluster manifest (CloudNativePG/Zalando)  
-so the change is applied permanently.  
-
-Example CR configuration:  
+For a cluster created by `kubeaid-addons`:
 
 ```yaml
-  Postgresql:
-    Parameters:
-      max_locks_per_transaction:  128
+global:
+  postgresql:
+    parameters:
+      max_locks_per_transaction: "128"
 ```
+
+For a CNPG `Cluster` you write yourself, the value must be a string:
+
+```yaml
+spec:
+  postgresql:
+    parameters:
+      max_locks_per_transaction: "128"
+```
+
+For the `postgresql` resource of the Zalando operator the path is the same: `spec.postgresql.parameters`.
+
+Don't edit the live resource only. Argo CD puts back what is in Git.

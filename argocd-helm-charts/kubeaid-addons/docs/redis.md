@@ -16,6 +16,9 @@ global:
       maxmemory-policy: volatile-lru
 ```
 
+Keep `instanceName` as it is once this runs. Another name creates a second, empty Redis, and a sync with prune
+deletes the first one.
+
 Clients connect through the Services that the operator creates:
 
 | Service | Port | Use |
@@ -23,15 +26,15 @@ Clients connect through the Services that the operator creates:
 | `<instanceName>-redis-sentinel` | 26379 | Clients with Sentinel support. The master name is `myMaster`. |
 | `<instanceName>-redis-master` | 6379 | Clients without Sentinel support. After a failover, the operator moves it to the new primary. |
 
-Good to know:
+Before you turn it on:
 
-- **One node per pod.** Each Redis pod and each Sentinel needs its own node, so the cluster needs at
-  least three nodes. Both get a PodDisruptionBudget.
-- **Password.** `existingSecret` names a Secret with the key `password`. Redis and the Sentinels
-  both ask for it, so give it to your client for both.
-- **Network policies.** With `global.netpol.enabled` and `netpol: true`, only the Redis pods, the
-  Sentinels, the redis-operator and the pods in `clients` can reach Redis and the Sentinels. If
-  the operator does not run in the namespace `redis-operator`, set `operator.selectorLabels`.
-- **Keep `maxmemory` below `resources.limits.memory`.** If not, the container runs out of memory
-  before Redis evicts keys.
-- **A change to `additionalConfig` restarts the Redis pods.**
+- Each Redis pod needs a node of its own, and so does each Sentinel. With the defaults that is at least three nodes.
+  Both have a PodDisruptionBudget.
+- Create the Secret named in `existingSecret` first. Its key must be `password`. Redis and the Sentinels both ask for it,
+  so give it to your client for both.
+- Keep `maxmemory` below `resources.limits.memory`. If not, the container runs out of memory before Redis evicts keys.
+- With `global.netpol.enabled` and `global.redis.netpol`, only the Redis pods, the Sentinels, the redis-operator and the
+  pods in `clients` can reach Redis and the Sentinels. If the operator does not run in the namespace `redis-operator`,
+  set `global.redis.operator.selectorLabels`.
+
+A change to `additionalConfig` restarts the Redis pods.

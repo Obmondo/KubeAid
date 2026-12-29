@@ -1,102 +1,128 @@
-# Netbird VPN Debugging
+# Debugging NetBird cluster access
 
-This covers troubleshooting once a peer is set up but not behaving.
+For when you have joined the mesh, but `kubectl` or a service behind a NetBird network doesn't work.
 
-## Architecture
+## How it fits together
 
-![Netbird operator architecture](./images/netbird-architecture.png)
+The [netbird-operator chart](../) adds two kinds of peers to the mesh for each cluster:
 
-> **Note:** Obmondo Groups come from Keycloak and can be optional depending on the setup.
+- The cluster proxy forwards `kubectl` to the API server and passes on your NetBird user and groups. Kubernetes RBAC
+  then decides what you may do.
+- The network router makes services inside the cluster reachable, such as the internal Traefik.
 
-## Steps
+The chart creates two NetBird groups: `k8s-<cluster>` for the cluster proxy and the cluster's network resources, and
+`k8s-<cluster>-access` for the people who may reach them. A NetBird access policy connects the two. You create that
+policy in the dashboard.
 
-1. Check connection status:
+So a request passes two checks: the policy (is there a connection at all) and RBAC (what may you do). ClusterAid's
+[NetBird VPN architecture](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/netbird-vpn-architecture.md)
+has diagrams of both.
+
+## On your machine
+
+1. Check the connection:
 
    ```sh
    netbird status -d
    netbird kubernetes list
    ```
 
-   `netbird kubernetes list`: if it lists your clusters, the control-plane connection and Kubernetes proxy are up. If it errors, the problem is the mesh connection itself, not RBAC - skip to step 2.
+   If the list shows your clusters, the mesh and the cluster proxies work: go to step 4. If the command fails, or a
+   cluster is missing, continue with step 2.
 
-2. If step 1 looks healthy but `kubectl` through the NetBird proxy still fails, reconnect:
+2. Reconnect:
 
    ```sh
    netbird down
    netbird up --management-url https://netbird.example.com
    ```
 
-3. If step 2 doesn't fix it, deregister and re-authenticate from scratch:
+3. If that doesn't help, remove the peer and log in again:
 
    ```sh
-   netbird deregister   # alias: netbird logout
-   netbird login --management-url https://netbird.example.com
-   netbird up
+   netbird deregister
+   netbird up --management-url https://netbird.example.com
    ```
 
-4. If `kubectl` still fails, check your permissions - you might just not have access, not a NetBird problem:
+4. Write the kubeconfig again and see who the cluster thinks you are:
 
    ```sh
-   $ kubectl --context <cluster-name> auth whoami
-   ATTRIBUTE   VALUE
-   Username    56484182-e700-4344-97b7-007d1f46a22c
-   Groups      [/ArgoCDDevs /ArgoCDAdmins Obmondo /OperationLevelTwo All system:authenticated]
+   netbird kubernetes write-kubeconfig <cluster-name>
+   kubectl --context <cluster-name> auth whoami
    ```
 
-   > **Note:** these groups are from one account, not a confirmed list - check with a colleague who has access.
+   `Groups` lists your NetBird groups. If one is missing, ask your NetBird admin. With JWT group sync the groups come
+   from Keycloak, so the admin adds you there, and you log in again.
 
-   If a group is missing, ask the admin to add it on Keycloak.
+   `write-kubeconfig` can fail with `lookup <address>.in-addr.arpa. ... no such host`. That is also an access problem:
+   ask the admin to check your access to the cluster, as described below.
 
-5. If you're not able to list using `kubectl --context <cluster-name> auth whoami`, ask the NetBird admin to check your roles/permissions for the cluster in the NetBird UI:
+5. If the groups are right and `kubectl` answers `Forbidden`, the mesh works and RBAC is what's missing. See
+   [in the cluster](#in-the-cluster).
+
+6. Restart your machine. This has helped in cases where everything else was correct.
+
+## In the NetBird dashboard
+
+These steps need an admin.
+
+1. Under **Access Control > Policies**, find the policy for the cluster and check that it is on.
+
+   ![Policies in the NetBird dashboard](./images/netbird-access-control-policies.png)
+
+2. Open the policy. **Sources** must contain a group the user is in. The direction should be one way, from the people to
+   the cluster.
+
+3. Check that **Destinations** contains the cluster's group. Groups are listed under **Team > Groups**, and
+   network resources under **Networks**.
+
+4. If you can't tell which policy causes the problem, turn them off one at a time and run `netbird kubernetes list`
+   after each change. Turn each one on again before the next.
+
+5. Under **Networks**, find the cluster's network. **Routing Peers** must show its network router.
+
+   ![Networks in the NetBird dashboard](./images/netbird-networks.png)
+
+6. Open the network router. Its group must be the one its network expects.
+
+   ![Network router in the NetBird dashboard](./images/netbird-network-router-peer.png)
+
+7. Under **Peers > Servers**, the cluster proxies and the network router should be connected. There are three
+   cluster proxy peers for each cluster by default.
+
+   ![Cluster proxies in the NetBird dashboard](./images/netbird-servers-clusterproxy.png)
+
+## In the cluster
+
+You need another way in if the mesh is down, such as SSH to a control plane node.
+
+1. Check that the operator, the cluster proxy and the network router run:
 
    ```sh
-   asif@khan:~$ netbird kubernetes write-kubeconfig <cluster-name>
-   Error: lookup 77.179.125.100.in-addr.arpa. on 10.255.255.2:53: no such host
+   kubectl -n netbird get pods
+   kubectl -n netbird get clusterproxy,networkrouter
    ```
 
-6. Once your groups are validated as correct, it's worth restarting your PC to rule out a client-side issue - we've had cases where a restart resolved it after everything else checked out fine.
+   The operator can't start without the Secret `netbird-mgmt-api-key`, whose key `NB_API_KEY` holds a NetBird API token.
 
-## Admin-side debugging
+2. Read the logs of the Pod that has a problem:
 
-If the steps above don't resolve it, debug from the NetBird admin side.
+   ```sh
+   kubectl -n netbird logs <pod>
+   ```
 
-1. Check the policies in the NetBird admin UI (**Access Control** → **Policies**) - there's a policy per cluster, e.g. `vpn-cluster-access`, `qa-cluster-access`, `production-cluster-access`. Confirm the policy for the affected cluster is not disabled.
+3. For `Forbidden`, check what a group may do:
 
-   ![NetBird Access Control Policies](./images/netbird-access-control-policies.png)
+   ```sh
+   kubectl auth can-i --list --as=test --as-group=<netbird-group>
+   ```
 
-2. Open that policy and check its **Sources** (groups) - confirm the group(s) the user is part of are actually present in the mapping. A user whose group isn't listed as a source for that cluster's policy will be denied even though the policy itself is enabled.
-
-3. Check the policy's **Direction** is one-way, not bidirectional.
-
-4. To see what a **Destination** actually points to: peer groups are under **Team → Groups**, network resources are under **Networks**.
-
-> **Note:** we've isolated a bad policy before by disabling policies one at a time (keeping the others enabled) and running `netbird kubernetes list` after each toggle - this pinpointed which policy was causing the issue.
-
-5. Each cluster has a network configured under **Networks**:
-
-   ![NetBird Networks](./images/netbird-networks.png)
-
-6. Check the **Routing Peers** column - it should have a network router. Click into the network router and check its assigned group. That group should have the same destination as specified in the policy's destination.
-
-   ![NetBird network router peer](./images/netbird-network-router-peer.png)
-
-## Cluster-side debugging
-
-1. Make sure the `netbird-operator` pod is running on the newer releases.
-
-2. Check if the `clusterproxy` and `networkrouter` pods are running on the cluster. With our setup, a cluster has 3 clusterproxies.
-
-3. Check that those are visible on the NetBird admin console under **Peers → Servers** - check for the `networkrouter` too, not just the clusterproxies.
-
-   ![NetBird Servers list](./images/netbird-servers-clusterproxy.png)
-
-4. Check they're attached to the correct group - in our case, the destination group set in the policies.
-
-5. Check logs for the `networkrouter` and cluster proxies.
+   The bindings come from `clusterProxy.rbac` in the values. ClusterAid fills it from
+   `cluster.netbird.clusterProxy.rbac`.
 
 ## Cross-cluster requests get a 404
 
-We hit this with fluent-bit on `cluster-b` pushing logs to Loki on `cluster-a` through a `networkEgresses` entry.
+This happened with fluent-bit on `cluster-b` pushing logs to Loki on `cluster-a` through a `networkEgresses` entry.
 The fluent-bit pods stayed `0/1` and every push failed with `loki.cluster-a.example.com:443, HTTP status=404`.
 
 The network router on `cluster-b` had been recreated, so NetBird gave it a new network and group. The
@@ -120,11 +146,11 @@ To fix it in the NetBird admin UI:
    ```
 
    Find that network under **Networks** and copy its router group (`networkrouter-cluster-b`).
-2. Under **DNS** → **Zones**, open `cluster-a.example.com` and add that group to **Distribution groups**.
+2. Under **DNS > Zones**, open `cluster-a.example.com` and add that group to **Distribution groups**.
 3. Add the same group as a source on the policy for `cluster-a`'s traefik resource, if it isn't there.
 
 Run the `nslookup` again. Once it returns the internal IP, fluent-bit sends its buffered logs and goes `1/1`.
 
 Zones only resolve for peers in their distribution groups, see
 [Custom Zones](https://docs.netbird.io/manage/dns/custom-zones). How a NetworkRouter creates its network is in
-[Routing Peer](https://docs.netbird.io/manage/integrations/kubernetes/routing-peer).
+[Routing Peer](https://docs.netbird.io/use-cases/kubernetes/routing-peer).

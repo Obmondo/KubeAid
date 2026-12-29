@@ -1,133 +1,130 @@
-# Customization & Extensions
+# Own login page and plugins for Keycloak
 
-This document covers customizing the Keycloak login page theme and installing custom plugins, such as the Webhook event streaming plugin.
+Both work the same way: an init container puts files in a shared volume, and Keycloak reads them when it starts. All
+values go under `keycloakx:` in the values file. `extraInitContainers`, `extraVolumes` and `extraVolumeMounts` are
+strings, so if you use a theme and a plugin, put both in the same string.
 
----
+## Keycloak custom login page
 
-## Table of Contents
-- [Keycloak Custom Login Page](#keycloak-custom-login-page)
-- [Adding a Webhook Event Plugin to Keycloak](#adding-a-webhook-event-plugin-to-keycloak)
+1. Create a folder with your theme:
 
----
+   ```text
+   custom/
+     login/
+       theme.properties
+       resources/css/custom.css
+       resources/img/logo.png
+   ```
 
-## Keycloak Custom Login Page
+   Build on one of Keycloak's themes and change only what you need. In `theme.properties`:
 
-* Create a new folder named `login` inside the `themes/custom` directory. To keep things simple, copy all contents of the [themes/keycloak/login](https://github.com/keycloak/keycloak/tree/main/themes/src/main/resources/theme/keycloak/login) directory.
-* Change `login/resources/img/keycloak-logo-text.png` to your custom logo.
-* For more theme customization details, refer to the [Keycloak Theme Guide](https://www.keycloak.org/docs/latest/server_development/index.html#creating-a-theme).
-* Build and push the image to your container registry.
-* In your Helm chart `values.yaml`, add the following:
+   ```properties
+   parent=keycloak.v2
+   import=common/keycloak
+   styles=css/styles.css css/custom.css
+   ```
 
-  ```yaml
-  extraInitContainers: |
-    - name: custom-theme-provider
-      image: <image>
-      imagePullPolicy: IfNotPresent
-      command:
-        - sh
-      args:
-        - -c
-        - |
-          echo "Copying theme..."
-          cp -R /custom/* /theme
-      volumeMounts:
-        - name: theme
-          mountPath: /theme
-  extraVolumeMounts: |
-    - name: theme
-      mountPath: /opt/keycloak/themes/bw7
-  extraVolumes: |
-    - name: theme
-      emptyDir: {}
-  ```
+   A copy of the whole theme also works, but you then have to update it with every Keycloak version. See
+   [Keycloak's guide to themes](https://www.keycloak.org/ui-customization/themes).
 
-* Apply the changes to view the custom login page.
+2. Build an image with the folder at `/custom`, and push it to your registry.
 
----
+3. Set these values and sync:
 
-## Adding a Webhook Event Plugin to Keycloak
+   ```yaml
+   keycloakx:
+     extraInitContainers: |
+       - name: custom-theme
+         image: registry.example.com/keycloak-theme:1.0.0
+         command: ["sh", "-c", "cp -R /custom/* /theme"]
+         volumeMounts:
+           - name: theme
+             mountPath: /theme
+     extraVolumeMounts: |
+       - name: theme
+         mountPath: /opt/keycloak/themes/custom
+     extraVolumes: |
+       - name: theme
+         emptyDir: {}
+   ```
 
-This guide explains how to extend Keycloak with a webhook plugin to stream login and authentication events to a remote HTTP endpoint.
+4. In the admin console, go to **Realm settings > Themes** and choose `custom` as **Login theme**.
 
-### 1) Choose the webhook plugin
+If the login page breaks, choose the old theme again. The `master` realm has its own setting, so leave that one on the
+default to be able to log in.
 
-We use the open-source Keycloak webhook plugin:
-- [vymalo/keycloak-webhook](https://github.com/vymalo/keycloak-webhook)
+## Adding a webhook event plugin to Keycloak
 
-### 2) Download the webhook plugin using an init container
+[keycloak-webhook](https://github.com/vymalo/keycloak-webhook) sends events such as logins and failed logins to an HTTP
+address.
 
-Add an init container in `values.yaml` to download the Keycloak webhook plugin JAR files before Keycloak starts:
+1. Download the plugin with an init container, and put its settings in a ConfigMap. Without the settings, the plugin
+   doesn't show up in the admin console:
 
-```yaml
-extraInitContainers: |
-  - name: download-webhook-plugin
-    image: curlimages/curl:8.5.0
-    command:
-      - sh
-      - -c
-      - |
-        set -e
-        mkdir -p /providers
-        VERSION=0.10.0-rc.1
-        curl -L -o /providers/keycloak-webhook-core.jar \
-          https://github.com/vymalo/keycloak-webhook/releases/download/v${VERSION}/keycloak-webhook-provider-core-${VERSION}-all.jar
-        curl -L -o /providers/keycloak-webhook-http.jar \
-          https://github.com/vymalo/keycloak-webhook/releases/download/v${VERSION}/keycloak-webhook-provider-http-${VERSION}-all.jar
-    volumeMounts:
-      - name: providers
-        mountPath: /providers
-```
+   ```yaml
+   keycloakx:
+     extraInitContainers: |
+       - name: download-webhook-plugin
+         image: curlimages/curl:8.5.0
+         command:
+           - sh
+           - -c
+           - |
+             set -e
+             VERSION=0.10.0-rc.1
+             BASE=https://github.com/vymalo/keycloak-webhook/releases/download/v${VERSION}
+             curl -fL -o /providers/keycloak-webhook-core.jar \
+               ${BASE}/keycloak-webhook-provider-core-${VERSION}-all.jar
+             curl -fL -o /providers/keycloak-webhook-http.jar \
+               ${BASE}/keycloak-webhook-provider-http-${VERSION}-all.jar
+         volumeMounts:
+           - name: providers
+             mountPath: /providers
+     extraVolumes: |
+       - name: providers
+         emptyDir: {}
+     extraVolumeMounts: |
+       - name: providers
+         mountPath: /opt/keycloak/providers
+     extraEnvFrom: |
+       - configMapRef:
+           name: keycloak-webhook
+   ```
 
-### 3) Mount the plugin directory into Keycloak
+   ```yaml
+   apiVersion: v1
+   kind: ConfigMap
+   metadata:
+     name: keycloak-webhook
+     namespace: keycloakx
+   data:
+     WEBHOOK_HTTP_BASE_PATH: http://webhook-test:9000
+     WEBHOOK_EVENTS_TAKEN: LOGIN,LOGIN_ERROR
+   ```
 
-Add an `emptyDir` volume and mount it into Keycloak’s `providers` directory:
+   > [!WARNING]
+   > Don't put them in `keycloakx.extraEnv`. That replaces the chart's own value, which has the database login, and
+   > Keycloak doesn't start.
 
-```yaml
-extraVolumes: |
-  - name: providers
-    emptyDir: {}
+   The init container needs the internet on every start. If GitHub is down when the pod restarts, Keycloak stays down
+   too. For production, put the files in an image, as with the theme.
 
-extraVolumeMounts: |
-  - name: providers
-    mountPath: /opt/keycloak/providers
-```
+2. In the admin console, choose the realm of your users, not `master`. Go to
+   **Realm settings > Events > Event listeners**, add `webhook-http` and save.
 
-### 4) Configure webhook environment variables
+3. Test it with a small receiver, log in once, and look at what arrives:
 
-Add environment variables for target endpoint and event types:
+   ```sh
+   kubectl -n keycloakx run webhook-test --image=busybox --restart=Never -- \
+     sh -c "while true; do nc -l -p 9000 -v; done"
+   kubectl -n keycloakx expose pod webhook-test --port=9000
+   kubectl -n keycloakx logs -f webhook-test
+   ```
 
-> **Important Notes:**
-> * If these variables are missing, the event listener cannot be added in the Keycloak UI.
-> * Ensure `extraEnv` does **not overwrite existing environment variables** when syncing via ArgoCD.
+   Delete it afterwards:
 
-```yaml
-extraEnv: |
-  - name: WEBHOOK_HTTP_BASE_PATH
-    value: "http://webhook-test:9000"
-  - name: WEBHOOK_EVENTS_TAKEN
-    value: "LOGIN,LOGIN_ERROR"
-```
+   ```sh
+   kubectl -n keycloakx delete pod,service webhook-test
+   ```
 
-### 5) Enable events in Keycloak
-
-1. Log in to the **Keycloak Admin Console**
-2. Select the target **realm** (⚠️ Do **not** use the `master` realm)
-3. Navigate to **Realm Settings → Events**
-4. Under **Event Listeners**, add **`webhook-http`**
-5. Click **Save**
-
-### 6) Deploy a test webhook receiver
-
-Create a lightweight test pod to verify incoming webhook events:
-
-```sh
-kubectl run webhook-test \
-  --image=busybox \
-  --restart=Never \
-  -- sh -c "while true; do nc -l -p 9000 -v; done"
-kubectl expose pod webhook-test --port=9000
-```
-
-### 7) Authentication note
-
-> *Note*: Only basic auth is supported for headers currently.
+The plugin supports only basic authentication towards the receiver.

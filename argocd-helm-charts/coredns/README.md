@@ -1,46 +1,40 @@
-# CoreDNS
+# CoreDNS custom zones
 
-[CoreDNS](https://coredns.io) is the DNS server running in every Kubernetes cluster, resolving Service names and
-forwarding external queries upstream.
+Sends DNS queries for zones you choose to your own DNS servers, for example a private zone that only an Azure DNS Private
+Resolver knows. The chart doesn't install CoreDNS. It creates the ConfigMap `coredns-custom`, which the CoreDNS on AKS
+reads. Azure manages that CoreDNS, so you can't change its main configuration, only add to it here.
 
-Unlike most charts in this repo, this is **not** a wrapper around an upstream chart — it deploys no CoreDNS of
-its own. It is a small KubeAid-authored chart that manages the `coredns-custom` ConfigMap, the extension point
-that managed CoreDNS deployments (notably **Azure AKS**) import for custom server blocks.
+On other clusters nothing reads that ConfigMap, unless you add an `import` for it to the CoreDNS configuration.
 
-## Why it's in KubeAid
+## Install
 
-On AKS the CoreDNS deployment is managed by the platform and cannot be edited directly; custom DNS forwarding has
-to go through the `coredns-custom` ConfigMap. This chart lets you declare those conditional forwarders in Git and
-roll them out via Argo CD like everything else, instead of hand-editing a ConfigMap — the typical use case being
-private/internal zones that must resolve through specific resolvers (e.g. an Azure DNS Private Resolver).
+Add the Application as described in [Applications](../Readme.md), in the namespace `kube-system`, where CoreDNS runs.
+ClusterAid doesn't install it.
 
-## Key values / KubeAid-specific configuration
-
-Everything lives under the `customDNS` key (disabled by default):
+## Configuration
 
 ```yaml
 customDNS:
   enabled: true
-  cache: 30              # optional: cache duration in seconds
-  dnsServers: >-         # ordered, one per line — the forward targets
-    1.1.1.1
-    8.8.8.8
-  domainList:            # zones whose queries go to the servers above
-    - example.com
-    - example.io
+  cache: 30
+  dnsServers: >-
+    10.0.0.4
+    10.0.0.5
+  domainList:
+    - internal.example.com
+    - example.net
 ```
 
-For each domain in `domainList`, the chart renders a CoreDNS server block using the `forward` plugin (with
-`errors`, `log`, and optional `cache`) into the `coredns-custom` ConfigMap in the release namespace.
+| Key | Meaning |
+|---|---|
+| `enabled` | Create the ConfigMap. Default `false`. |
+| `dnsServers` | Servers that get the queries. CoreDNS [picks one at random](https://coredns.io/plugins/forward/). |
+| `domainList` | Zones to forward. |
+| `cache` | Seconds to cache answers. Optional. |
 
-## Operational notes
+CoreDNS doesn't pick up a change to this ConfigMap by itself. Restart it, as described in
+[Customize CoreDNS on AKS](https://learn.microsoft.com/en-us/azure/aks/coredns-custom):
 
-- The ConfigMap only takes effect on CoreDNS setups that import `coredns-custom` (AKS does this out of the box).
-  On self-managed clusters this chart renders the ConfigMap but nothing consumes it unless you wire that up.
-
-## Docs links
-
-- CoreDNS `forward` plugin: <https://coredns.io/plugins/forward/>
-- AKS custom CoreDNS config: <https://learn.microsoft.com/en-us/azure/aks/coredns-custom>
-- Azure DNS Private Resolver: <https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview>
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+```sh
+kubectl -n kube-system rollout restart deployment coredns
+```
