@@ -10,9 +10,9 @@ of Kibana. [Monitoring](../../docs/monitoring.md#logs) compares the log stacks.
 in this chart only work there. The policies are off by default and need Calico. Turn them on with
 `networkpolicies: true`.
 
-Before the first sync, decide how the security plugin gets its password and certificates. With KubeAid's defaults
-the first start fails, because OpenSearch 2.12 and later refuses to set up its demo certificates without an admin
-password. Put a password in a Secret and pass it in:
+Before the first sync, give the user `admin` a password. Without one the first start fails, because OpenSearch 2.12 and
+later refuses to set up its demo certificates. The password needs an upper case letter, a lower case letter and a digit.
+Put it in a Secret and pass it in:
 
 ```bash
 kubectl create secret generic opensearch-admin -n graylog --dry-run=client -o yaml \
@@ -34,14 +34,21 @@ opensearch:
   envFrom:
     - secretRef:
         name: opensearch-admin
+  extraEnvs:
+    - name: plugins.security.ssl.http.enabled
+      value: "false"
 ```
 
-OpenSearch then serves HTTPS on port 9200 with the demo certificates.
+OpenSearch then asks for a login on port 9200, over plain HTTP. Graylog needs it that way: the demo certificate is only
+valid for `localhost` and `node-0.example.com`, and Graylog refuses it. If only OpenSearch Dashboards
+uses this OpenSearch, leave `extraEnvs` out. Port 9200 then serves HTTPS with the demo certificate.
 
 > [!WARNING]
-> The private keys of the demo certificates are public. One of them, `kirk`, has admin rights in the security plugin.
-> Don't let anything outside the cluster reach port 9200, and use your own certificates and
-> `opensearch.securityConfig` where other people share the cluster.
+> Over plain HTTP, logs and passwords cross the cluster network unencrypted. The private keys of the demo certificates,
+> which the nodes still use between themselves, are public. Don't let anything outside the cluster reach ports 9200 and
+> 9300, and use your own certificates and `opensearch.securityConfig` where other people share the cluster.
+
+For Graylog, [create the user `graylog`](#setting-users-and-passwords) when the pods run.
 
 Set resources under `opensearch.resources`. The `resources` key at the top level of `values.yaml` does nothing.
 Leave `serviceMonitor.enabled` off: Kubernetes rejects the ServiceMonitor that this chart makes.
@@ -55,7 +62,7 @@ Run them in an OpenSearch pod. They use this address:
 
 ```bash
 kubectl exec -it opensearch-cluster-master-0 -n graylog -- bash
-OS='https://localhost:9200'        # http:// if TLS is off
+OS='http://localhost:9200'         # https:// if TLS is on
 curl -sk -u admin "$OS/_cluster/health?pretty"
 ```
 
@@ -64,7 +71,18 @@ procedure removes its own setting at the end.
 
 ## Setting users and passwords
 
-`internal_users.yml` holds the users and their password hashes. To change a password in a running cluster:
+This creates the user `graylog` with admin rights. Run it again to give the user another password:
+
+```bash
+curl -k -u admin -X PUT "$OS/_plugins/_security/api/internalusers/graylog" -H 'Content-Type: application/json' \
+  -d '{"password": "<password>", "backend_roles": ["admin"]}'
+```
+
+Then change the password in everything that logs in, for example the Secret `graylog-es-svc` of Graylog.
+
+The API can't change `admin` and `kibanaserver`, because they are reserved. The script `securityadmin.sh` can, but only
+over HTTPS. If TLS is off, take `plugins.security.ssl.http.enabled` out of `extraEnvs` first and sync, and put it back
+afterwards. Graylog can't connect in between and keeps new messages in its journal.
 
 1. Make a hash in the pod, and copy it:
 
@@ -90,9 +108,8 @@ procedure removes its own setting at the end.
      -cacert $CERTS/root-ca.pem -cert $CERTS/kirk.pem -key $CERTS/kirk-key.pem
    ```
 
-4. Change the password in everything that logs in, for example the Secret `graylog-es-svc` of Graylog.
-
-OpenSearch keeps the users in an index, so they survive a restart. The file in the pod doesn't.
+OpenSearch keeps the users in an index, so they survive a restart. The file in the pod doesn't. For the same reason,
+changing the Secret `opensearch-admin` later doesn't change the password.
 
 ## Snapshot opensearch to s3
 

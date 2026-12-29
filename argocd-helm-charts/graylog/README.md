@@ -1,8 +1,8 @@
 # Graylog
 
 [Graylog](https://graylog.org) collects logs, makes them searchable, and can process and alert on them. Pick it when you
-want log management with streams, pipelines and access rules. [Monitoring](../../docs/monitoring.md#logs) compares it with
-the other log stacks in KubeAid.
+want log management with streams, pipelines and access rules. [Monitoring](../../docs/monitoring.md#logs) compares it
+with the other log stacks in KubeAid.
 
 Graylog stores the logs in OpenSearch and its own configuration in MongoDB. It only handles logs. Metrics stay in
 [Prometheus](../../docs/kubeaid/prometheus-configuration.md), which can scrape Graylog itself through a ServiceMonitor.
@@ -79,18 +79,23 @@ can't create indexes.
 
 ### OpenSearch address
 
+Use the user `graylog` that you [created in OpenSearch](../opensearch/README.md#setting-users-and-passwords). Its
+password becomes part of a URL, so keep it to letters and digits:
+
 ```bash
 kubectl create secret generic graylog-es-svc -n graylog --dry-run=client \
-  --from-literal=url='https://<user>:<password>@opensearch-cluster-master:9200' -o yaml
+  --from-literal=url='http://graylog:<password>@opensearch-cluster-master:9200' -o yaml
 ```
 
-Use `http://` if TLS is off in your OpenSearch.
+The address starts with `http://`, because the install example in
+[the OpenSearch README](../opensearch/README.md#install) turns TLS off. Graylog refuses OpenSearch's demo certificate,
+and its log then says `Certificate chain validation failed for server trust`.
 
 ### Keep OpenSearch from creating the deflector index
 
-`graylog_deflector` is an alias that points to the index Graylog writes to. OpenSearch creates missing indexes by itself.
-If the cluster has a hiccup while Graylog rotates the index, a log message can make OpenSearch create a real index with
-that name. Graylog can then no longer write anything.
+`graylog_deflector` is an alias that points to the index Graylog writes to. OpenSearch creates missing indexes by
+itself. If the cluster has a hiccup while Graylog rotates the index, a log message can make OpenSearch create a real
+index with that name. Graylog can then no longer write anything.
 
 Forbid it once, from an OpenSearch pod:
 
@@ -104,8 +109,7 @@ curl -X PUT "http://localhost:9200/_cluster/settings" -H 'Content-Type: applicat
 '
 ```
 
-The `curl` commands on this page leave out the login. Add `-u <user>:<password>`, and use `https://` with `-k`, if
-security is on in your OpenSearch.
+The `curl` commands for OpenSearch on this page leave out the login. Add `-u graylog`, and `curl` asks for the password.
 
 ## Configuration
 
@@ -192,12 +196,23 @@ Graylog can trust a user name that the ingress puts in a header, for example Tra
 > Graylog believes anyone who can send this header. Turn it on only when the ingress sets the header itself, and when no
 > other pod can reach port 9000.
 
-1. Go to **System > Authentication > Authenticators**, turn on **Trusted Header Authentication** and set the header to
-   `X-Forwarded-User`.
+1. Tell Graylog which addresses may send the header. By default there are none, and it ignores the header. Traefik's
+   address is in the pod network of your cluster, `10.244.0.0/16` in clusters from ClusterAid. Check it with
+   `kubectl get pods -n traefik -o wide`:
+
+   ```yaml
+   graylog:
+     graylog:
+       trustedProxies: 10.244.0.0/16
+   ```
+
+2. Go to **System > Authentication > Authenticators** and click **Edit Authenticators**. Turn on **Enable single sign-on
+   via HTTP header**, set **Username header** to `X-Forwarded-User` and click **Update Config**.
 
    ![Trusted Header Authentication turned on, with the user name header X-Forwarded-User](./static/auth.png)
 
-2. Create the user in Graylog with the same email address as in Keycloak.
+3. Create the user in Graylog. **Username** must be the email address the user has in Keycloak, because that is what
+   the header contains.
 
    ![The form for a new Graylog user](./static/user.png)
 
@@ -238,8 +253,8 @@ version per sync, and check the pods and logs after each sync. From a Graylog 5.
 
 Graylog 7.0 needs MongoDB 7.0 or newer, so MongoDB goes first.
 
-- Set `global.mongodb.version` to the latest patch of the next major version, without a suffix such as `-ubi8`. Sync, and
-  wait until every member runs it.
+- Set `global.mongodb.version` to the latest patch of the next major version, without a suffix such as `-ubi8`. Sync,
+  and wait until every member runs it.
 - Raise `featureCompatibilityVersion` to the new major version before the next step. The operator keeps the old
   value after an upgrade, and this chart doesn't set it:
 
@@ -287,8 +302,8 @@ kubectl create job --from=cronjob/opensearch-s3-snapshot-create manual-snapshot 
 1. Check that `deleteBeforeStart` is `false`. The messages of the next steps only exist in the journal.
 2. Pause message processing on every Graylog node (**System > Nodes > More actions**). Messages then wait in the
    journal instead of failing to index while OpenSearch restarts.
-3. From an OpenSearch pod, restrict shard allocation to primaries and flush. If your OpenSearch uses TLS, take the address
-   and login from [the OpenSearch README](../opensearch/README.md#running-the-commands-on-this-page):
+3. From an OpenSearch pod, restrict shard allocation to primaries and flush. Add your login, as in
+   [the OpenSearch README](../opensearch/README.md#running-the-commands-on-this-page):
 
    ```bash
    curl -X PUT localhost:9200/_cluster/settings -H 'Content-Type: application/json' -d '{"persistent":{"cluster.routing.allocation.enable":"primaries"}}'
@@ -358,7 +373,8 @@ MongoDB dump. It doesn't move the logs: the target OpenSearch stays empty. Teste
 OpenSearch 2.19.2 on both sides.
 
 For the daily backup, set `global.mongodb.logicalbackup`, see
-[Backup](../mongodb-kubernetes/README.md#backup-and-restore). To restore such a file, unpack it and start at step 3.
+[Backup](../mongodb-kubernetes/README.md#backup-and-restore). To restore one of its files, turn off auto-sync for the
+Graylog app, rename the file to `graylog-mongo-dump.tgz`, and start at step 3.
 
 ### 1) Prepare the target
 
@@ -402,6 +418,7 @@ Compare the size or a checksum of the file with the one in the pod. `kubectl cp`
 ```bash
 CTX_TARGET='<target-context>'
 NS='graylog'
+DUMP='graylog-dump/graylog'     # for a file from the daily backup: backup/dump/graylog
 URI="$(kubectl --context "$CTX_TARGET" -n "$NS" get secret mongodb-replica-set-graylog-graylog-user -o jsonpath='{.data.connectionString\.standard}' | base64 -d)"
 
 kubectl --context "$CTX_TARGET" -n "$NS" scale statefulset graylog --replicas=0
@@ -409,7 +426,7 @@ kubectl --context "$CTX_TARGET" -n "$NS" cp -c mongod ./graylog-mongo-dump.tgz m
 kubectl --context "$CTX_TARGET" -n "$NS" exec mongodb-replica-set-0 -c mongod -- \
   sh -c "mkdir -p /tmp/restore && tar xzf /tmp/graylog-mongo-dump.tgz -C /tmp/restore"
 kubectl --context "$CTX_TARGET" -n "$NS" exec mongodb-replica-set-0 -c mongod -- \
-  env HOME=/tmp mongorestore --uri "$URI" --drop /tmp/restore/graylog-dump/graylog
+  env HOME=/tmp mongorestore --uri "$URI" --drop "/tmp/restore/$DUMP"
 kubectl --context "$CTX_TARGET" -n "$NS" scale statefulset graylog --replicas=<replicas>
 ```
 
