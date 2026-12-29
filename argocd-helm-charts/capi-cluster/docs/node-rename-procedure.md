@@ -1,81 +1,70 @@
-## Changing Node Names using Cluster API
+# Change the name of a node
 
-Kubernetes node names are immutable. In a Cluster API (CAPI) managed cluster, renaming a node requires recreating it.
-This process deletes and reprovisions the node with the updated name.
+Kubernetes can't rename a node. In a cluster managed by Cluster API you delete its Machine, and Cluster API creates the
+node again under the new name.
 
-> Warning: The node will be wiped. Any local (non-persistent) data will be lost. Ensure backups are in place.
+> [!CAUTION]
+> The server is reinstalled and its OS disk is wiped. Back up local data, such as ZFS LocalPV volumes, first.
 
-### Steps
+## Where the name comes from
 
-**1. Identify the Node**
+You can't choose a name per node. On Hetzner bare metal this chart sets the annotation
+`capi.syself.com/constant-bare-metal-hostname`, and the node is then named `bm-<cluster-name>-<server-id>`. A server
+that was installed before the cluster had this annotation gets that name at its next reinstall. On cloud providers the
+name follows the Machine, which gets a new random suffix each time.
 
-Login to the cluster in which you need to conduct node renaming.
-Every cluster which is set up by Cluster API, have cluster api resources running in the cluster.
+## Replace the node
 
-It's CAPH in case of hetzner bare-metal servers
+Do this for one node at a time.
 
-List CAPI machines:
+1. Find the Machine that belongs to the node:
 
-```shell
-    kubectl get machines -n capi-cluster
-```
+   ```sh
+   kubectl -n capi-cluster get machines -o wide
+   kubectl -n capi-cluster get hetznerbaremetalmachines
+   ```
 
-If using Hetzner Bare Metal:
+2. If the node holds Ceph OSDs, prepare them as described under "Storage steps" in
+   [Upgrade Kubernetes on Hetzner bare metal](../../../docs/operations/hetzner-bare-metal-k8s-upgrade.md).
 
-```shell
-    kubectl get hetznerbaremetalmachines -n capi-cluster
-```
+3. Delete the Machine. Cluster API drains the node and then deletes the `HetznerBareMetalMachine` with it:
 
-**2. Drain the Node**
+   ```sh
+   kubectl -n capi-cluster delete machine <machine>
+   ```
 
-```shell
-    kubectl cordon <node-name>
-    kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data
-```
+4. For a bare-metal worker, sync the `capi-cluster` Application. Argo CD creates the Machine again. Control-plane nodes
+   and workers in the cloud are replaced without this step.
 
-**3. Delete CAPI Resources**
+5. Wait until the new node is `Ready`. This takes 5 to 15 minutes, longer on servers that are slow to boot:
 
-Delete the Machine:
+   ```sh
+   kubectl -n capi-cluster get machines -w
+   kubectl get nodes
+   ```
 
-```shell
-    kubectl delete machine <machine-name> -n capi-cluster
-```
+## Point Rook Ceph to the new name
 
-Delete the hetznerbaremetalmachine too if it's hetzner bare-metal:
+Rook ties each OSD to a node name, so after the change the OSD pods of this server stay down or `Pending`.
 
-```shell
-    kubectl delete hetznerbaremetalmachine <resource-name> -n capi-cluster
-```
+1. Rename the host in the CRUSH map. This keeps Ceph from moving all its data:
 
-CAPI will automatically reprovision the node.
+   ```sh
+   kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- \
+     ceph osd crush rename-bucket <old-node-name> <new-node-name>
+   ```
 
-**4. Monitor Reprovisioning**
+2. Find the OSD deployments that still select the old name, and change it to the new one:
 
-It takes around 5-15 minutes for the node to reprovision again. you should monitor to identify any potential bugs
+   ```sh
+   kubectl -n rook-ceph get deploy -l app=rook-ceph-osd \
+     -o custom-columns='NAME:.metadata.name,NODE:.spec.template.spec.nodeSelector.kubernetes\.io/hostname'
+   kubectl -n rook-ceph edit deploy rook-ceph-osd-<id>
+   ```
 
-```shell
-    kubectl get machines -n capi-cluster -w
-    kubectl get nodes
-```
+3. Check that the OSDs are back:
 
-Confirm the new node joins and reaches Ready status.
-
-**5. Handle Rook Ceph (if installed)**
-
-Incase you rook ceph setup in cluster, you would need to perform few additional steps. Follow [this](#rook-ceph)
-
-### Rook ceph
-
-1. Go to rook-ceph namespace and then list down OSD related pods
-
-2. You will see few OSD pods are down - which is most likely there because it's still pointing to older node names and you need to update these to point to latest node names
-
-3. Exec into rook-ceph-tools pod -> run this command -> ```ceph osd crush rename-bucket <old-node-name> <new-node-name>```
-
-4. Proceed to editing parent resource of OSD related pods (for example - deployment, statefulset) and change node names to latest one
-
-5. Inspect the logs and run this command to ensure health is okay
-
-```shell
-kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- ceph health detail
-```
+   ```sh
+   kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- ceph osd tree
+   kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- ceph health detail
+   ```

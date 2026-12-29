@@ -1,40 +1,56 @@
-# What is kube2iam ?
+# kube2iam
 
-Kube2iam here act as an bridge or an interface between AWS services and pod. It watches
-which pods has role defined in annotation for AWS services. If so, then kube2iam
-generate an temporary credential and assign to the pod. Therefore, pod able to access S3
-bucket.
+[kube2iam](https://github.com/jtblin/kube2iam) gives pods on AWS temporary credentials for an IAM role. It intercepts
+calls to the EC2 metadata endpoint on each node and answers with the credentials of the role named in the pod's
+annotation, instead of those of the node.
 
-## How kube2iam is used in kubeaid?
+## Install
 
-Basically we use PostgreSQL to create logical backups for an application. And Cronjobs
-are scheduled to run everyday at particular time to upload those backups in S3 bucket
-(which is one of the AWS services). Those cronjob create a job and jobs creates a pod,
-and finally pods upload those backups on S3 bucket.
+ClusterAid installs it in the namespace `aws` on AWS clusters with disaster recovery. Velero and the sealed-secrets
+backup use it to write to S3.
 
-To do so, pods requires access to S3 bucket and technically it is known as IAM roles.
-And that IAM roles need to be attached with the pod directly. But from security point of
-view, it is avoided or not recommended to directly attached those credentials with the
-pod. Hence kube2iam is used to act as an bridge b/w pod and AWS services and to provide
-temporary credentials to the pod, whenever pod looks for the access of S3 bucket
-service. Before providing credentials it looks for an annotation such as:
+The IAM role of the nodes must be allowed to assume the pod roles (`sts:AssumeRole`), and each pod role must trust the
+role of the nodes.
+
+## Configuration
+
+Upstream values go under `kube2iam:`. The network interface must match the network plugin. The chart's default is for
+Calico. With Cilium, set the value that ClusterAid writes:
 
 ```yaml
-   annotations:
-    iam.amazonaws.com/allowed-roles: ["arn:aws:iam::190493893020:role/k8s-zalando-operator-staging"]
+kube2iam:
+  host:
+    interface: lxc+
 ```
 
-In our case, namespace restrictions is there, for more refer[here](<https://github.com/>
-jtblin/kube2iam#namespace-restrictions). It means kube2iam will only provide credentials
-if the namespace in which pod exist also contains the annotation such as:
+## Give a pod a role
+
+KubeAid turns on namespace restrictions, so two annotations are needed. The namespace lists the roles its pods may use:
 
 ```yaml
-annotations:
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: my-app
+  annotations:
     iam.amazonaws.com/allowed-roles: |
-      ["arn:aws:iam::190493893020:role/k8s-zalando-operator-staging"]
+      ["arn:aws:iam::111122223333:role/my-app-backup"]
 ```
 
-## Conclusion
+The pod names the one it wants. In a Deployment or CronJob this goes in the pod template:
 
-kube2iam will provide the credentials if both namespace as well as pods contains the
-annotation.
+```yaml
+metadata:
+  annotations:
+    iam.amazonaws.com/role: arn:aws:iam::111122223333:role/my-app-backup
+```
+
+If either is missing, or they don't match, the pod gets no credentials.
+
+## Troubleshooting
+
+The logs show each request with the pod and the role it was refused:
+
+```sh
+kubectl -n aws logs -l app.kubernetes.io/name=kube2iam
+```

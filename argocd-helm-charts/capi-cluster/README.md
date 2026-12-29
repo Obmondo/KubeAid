@@ -1,137 +1,160 @@
-# CAPI (Core Cluster API)
+# Cluster API cluster
 
-This is the chart that renders the actual [Cluster API](https://cluster-api.sigs.k8s.io/) manifests (`Cluster`,
-control-plane, and worker `MachineDeployment`/`MachinePool` resources) for a managed cluster — ClusterAid deploys
-it as the `capi-cluster` ArgoCD Application when provisioning or updating a cluster.
+This chart renders the [Cluster API](https://cluster-api.sigs.k8s.io/) resources that describe one Kubernetes cluster:
+the `Cluster`, its control plane and its node groups. It supports Hetzner, AWS, Azure and hosts that already exist
+(BYOH). Change the Kubernetes version, the number of nodes or a machine type in its values, and Cluster API changes the
+cluster.
 
-## Why it's in KubeAid
+## Install
 
-KubeAid provisions and manages Kubernetes clusters declaratively via Cluster API. This chart is the per-provider
-(Hetzner/AWS/Azure/BYOH) manifest layer; the [`cluster-api-operator`](../cluster-api-operator/README.md) chart installs
-the CAPI core and the provider CRDs/controllers this chart's resources depend on.
+ClusterAid installs this chart, as the Application `capi-cluster`, on every cluster it creates with Cluster API. It
+writes `k8s/<cluster>/argocd-apps/values-capi-cluster.yaml` from your `general.yaml`. Clusters on bare metal through
+KubeOne and local clusters don't use it.
 
-## Setup
+To install it yourself, install [`cluster-api-operator`](../cluster-api-operator/README.md) first. The operator installs
+the Cluster API core. This chart then installs the infrastructure provider for your cloud. Deploy both to the
+namespace `capi-cluster`. The provider goes to `capi-cluster` whatever the Application says. If you use another
+namespace, set it in `global.capiClusterNamespace` as well.
 
-Install the [cluster-api-operator chart](../cluster-api-operator/README.md) first — it installs the CAPI core and
-provider controllers this chart's resources (`Cluster`, `HetznerCluster`, `AWSManagedControlPlane`, etc.) depend on.
+## Configuration
 
-[hetzner robot control plane](./examples/hetzner-robot-control-plane.yaml)
+Turn on one provider. Without one the chart renders nothing. Set the cluster name and the Kubernetes version, and put
+the content of the example for your setup under the name of the provider (`hetzner`, `aws`, `azure` or `byoh`). At the
+top level the example has no effect:
+
+```yaml
+global:
+  clusterName: <cluster>
+  kubernetes:
+    version: <version>
+provider:
+  hetzner: true
+hetzner:
+  mode: hcloud
+  # ... the rest of the example
+```
+
+The two hybrid examples also have a `global` block. That one stays at the top level.
+
+| Setup | Switch | Example values |
+|---|---|---|
+| Hetzner Cloud | `provider.hetzner` | [hcloud](./charts/hetzner/values.example.hcloud.yaml) |
+| Hetzner bare metal | `provider.hetzner` | [bare metal](./charts/hetzner/values.example.bare-metal.yaml) |
+| Hetzner hybrid | `provider.hetzner` | [private network](./charts/hetzner/values.example.hybrid.private-network.yaml), [public network](./charts/hetzner/values.example.hybrid.public-network.yaml) |
+| AWS, self-managed | `provider.aws` | [kubeadm](./charts/aws/values.example.kubeadm.yaml) |
+| AWS, EKS | `provider.aws` and `aws.eks` | [eks](./charts/aws/values.example.eks.yaml) |
+| Azure, self-managed | `provider.azure` | [kubeadm](./charts/azure/values.example.kubeadm.yaml) |
+| Azure, AKS | `provider.azure` and `azure.aks` | [aks](./charts/azure/values.example.aks.yaml) |
+| Existing hosts | `provider.byoh` | [byoh](./charts/byoh/values.example.yaml) |
+
+### Managed control planes
+
+On EKS, the control plane is an `AWSManagedControlPlane` and the workers stay MachineDeployments, on Amazon's AL2023
+images for EKS.
+
+On AKS, the control plane is an `AzureManagedControlPlane` and the workers are AKS agent pools, scaled by AKS's own
+autoscaler. kube-proxy is off because Cilium replaces it. Register the feature `KubeProxyConfigurationPreview` on your
+Azure subscription first.
+
+### Bring your own hosts (BYOH)
+
+BYOH builds a cluster on Linux hosts that already exist, with Platform9's
+[Cluster API provider](https://github.com/platform9/cluster-api-provider-bringyourownhost). It exists next to the
+KubeOne path for bare metal in ClusterAid and doesn't replace it.
+
+> [!WARNING]
+> BYOH is experimental. It uses a build of Platform9's `main` branch, not a release, and its values and behaviour may
+> still change. Don't use it for production clusters.
+
+- Each host runs the BYOH agent, which registers it as a `ByoHost` with the label `kubeaid.io/byoh-pool: <pool>`.
+  ClusterAid installs the agent over SSH. The control plane takes hosts from the pool `control-plane`, and each node
+  group from the pool with its own name. Override that with `hostSelector`.
+- `controlPlane.endpoint.host` is a virtual IP held by kube-vip. It must be a free address in the hosts' subnet.
+- Kubernetes is installed from Platform9's bundles (`<bundleRegistry>/byoh-bundle-ubuntu_<os>_x86-64_k8s:<version>`),
+  which exist only for some patch versions. Set `installKubernetes: false` if your host images already contain it.
+- Hosts are finite, so workers are replaced one at a time (`maxSurge: 0`), and so is a control plane of three or more nodes. A
+  node group with a spare host can set `maxSurge: 1`. A smaller control plane needs a spare host in its pool, because the new node is added first.
+- `kubelet` (`maxPods`, `systemReserved`, `kubeReserved`, `evictionHard`) becomes kubelet flags on every node.
+- `global.additionalUsers` are created on every node. BYOH runs a subset of cloud-init that skips `users:`.
+- The controller runs in the namespace `byoh-system`. Its webhook only trusts the controller's ServiceAccount there.
+
+Platform9 publishes no `infrastructure-components.yaml`, so the controller manifests are kept in
+`files/byoh/<version>/` and served to the operator from a ConfigMap. To move to another version, run
+`files/byoh/generate.sh <version>` with a published controller-manager tag and set `global.byoh.version` to it.
+`global.byoh.image` overrides only the controller image, for example with a local build.
+
+## Check it works
+
+```sh
+kubectl -n capi-cluster get cluster,machines
+clusterctl describe cluster <cluster> -n capi-cluster
+```
+
+## Common tasks
+
+- [Upgrade Kubernetes on Hetzner bare metal](../../docs/operations/hetzner-bare-metal-k8s-upgrade.md)
+- [Change the name of a node](./docs/node-rename-procedure.md)
 
 ## Versions
 
-Cluster API core is pinned in [`cluster-api-operator/values.yaml`](../cluster-api-operator/values.yaml), the
-infrastructure providers in [`values.yaml`](./values.yaml) (`global.caph.version`, `global.capa.version`,
-`global.capz.version`, `global.byoh.version`).
+The Cluster API core is pinned in [`cluster-api-operator/values.yaml`](../cluster-api-operator/values.yaml), the
+infrastructure providers in this chart's [`values.yaml`](./values.yaml).
 
 | Component | Pinned | Cluster API contract |
 | --- | --- | --- |
 | Cluster API core, kubeadm bootstrap, kubeadm control plane | v1.13.8 | v1beta2, still accepts v1beta1 providers |
-| CAPH (Hetzner) | v1.1.14 | v1beta1 |
-| CAPA (AWS) | v2.13.1 | v1beta1 |
-| CAPZ (Azure) | v1.26.2 | v1beta1 |
-| BYOH (Platform9, bring-your-own hosts, experimental) | v2026.12.0-55-g70b60ec5 (a `main` build, vendored under `files/byoh/`) | v1beta1 |
+| CAPH (Hetzner), `global.caph.version` | v1.1.14 | v1beta1 |
+| CAPA (AWS), `global.capa.version` | v2.13.1 | v1beta1 |
+| CAPZ (Azure), `global.capz.version` | v1.26.2 | v1beta1 |
+| BYOH (Platform9), `global.byoh.version` | v2026.12.0-55-g70b60ec5, a `main` build | v1beta1 |
 
-The chart writes the Cluster API kinds (`Cluster`, `KubeadmControlPlane`, `MachineDeployment`, ...) as `v1beta2`.
+The chart writes the Cluster API kinds (`Cluster`, `KubeadmControlPlane`, `MachineDeployment` and so on) as `v1beta2`.
 Infrastructure kinds use each provider's own API version: `v1beta1` for CAPH, CAPZ and BYOH, `v1beta2` for CAPA. CAPA's
 `v1beta2` is its own numbering, not the Cluster API contract.
 
-### KubeAid clusters manage themselves
+### Which Kubernetes versions work
 
-Cluster API separates the management cluster, where its controllers run, from the workload clusters it creates, and
-supports fewer Kubernetes versions for the management cluster. KubeAid only uses the self-hosted model: ClusterAid
-creates the cluster from a temporary local k3d cluster, then moves Cluster API into it with `clusterctl move`, and the
-cluster manages itself from then on. A temporary cluster manages it from outside only while it is being created or
-deleted.
-
-So the management range is the one that counts, both for the cluster itself and for the temporary k3d cluster. Cluster
-API's docs say a self-hosted cluster's Kubernetes version "is limited to the Kubernetes version currently supported
-for the Management clusters".
+Cluster API supports fewer Kubernetes versions for the management cluster, where its controllers run, than for the
+clusters it creates. A KubeAid cluster is both. ClusterAid creates it from a temporary K3D cluster and then moves Cluster
+API into it, and from then on the cluster manages itself. So the management range is the one that counts, for your
+cluster and for the temporary one.
 
 ### Upgrade path
 
-Checked 2026-12-04. The provider columns show the release documented for, or built against, each Cluster API minor;
-for v1.16, the first release that implements the v1beta2 contract.
+Checked 2026-12-26. The provider columns show the release documented for, or built against, each Cluster API minor.
 
-| Cluster API | Status | Kubernetes (KubeAid clusters) | CAPH | CAPA | CAPZ |
+| Cluster API | Status | Kubernetes | CAPH | CAPA | CAPZ |
 | --- | --- | --- | --- | --- | --- |
-| **v1.13** (pinned v1.13.8) | supported; maintenance mode from v1.15.0, EOL at v1.16 | 1.32–1.37 | v1.1.x | v2.13.x | v1.26.x: works, but CAPZ no longer patches it |
-| v1.14 (latest v1.14.4) | current stable | 1.33–1.37 | v1.1.x, not in CAPH's table | v2.14, unreleased | v1.27.x, v1.28.x |
-| v1.15 (v1.15.0-rc.1 out 2026-12-01) | release planned 2026-12-08 | 1.34–1.37 | v1.1.x, not in CAPH's table | no release yet | no release yet |
-| v1.16 | planned April 2027, drops the v1beta1 contract | not published | v1.2+, unreleased | v2.14+, unreleased | none planned |
+| v1.13, pinned here (latest v1.13.9) | Maintenance mode since 2026-12-08, end of life when v1.16.0 is out | 1.32 to 1.37 | v1.1.x | v2.13.x | v1.26.x |
+| v1.14 (latest v1.14.5) | Supported | 1.33 to 1.37 | v1.1.x, not in CAPH's table | none yet | v1.27.x, v1.28.x |
+| v1.15 (latest v1.15.1) | Current | 1.34 to 1.38 | v1.1.x, not in CAPH's table | none yet | v1.29.x |
+| v1.16 | Planned for April 2027, drops the v1beta1 contract | not published | v1.2, unreleased | none yet | none yet |
 
-- "Not in CAPH's table": Cluster API's rules say v1beta1-contract providers still work on v1.14 and v1.15, but
-  Syself hasn't tested CAPH v1.1.x there.
-- CAPZ only patches its two newest minors, now v1.27 and v1.28.
-- Cluster API v1.16 only works with providers that implement the v1beta2 contract, and none of the three has
-  released one yet: CAPH [#2017](https://github.com/syself/cluster-api-provider-hetzner/issues/2017), CAPA
-  [#6209](https://github.com/kubernetes-sigs/cluster-api-provider-aws/pull/6209) (on hold for
+- "Not in CAPH's table" means that Cluster API's rules allow it, because v1.14 and v1.15 still accept providers with the
+  v1beta1 contract, but CAPH's compatibility table stops at v1.13.
+- An upgrade can skip at most three Cluster API minors: v1.11 to v1.14 works, v1.11 to v1.15 doesn't. The cluster must
+  already run a Kubernetes version in the target's range, for example 1.34 or newer before you move to v1.15.
+- Kubernetes 1.36 needs Cluster API v1.13.1 or later. Kubernetes 1.37 needs v1.13.6 or later, or v1.14.1 or later on
+  v1.14. Kubernetes 1.38 needs v1.15.1 or later.
+- CAPH v1.1.x is tested on Kubernetes 1.32 to 1.37. CAPA and CAPZ follow Cluster API. EKS and AKS follow the versions
+  the cloud supports.
+- Cluster API v1.16 needs providers with the v1beta2 contract. None of the three has released one. Follow CAPH
+  [#2017](https://github.com/syself/cluster-api-provider-hetzner/issues/2017), CAPA
+  [#6209](https://github.com/kubernetes-sigs/cluster-api-provider-aws/pull/6209) (waits for
   [cluster-api#14086](https://github.com/kubernetes-sigs/cluster-api/issues/14086)), CAPZ
-  [#6136](https://github.com/kubernetes-sigs/cluster-api-provider-azure/issues/6136). Removal plan:
+  [#6136](https://github.com/kubernetes-sigs/cluster-api-provider-azure/issues/6136), and the removal plan in
   [cluster-api#11920](https://github.com/kubernetes-sigs/cluster-api/issues/11920).
-- An upgrade can skip at most three Cluster API minors: v1.11 → v1.14 works, v1.11 → v1.15 doesn't. The cluster must
-  already run a Kubernetes version in the target's range, e.g. 1.34 or newer before moving to v1.15.
-- Kubernetes 1.36 needs Cluster API >= v1.13.1, and 1.37 needs >= v1.13.6 (>= v1.14.1 on v1.14). CAPH v1.1.x is
-  tested on 1.32–1.37. CAPA and CAPZ follow Cluster API; EKS and AKS follow the cloud's own supported versions.
 
 Sources: [Cluster API versions](https://cluster-api.sigs.k8s.io/reference/versions.html),
 [CAPH compatibility](https://github.com/syself/cluster-api-provider-hetzner/blob/main/docs/caph/01-getting-started/01-introduction.md#compatibility-with-cluster-api-and-kubernetes-versions).
 
-## Managed control planes
+## Run the chart tests
 
-The AWS and Azure subcharts can provision cloud-managed control planes instead
-of self-managed kubeadm ones:
+The provider subcharts have [helm-unittest](https://github.com/helm-unittest/helm-unittest) tests, which CI runs too.
+From the root of the repository:
 
-* `aws.eks: true` — EKS via CAPA's `AWSManagedControlPlane`; workers stay
-  self-managed MachineDeployments (NodeadmConfig on EKS optimized AL2023
-  AMIs). See [values.example.eks.yaml](./charts/aws/values.example.eks.yaml).
-* `azure.aks: true` — AKS via CAPZ's `AzureManagedControlPlane`; workers are
-  AKS agent pools (`AzureManagedMachinePool`), scaled by AKS's built-in
-  autoscaler, with kube-proxy disabled (Cilium replaces it — the
-  `KubeProxyConfigurationPreview` feature must be registered on the
-  subscription). See
-  [values.example.aks.yaml](./charts/azure/values.example.aks.yaml).
-
-Both suites are covered by helm-unittest tests (`charts/aws/tests/`,
-`charts/azure/tests/`) — run them with:
-
-```bash
-docker run --rm -v $(pwd):/apps helmunittest/helm-unittest charts/aws charts/azure charts/byoh charts/hetzner
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD/argocd-helm-charts/capi-cluster:/apps" \
+  helmunittest/helm-unittest:latest charts/aws charts/azure charts/byoh charts/hetzner
 ```
-
-## Bring-your-own hosts (BYOH)
-
-`provider.byoh: true` builds a cluster on Linux hosts that already exist, using
-Platform9's [Cluster API Provider BYOH](https://github.com/platform9/cluster-api-provider-bringyourownhost).
-It runs side by side with the KubeOne `bare-metal` path in ClusterAid; it
-doesn't replace it.
-
-> **Experimental.** BYOH support is new and pins a Platform9 `main` build, not a tagged release.
-> Its values and behaviour may still change, so don't use it for production clusters yet.
-
-* Each host runs the BYOH agent, which registers it as a `ByoHost` labelled
-  `kubeaid.io/byoh-pool: <pool>`. The control plane takes hosts from the
-  `control-plane` pool and each node group from the pool named after it
-  (override with `hostSelector`). ClusterAid installs the agent over SSH.
-* `controlPlane.endpoint.host` is a virtual IP held by kube-vip; it must be a
-  free address on the hosts' subnet.
-* Kubernetes is installed from Platform9's bundles
-  (`<bundleRegistry>/byoh-bundle-ubuntu_<os>_x86-64_k8s:<version>`), which
-  exist only for specific patch versions. `installKubernetes: false` skips
-  that for golden images.
-* Platform9 publishes no `infrastructure-components.yaml`, so the controller
-  is vendored under `files/byoh/<version>/` and served to the operator from a
-  ConfigMap. To move to another version, run
-  `files/byoh/generate.sh <version>` (a published controller-manager tag) and
-  set `global.byoh.version` to it. `global.byoh.image` overrides just the
-  controller image, e.g. for a local build.
-* The BYOH controller runs in `byoh-system`, not `capi-cluster`: its ByoHost webhook only trusts
-  the controller's ServiceAccount under that namespace.
-
-* Hosts are finite, so workers are replaced one at a time (`maxSurge: 0`), and a control plane of 3
-  or more nodes too. A smaller control plane is replaced by adding a node first, on a spare host of
-  its pool.
-* `kubelet` (`maxPods`, `systemReserved`, `kubeReserved`, `evictionHard`) becomes kubelet flags on
-  every node, and `global.additionalUsers` are created on every node : BYOH runs a subset of
-  cloud-init that skips `users:`.
-
-See [values.example.yaml](./charts/byoh/values.example.yaml).
