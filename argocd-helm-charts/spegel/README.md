@@ -1,35 +1,34 @@
 # Spegel
 
-Wrapper around the upstream [Spegel](https://github.com/spegel-org/spegel) Helm chart (v0.7.4). Spegel runs as a
-DaemonSet and turns the nodes into a cluster-local, peer-to-peer image mirror: when a node pulls an image, it fetches
-the layers from other nodes that already have them, and only goes to the upstream registry when no node does.
+[Spegel](https://github.com/spegel-org/spegel) lets the nodes share container images. When a node pulls an image, it
+gets the layers from other nodes that already have them, and uses the registry only when none does. That makes rollouts
+and new nodes faster, and helps with registry rate limits.
 
-## Why it's in KubeAid
+## Install
 
-Faster image pulls and less traffic to upstream registries (and their rate limits), most noticeably when new nodes
-join or a new image rolls out across many nodes.
+Check that containerd on your nodes has the settings from Spegel's
+[getting started](https://spegel.dev/docs/getting-started/) guide. It also has notes for each Kubernetes distribution.
+Then install the chart as described in [adding an application](../Readme.md).
 
-## Prerequisites
+## Configuration
 
-See the upstream [getting started](https://spegel.dev/docs/getting-started/) guide for the exact containerd config
-and per-distribution notes.
+KubeAid changes nothing: all values are the upstream defaults. Spegel's own options are under a second `spegel:` key:
 
-## Key values / KubeAid-specific configuration
+```yaml
+spegel:
+  serviceMonitor:
+    enabled: true
+  spegel:
+    mirroredRegistries:
+      - https://docker.io
+      - https://ghcr.io
+```
 
-`values.yaml` is empty, so the upstream defaults apply. Settings go under `spegel:` (the dependency name); Spegel's
-own options sit under a second `spegel:` key inside it.
-
-| Value | Description | Default |
+| Key | Default | Meaning |
 |---|---|---|
-| `spegel.spegel.mirroredRegistries` | Registries to mirror; empty mirrors all of them | `[]` |
-| `spegel.spegel.containerdRegistryConfigPath` | Must match containerd's `config_path` | `/etc/containerd/certs.d` |
-| `spegel.spegel.prependExisting` | Keep existing mirror configuration on the node and prepend Spegel's | `false` |
-| `spegel.serviceMonitor.enabled` | Create a ServiceMonitor for kube-prometheus | `false` |
-| `spegel.grafanaDashboard.enabled` | Create a Grafana dashboard | `false` |
-| `spegel.resources` | Requests/limits | 128Mi memory request and limit |
-
-
-## Docs links
-
-- [spegel-org/spegel](https://github.com/spegel-org/spegel)
-- [Getting started](https://spegel.dev/docs/getting-started/)
+| `spegel.spegel.mirroredRegistries` | `[]` | Registries to mirror. Empty mirrors all of them. |
+| `spegel.spegel.containerdRegistryConfigPath` | `/etc/containerd/certs.d` | Must be the same as `config_path` in containerd. |
+| `spegel.spegel.prependExisting` | `false` | Keep the mirrors already configured on the node, after Spegel's. |
+| `spegel.serviceMonitor.enabled` | `false` | Create a ServiceMonitor. |
+| `spegel.grafanaDashboard.enabled` | `false` | Create a Grafana dashboard. |
+| `spegel.resources` | 128Mi memory request and limit | |

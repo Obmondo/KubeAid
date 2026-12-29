@@ -1,46 +1,58 @@
 # Argo CD Image Updater
 
-[Argo CD Image Updater](https://argocd-image-updater.readthedocs.io/) watches container registries for new image
-tags and automatically updates the images of workloads managed by Argo CD Applications, based on annotations on
-those Applications.
+[Argo CD Image Updater](https://argocd-image-updater.readthedocs.io/) watches container registries for new image tags and
+updates the Applications that use those images. Install it when you want new image versions rolled out without editing a
+values file each time.
 
-## Why it's in KubeAid
+## Install
 
-On a GitOps platform every change must flow through Git — manually bumping image tags in values files for each
-release gets old fast. Image Updater automates that step for the [`argo-cd`](../argo-cd) engine: it detects new
-tags matching your update strategy and (with the Git write-back method) commits the change to your repo, so the
-cluster state and Git history stay in agreement.
+Add the Application as described in [Applications](../Readme.md). ClusterAid doesn't install it. The chart changes no
+upstream defaults.
 
-Upstream chart: [`argocd-image-updater`](https://github.com/argoproj/argo-helm/tree/main/charts/argocd-image-updater)
-from argo-helm.
+## Configuration
 
-## Key values / KubeAid-specific configuration
-
-This wrapper is a pure version pin: `values.yaml` is empty and there are no extra templates, so upstream defaults
-apply unchanged. All configuration goes in your kubeaid-config values file for the app, nested under the
-`argocd-image-updater:` key, e.g.:
+Values go under `argocd-image-updater:`. Registries that need a login, and the author of the commits it makes, are set
+there:
 
 ```yaml
 argocd-image-updater:
   config:
-    git.user: kubeaid-bot
-    git.email: bot@example.com
-    registries:            # non-default registries / credentials
+    git.user: image-updater
+    git.email: image-updater@example.com
+    registries:
       - name: harbor
         api_url: https://harbor.example.com
         prefix: harbor.example.com
+        credentials: pullsecret:argocd/harbor-pull-secret
 ```
 
-Useful upstream knobs: `config.registries` (registry list and credentials), `config.git.*` (commit author,
-message template, signing), `authScripts` (helper scripts for ECR/ACR auth), and `metrics` for Prometheus
-scraping. Registry or Git credentials referenced from the config should be created as SealedSecrets in your
-kubeaid-config repo, like every other secret on a KubeAid cluster.
+Create the Secrets as SealedSecrets in kubeaid-config. For a registry with short-lived logins, such as ECR or ACR, put a
+script that prints `<username>:<password>` under `authScripts`. The commit message and signing are set with the
+`config.git.commit-*` values, and `metrics.enabled` turns on Prometheus metrics.
 
-Which Applications get updated is controlled by annotations on the Application resources themselves
-(`argocd-image-updater.argoproj.io/image-list` etc.), not by this chart's values — see the upstream docs.
+Which images are updated is set in an `ImageUpdater` resource. This one follows the newest 1.x version of an image, and
+commits the change to Git instead of changing the Application in the cluster:
 
-## Docs links
+```yaml
+apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+kind: ImageUpdater
+metadata:
+  name: my-app
+  namespace: argocd
+spec:
+  writeBackConfig:
+    method: git
+  applicationRefs:
+    - namePattern: my-app
+      images:
+        - alias: app
+          imageName: harbor.example.com/team/my-app:1.x
+```
 
-- Upstream docs: <https://argocd-image-updater.readthedocs.io/>
-- Upstream chart: <https://github.com/argoproj/argo-helm/tree/main/charts/argocd-image-updater>
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+Use `method: git` on KubeAid clusters. The default, `argocd`, changes only the Application in the cluster, and the root
+Application then reports it as `OutOfSync`. The
+[update methods](https://argocd-image-updater.readthedocs.io/en/stable/basics/update-methods/) page describes the
+credentials and the branch it commits to.
+
+If your Applications still carry the `argocd-image-updater.argoproj.io/*` annotations from versions before 1.0, they are
+ignored until you add an `ImageUpdater` with `useAnnotations: true` for them.

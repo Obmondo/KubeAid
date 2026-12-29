@@ -1,70 +1,123 @@
 # SonarQube
 
-please look at the [README](./charts/sonarqube/README.md)
+[SonarQube](https://docs.sonarsource.com/sonarqube-community-build/) scans source code for bugs, vulnerabilities and
+missing test coverage. This chart wraps SonarSource's chart and runs the Community Build.
+
+## What KubeAid adds
+
+- A CloudNativePG database, `sonarqube-pgsql`, from [kubeaid-addons](../kubeaid-addons), with scheduled backups turned
+  on.
+- The [OIDC plugin](https://github.com/sonar-auth-oidc/sonar-auth-oidc) for login through Keycloak.
+- A Prometheus `Probe` for each Ingress host, through the blackbox exporter (`blackbox.probe`).
+
+## Install
+
+Use the namespace `sonarqube`. The [cloudnative-pg](../cloudnative-pg) operator must run in the cluster. Create two
+Secrets, sealed into your `kubeaid-config` repository:
+
+| Secret | Keys |
+| --- | --- |
+| `sonarqube-admin-credentials` | `password`, the new admin password, and `currentPassword`, which is `admin` on a new install |
+| `sonarqube-monitoring` | `passcode`, any random string |
+
+The default `jdbcOverwrite` values fit a database from the Zalando postgres-operator. With the CloudNativePG database
+that this chart creates, set the host and the Secret:
+
+```yaml
+sonarqube:
+  jdbcOverwrite:
+    jdbcSecretName: sonarqube-pgsql-app
+    jdbcUrl: "jdbc:postgresql://sonarqube-pgsql-rw/sonarqube?socketTimeout=1500"
+  monitoringPasscodeSecretName: sonarqube-monitoring
+  monitoringPasscodeSecretKey: passcode
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+    hosts:
+      - name: sonarqube.example.com
+        path: /
+    tls:
+      - secretName: sonarqube-tls
+        hosts:
+          - sonarqube.example.com
+global:
+  postgresql:
+    backups:
+      destinationPath: s3://my-bucket/cnpg/sonarqube/sonarqube
+      endpointURL: https://s3.example.com
+```
+
+The backups use an IAM role through kube2iam. For an access key, set
+`global.postgresql.backups.aws.enableKube2IAMIntegration: false` and create the Secret `sonarqube-pgsql-backup-creds`
+with `ACCESS_KEY_ID` and `ACCESS_SECRET_KEY`. If you have no bucket, set `global.postgresql.backups.enabled: false`.
+
+The other settings are in the [upstream README](./charts/sonarqube/README.md).
 
 ## OpenID Connect
 
-We use delegated authentication via openID connect identity provider Keycloak
+SonarQube can log users in through Keycloak with the
+[sonar-auth-oidc plugin](https://github.com/sonar-auth-oidc/sonar-auth-oidc). Follow the steps in the plugin's README.
 
-For OIDC integration we use this [plugin](https://github.com/vaulttec/sonar-auth-oidc).
-Please follow the steps in the README of the plugin.
+The plugin also needs the public URL of your server. In SonarQube, open
+**Administration > Configuration > General Settings > General**. Set **Server base URL** (`sonar.core.serverBaseURL`), for
+example to `https://sonarqube.example.com`, and save.
 
-In addition to these steps you will need to set the sonar.core.serverBaseURL variable.
-This is done as shown below.
+![The Server base URL setting under General Settings](./docs/images/sonar.core.serverBaseURL.jpg)
 
-![set sonar.core.serverBaseURL](./docs/images/sonar.core.serverBaseURL.jpg?raw=true "set sonar.core.serverBaseURL")
+## SonarQube tokens
 
-## Sonarqube Tokens
+SonarQube has three types of tokens: global, project and user. Each user creates tokens under
+**My Account > Security**.
 
-Sonarqube has three types of tokens - `global` , `project` and `user`. Each user can create a
-token by going into `My Account` -> `Security`.
+Global and project tokens can only run an analysis. A CI system that calls the SonarQube API needs a user token.
 
-The `global` and `project` tokens are only allowed for CI or personal usage. For CI systems that need to
-talk to the Soanrqube API, we need to create a `user` token. Only `user` tokens can talk to the Sonarqube API.
+The prefix shows the type of a token:
 
-A token can be identified by its prefix:
+| Prefix | Type |
+| --- | --- |
+| `sqa_` | Global |
+| `sqp_` | Project |
+| `squ_` | User |
 
-- **sqa_560c70** : Global token due to `a` in the prefix
-- **sqp_a515da** : Project token due to `p` in the prefix
-- **squ_o234fw** : User token due to `u` in the prefix
+## Securing SonarQube
 
-## Securing Sonarqube
+SonarQube puts every user in the group `sonar-users`. If all members of your organization can log in through Keycloak,
+they can all see what that group can see. To limit this:
 
-Sonarqube adds users to `sonar-users` by default. If you have granted OIDC login using Keycloak to
-all members of your organization, then your codebases might be exposed.
-
-To secure your projects:
-
-- Only allow minimum permissions to `sonar-users` group.
-- Keep project repos private and turn off the permission to `View Source Code`.
-- Create a new group which has access to specific projects used by each team and add users to that group.
-- Sonarqube allows creating `Permission Templates` to automate managing permissions for a list of projects
-which match a regex.
-- To allow external access (CI systems), create a separate user and user token for the API usage.
-Only basic permissions like `Run Analysis` to CI users.
+- Give `sonar-users` as few permissions as possible.
+- Make projects private and remove the permission **See Source Code**.
+- Create a group per team, with access to that team's projects only.
+- Use permission templates to apply permissions to all projects whose key matches a regular expression.
+- For CI systems, create a separate user with its own token and give it only the permission **Execute Analysis**.
 
 ## Upgrading SonarQube
 
-- Check out the more comprehensive upgrade guide at [upgrading.md](./upgrading.md). 
-- First check the [release notes](https://github.com/SonarSource/helm-chart-sonarqube/releases) for any specific upgrade
-    guide for the new version
+Read the [release notes](https://github.com/SonarSource/helm-chart-sonarqube/releases) first. For an upgrade from 10.x,
+follow [upgrading.md](./upgrading.md). Otherwise:
 
-### If there is no specific upgrade guide available for the chart version then follow the below steps
+1. Back up the database.
+2. Sync the new chart version in Argo CD.
+3. Open SonarQube in the browser. If it says that it is under maintenance, the database needs an upgrade.
 
-1. Sync the latest version of the chart via argocd
-2. After successfull sync, open sonarqube in browser if it shows message regarding maintance follow step 3 else skip.
-    ![maintanance](./docs/images/maintanance.png?raw=true "set maintanance")
-3. Visit the `/setup` endpoint and click on start upgrade database.
-    ![setup](./docs/images/upgradedb-1.png?raw=true "setup")
-    After successfull upgrade it will show the below message
-    ![setup](./docs/images/upgradedb-2.png?raw=true "setup")
+   ![SonarQube's maintenance page](./docs/images/maintanance.png)
 
-For more info checkout [SonarQube Upgrade Guide](https://docs.sonarqube.org/latest/setup/upgrading/)
+4. Open `https://sonarqube.example.com/setup` and click **Upgrade**. It can take several minutes. SonarQube stays in
+   maintenance mode until you do this.
 
-## References and Further Reading
+   ![The Upgrade Database page with the Upgrade button](./docs/images/upgradedb-1.png)
 
-- https://docs.sonarsource.com/sonarqube/latest/
-- https://docs.sonarsource.com/sonarqube/latest/extension-guide/web-api/
-- https://docs.sonarsource.com/sonarqube/latest/user-guide/user-account/generating-and-using-tokens/
-- https://docs.sonarsource.com/sonarqube/latest/instance-administration/reindexing/
-- https://docs.sonarsource.com/sonarqube/latest/instance-administration/backup-and-restore/
+   The page shows a message when the upgrade is done:
+
+   ![The message after the database upgrade](./docs/images/upgradedb-2.png)
+
+See also the
+[SonarQube upgrade guide](https://docs.sonarsource.com/sonarqube-community-build/server-upgrade-and-maintenance/upgrade/).
+
+## References
+
+- [Web API](https://docs.sonarsource.com/sonarqube/latest/extension-guide/web-api/)
+- [Tokens](https://docs.sonarsource.com/sonarqube/latest/user-guide/user-account/generating-and-using-tokens/)
+- [Reindexing](https://docs.sonarsource.com/sonarqube/latest/instance-administration/reindexing/)
+- [Backup and restore](https://docs.sonarsource.com/sonarqube/latest/instance-administration/backup-and-restore/)
