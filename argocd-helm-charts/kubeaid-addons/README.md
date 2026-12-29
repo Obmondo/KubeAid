@@ -234,23 +234,27 @@ What it doesn't solve:
 - **Moving an app to another namespace changes its folder.** Its old dumps stay in the old one.
 - **Clusters are not kept apart.** That still takes one bucket per cluster.
 
-If your instance names are already unique in the bucket, you can keep your old folders.
-
 ### Upgrading from a chart older than 1.9.0
 
-Older versions had other default folders. If you already have dumps and didn't set a folder, set the old one before
-you upgrade, so that nothing moves:
+Dumps move to the new folders. For each database with dumps:
 
-| Database | Setting | Old default |
-|---|---|---|
-| PostgreSQL | `global.postgresql.logicalbackup.s3bucketscopesuffix` | `<instanceName>` (`logicalbackup` before 1.8.0) |
-| MariaDB | `global.mariadb.backup.s3.prefix` | `mariadb/<instanceName>` |
-| MongoDB on Azure | `global.mongodb.logicalbackup.azbackuppath` | `mongodb-backup/graylog-mongodb` |
-| MongoDB on S3 | `global.mongodb.logicalbackup.s3backuppath` | none: dumps went to the top level of the bucket, and now move |
+1. If your values set the old folder, remove that setting, so that the chart uses the new one:
+   `global.postgresql.logicalbackup.s3bucketscopesuffix`, `global.mariadb.backup.s3.prefix`,
+   `global.mongodb.logicalbackup.s3backuppath` or `global.mongodb.logicalbackup.azbackuppath`.
+2. Upgrade, and run the backup job once right away.
+3. Check that the dump is in the new folder. Until it is, `clusteraid cluster recover` would bring the database back
+   empty.
+4. Delete the old dumps. Nothing reads them or cleans them up any more.
 
-To use the new folder instead, run each backup job once right after the upgrade and check that the dump is there.
-Until then, the new folder is empty, and `clusteraid cluster recover` would bring the database back empty. Old dumps
-stay in the old folder until you delete them.
+| Database | Old folder |
+|---|---|
+| PostgreSQL | `cnpg/<instanceName>/logical_backups/` (`cnpg/logicalbackup/logical_backups/` before 1.8.0) |
+| MariaDB | `mariadb/<instanceName>/` |
+| MongoDB on S3 | the top level of the bucket |
+| MongoDB on Azure | `mongodb-backup/graylog-mongodb/` |
+
+Delete only the dump files. If a namespace has the same name as an instance, the new folder is inside the old one. Old
+folders could be shared, so first check that every app that used one has a new dump.
 
 Don't change `destinationPath` for a running database. Its existing point-in-time backups stay in the old folder,
 where a restore no longer looks.
