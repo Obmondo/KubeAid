@@ -275,6 +275,44 @@ To free up space, you need to perform garbage collection, which removes unrefere
 
 **Note**: You need admin privileges for running Garbage Collection.
 
+### Automatic cleanup
+
+The opt-in `cleanup` CronJob keeps two Harbor settings in place. Harbor stores them in its database, so without the
+CronJob they are lost when you move to a new Harbor:
+
+- A tag retention policy on each project in `cleanup.projects`. It replaces a policy that you made in the UI.
+- A garbage collection schedule, which frees the disk space of the deleted images. It keeps untagged images
+  (`delete_untagged: false`), because the retention policy already removes the old ones and garbage collection
+  ignores their age.
+
+```yaml
+cleanup:
+  enabled: true
+  projects:
+    - my-project
+```
+
+An image is kept when at least one of these rules matches:
+
+| Rule | Value |
+| --- | --- |
+| Its tag matches the pattern (versions, `latest`, `main`) | `retention.keepTags` |
+| It is tagged, and was pushed or pulled in the last 30 days | `retention.keepTaggedDays` |
+| It is one of the 10 newest tagged images in its repository | `retention.keepNewestTagged` |
+| It was pushed in the last 7 days, tagged or not | `retention.keepUntaggedDays` |
+
+`cleanup.dryRun` is `true` by default, and Harbor then deletes nothing. To see what it would delete:
+
+1. Start the CronJob: `kubectl -n harbor create job --from=cronjob/harbor-cleanup harbor-cleanup-test`
+2. For retention, open the project, then `Policy` > `Tag Retention`, and read the log of the last run.
+3. For garbage collection, open `Administration` > `Garbage Collection` > `History`.
+
+The garbage collection dry run does not count the images that retention would delete. Deleted images cannot be restored,
+so make a snapshot of the registry volume before you set `dryRun: false`.
+
+Harbor keeps running the last settings after you disable the CronJob or remove a project from the list. To stop the
+cleanup, also delete the retention policy and set the garbage collection schedule to `None` in the UI.
+
 ### Running Garbage Collection
 
 1. **Log** in: Access the Harbor interface with a system administrator account.

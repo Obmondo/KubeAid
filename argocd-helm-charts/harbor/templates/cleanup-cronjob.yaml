@@ -1,0 +1,64 @@
+{{- with .Values.cleanup }}
+{{- if .enabled }}
+{{- if not .projects }}
+{{- fail "cleanup.projects is required" }}
+{{- end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: harbor-cleanup
+spec:
+  schedule: {{ .schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 600
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            runAsNonRoot: true
+          containers:
+            - name: cleanup
+              image: "{{ .image.repository }}:{{ .image.tag }}"
+              env:
+                - name: HARBOR_URL
+                  value: http://harbor-core
+                - name: HARBOR_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ required "harbor.existingSecretAdminPassword is required" $.Values.harbor.existingSecretAdminPassword }}
+                      key: {{ $.Values.harbor.existingSecretAdminPasswordKey | default "HARBOR_ADMIN_PASSWORD" }}
+                - name: PROJECTS
+                  value: {{ .projects | join " " | quote }}
+                - name: DRY_RUN
+                  value: {{ .dryRun | quote }}
+                - name: KEEP_TAGS
+                  value: {{ .retention.keepTags | quote }}
+                - name: KEEP_TAGGED_DAYS
+                  value: {{ .retention.keepTaggedDays | quote }}
+                - name: KEEP_NEWEST_TAGGED
+                  value: {{ .retention.keepNewestTagged | quote }}
+                - name: KEEP_UNTAGGED_DAYS
+                  value: {{ .retention.keepUntaggedDays | quote }}
+                - name: RETENTION_SCHEDULE
+                  value: {{ .retention.schedule | quote }}
+                - name: GC_SCHEDULE
+                  value: {{ .garbageCollection.schedule | quote }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
+{{- end }}
+{{- end }}
