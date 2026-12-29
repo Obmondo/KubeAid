@@ -1,29 +1,25 @@
-## Backup Data
-1. **MongoDB Backup**: Use `mongodump` to back up the MongoDB data.
-2. **Elasticsearch Backup**: Back up Elasticsearch data
-3. **Graylog Configuration Backup**: Backup Graylog configuration and Helm `values.yaml`.
+# Upgrading to Graylog 6.0
 
-## Review Breaking Changes
-1. **Plugins**: Verify all plugins for compatibility with Graylog `6.x` and replace/remove incompatible plugins.
-2. **Templates**: Review any custom templates and ensure compatibility with **JMTE 7.0.2**.
+Notes from the upgrade to Graylog 6.0.5 and MongoDB 6.0.16. For newer versions, follow the
+[upgrade steps in the README](./README.md#upgrade-instruction).
 
----
+## Before you start
 
-## Steps for the Upgrade:
+1. Back up MongoDB with `mongodump`, and take a snapshot of Elasticsearch or OpenSearch.
+2. Keep a copy of your Helm values.
+3. Check that MongoDB and the search backend are in range for the new Graylog version. This matrix is from the time of
+   Graylog 6.0. The
+   [upgrade guide](https://go2docs.graylog.org/current/upgrading_graylog/upgrading_graylog.html) has the current one.
 
-1. **Check Compatibility Matrix**: Review the compatibility matrix of Graylog and MongoDB from the official documentation:
-![Graylog MongoDB Compatibility Matrix](grayLogCompatibiltyMatrix.png)
-[Reference Link](https://go2docs.graylog.org/current/upgrading_graylog/upgrading_graylog.html?tocpath=Upgrading%20Graylog%7C_____0)
+   ![Supported MongoDB, Elasticsearch and OpenSearch versions for Graylog 4.0 to 6.0. Graylog 6.0 needs MongoDB 5.0.7 to 7.x and OpenSearch 1.1 to 2.15](grayLogCompatibiltyMatrix.png)
 
-1. **Upgrade MongoDB Operator**: Upgrade the MongoDB operator to the latest version **0.11.0**. Ensure the Helm charts are up to date with the upstream repository.
+4. Check your plugins for Graylog 6.x, and remove or replace the ones that don't support it.
+5. If you have custom notification templates, check them against JMTE 7.0.2, the template engine in Graylog 6.
 
-2. **Remove Incompatible Plugins**: Remove or replace any incompatible Graylog plugins.
+## Upgrade
 
-3. **Add `data_dir` to Graylog Configuration**:
-   Add the `data_dir` in the `graylog.conf` (default: `/usr/share/graylog/data`) based on the values from the `values.yaml` file.
-
-4. **Add Startup Probe for Graylog**:
-   Configure a **startup probe** in the Graylog deployment to ensure Graylog starts only after MongoDB is ready.
-
-5. **Upgrade Graylog and MongoDB**:
-   Perform the upgrade of Graylog to version **6.0.5** and MongoDB to version **6.0.16** and sync.
+1. Upgrade the MongoDB operator. At the time that was 0.11.0 of the MongoDB Community operator, which KubeAid has since
+   replaced with [`mongodb-kubernetes`](../mongodb-kubernetes/README.md).
+2. Graylog 6 needs `data_dir` in `graylog.conf`, and a startup probe so that it waits for MongoDB. The Graylog chart in
+   KubeAid sets both now (`data_dir = /usr/share/graylog/data`). Check that your values don't override them.
+3. Set the new Graylog and MongoDB versions, and sync.
