@@ -26,7 +26,13 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: {{ .Values.global.netpol.traefik.namespace | default "traefik" | quote }}
+            {{- if .Values.global.netpol.traefik.labels }}
+            {{- range $key, $value := .Values.global.netpol.traefik.labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+            {{- else }}
             app.kubernetes.io/name: traefik
+            {{- end }}
       toPorts:
         - ports:
             - port: {{ .Values.global.sonarqube.servicePort | default "9000" | quote }}
@@ -41,6 +47,19 @@ spec:
             {{- else }}
             app: sonarqube
             {{- end }}
+    {{- if ((.Values.global.sonarqube).prometheus).enabled }}
+    # Prometheus -> SonarQube web port (/api/monitoring/metrics)
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.global.netpol.prometheus.namespace | quote }}
+            {{- range $key, $value := .Values.global.netpol.prometheus.labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            - port: {{ .Values.global.sonarqube.servicePort | default "9000" | quote }}
+              protocol: TCP
+    {{- end }}
   egress:
     # Sonar <-> Sonar
     - toEndpoints:
@@ -89,8 +108,42 @@ spec:
         - matchName: "ghcr.io"
         - matchName: "charts.jetstack.io"
         - matchName: "release-assets.githubusercontent.com"
+        - matchName: "downloads.sonarsource.com"
       toPorts:
         - ports:
             - port: "443"
               protocol: TCP
+    # Additional egress per cluster, from values. Empty by default. Each cluster
+    # lists what its own SonarQube setup needs on top of the rules above.
+    # global.sonarqube.egress.fqdns: hosts outside the cluster (OIDC provider,
+    # SMTP, the Git host for pull request decoration, other plugin sources).
+    {{- range ((.Values.global.sonarqube).egress).fqdns }}
+    - toFQDNs:
+        {{- if .matchPattern }}
+        - matchPattern: {{ .matchPattern | quote }}
+        {{- else }}
+        - matchName: {{ .matchName | quote }}
+        {{- end }}
+      toPorts:
+        - ports:
+            {{- range (.ports | default (list "443")) }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
+    # global.sonarqube.egress.endpoints: pods inside the cluster that SonarQube
+    # calls by Service name.
+    {{- range ((.Values.global.sonarqube).egress).endpoints }}
+    - toEndpoints:
+        - matchLabels:
+            {{- range $key, $value := .labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            {{- range .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
 {{- end }}
