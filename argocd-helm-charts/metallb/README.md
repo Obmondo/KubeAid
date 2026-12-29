@@ -16,6 +16,10 @@ addresses that is routed to your nodes.
 This chart wraps the [Bitnami chart](https://github.com/bitnami/charts/tree/main/bitnami/metallb). Its values go under
 `metallb:`.
 
+> [!WARNING]
+> The images come from `bitnamilegacy`, because Bitnami removed the free ones from `bitnami`. They stay at MetalLB 0.15.2
+> and get no security fixes.
+
 MetalLB needs an address pool before it can give out addresses:
 
 ```yaml
