@@ -74,7 +74,7 @@ spec:
               protocol: TCP
     {{- end }}
 
-    {{- if ((.Values.global.relate).smtp).enabled }}
+    {{- if and ((.Values.global.relate).smtp).enabled .Values.global.relate.smtp.fqdns }}
     # SMTP — outbound mail relay
     - toFQDNs:
         {{- range .Values.global.relate.smtp.fqdns }}
@@ -84,6 +84,23 @@ spec:
         - ports:
             - port: {{ .Values.global.relate.smtp.port | default "587" | quote }}
               protocol: TCP
+    {{- end }}
+
+    # Additional egress per cluster, from values. Empty by default.
+    # global.relate.egress.endpoints: pods inside the cluster, for example a
+    # mail server running in this cluster.
+    {{- range ((.Values.global.relate).egress).endpoints }}
+    - toEndpoints:
+        - matchLabels:
+            {{- range $key, $value := .labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            {{- range .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
     {{- end }}
 
 {{- end }}
