@@ -48,7 +48,8 @@ spec:
             app: sonarqube
             {{- end }}
     {{- if ((.Values.global.sonarqube).prometheus).enabled }}
-    # Prometheus -> SonarQube web port (/api/monitoring/metrics)
+    # Prometheus -> SonarQube web port (/api/monitoring/metrics) and the JMX
+    # exporter ports of the web and compute engine processes
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: {{ .Values.global.netpol.prometheus.namespace | quote }}
@@ -58,6 +59,10 @@ spec:
       toPorts:
         - ports:
             - port: {{ .Values.global.sonarqube.servicePort | default "9000" | quote }}
+              protocol: TCP
+            - port: "8000"
+              protocol: TCP
+            - port: "8001"
               protocol: TCP
     {{- end }}
   egress:
