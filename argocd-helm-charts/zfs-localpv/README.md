@@ -79,8 +79,8 @@ cluster that ran those, roll out in this order:
 2. Sync `zfs-localpv` without pruning, and check that the CRDs no longer show under it.
 
 > [!CAUTION]
-> Syncing `zfs-localpv` with pruning while it still owns the CRDs can delete them, and every `VolumeSnapshot`,
-> `VolumeSnapshotContent` and `VolumeSnapshotClass` with them.
+> Don't delete these CRDs. Every `VolumeSnapshot`, `VolumeSnapshotContent` and `VolumeSnapshotClass` goes with them.
+> KubeAid's Argo CD doesn't prune CRDs, but an Argo CD that tracks resources by label can.
 
 To keep the bundled controller instead, set `zfs-localpv.crds.csi.volumeSnapshots.enabled` and
 `zfs-localpv.zfsController.snapshotController.enabled` to `true`, and don't run the `snapshot-controller` chart.

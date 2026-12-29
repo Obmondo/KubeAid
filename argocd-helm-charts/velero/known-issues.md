@@ -9,7 +9,7 @@ velero backup logs <backup> | grep level=error
 ```
 
 If every error says that a `VolumeSnapshotContent` was not found, as below, the backup is fine. Velero tried to back up
-an old `VolumeSnapshot` whose content is gone. This is a [known problem](https://github.com/vmware-tanzu/velero/issues/5781)
+an old `VolumeSnapshot` whose content is gone. This is a [known problem](https://github.com/velero-io/velero/issues/5781)
 in Velero. Any other error is a real one.
 
 ```text
@@ -26,4 +26,4 @@ To get rid of the error, find the leftover snapshot by the name in the message a
 [delete it](README.md#snapshots-stay-after-the-backup-is-deleted).
 
 The label `velero.io/exclude-from-backup: "true"` on the snapshot didn't help: manual backups then left it out, but
-[scheduled ones still failed](https://github.com/vmware-tanzu/velero/issues/5507).
+[scheduled ones still failed](https://github.com/velero-io/velero/issues/5507).

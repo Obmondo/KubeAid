@@ -13,4 +13,8 @@ The chart has no values. To use the class, name it in a PersistentVolumeClaim:
 storageClassName: kubeaid-azurefile-ext4
 ```
 
-Volumes are locally redundant (`Standard_LRS`), can be expanded, and are deleted together with their claim.
+Volumes are locally redundant (`Standard_LRS`) and are deleted together with their claim.
+
+Choose the size with room to grow. The StorageClass accepts a larger size later, but the driver refuses it
+(`vhd disk volume ... is not supported on ControllerExpandVolume`), and the volume keeps its old size. To get a bigger
+one, create a new volume and copy the data. The driver calls ext4 on Azure Files experimental.

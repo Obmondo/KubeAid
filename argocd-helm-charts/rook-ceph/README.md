@@ -113,6 +113,8 @@ reach the kernel clients. Daemon keys are used by Ceph's own processes, and Rook
 
 ### Rotate the keys
 
+These steps rotate the CSI keys, the ones that kernel mounts use.
+
 1. Check that the cluster keeps the old key. `status.cephx.csi.priorKeyCount` shows what Rook applied, whatever Git
    says:
 
@@ -122,10 +124,28 @@ reach the kernel clients. Daemon keys are used by Ceph's own processes, and Rook
 
    `keepPriorKeyCountMax` must be at least `1` before you go on. Without it, Rook deletes the old key at once and every
    mounted volume on every node hangs.
-2. Raise `keyGeneration` and let Rook issue the new keys. Existing mounts keep working on the old key.
+2. Set the policy to `KeyGeneration`, and `keyGeneration` to a number higher than the one in the status. Rook ignores
+   `keyGeneration` while the policy is `Disabled`:
+
+   ```yaml
+   rook-ceph-cluster:
+     cephClusterSpec:
+       security:
+         cephx:
+           csi:
+             keyRotationPolicy: KeyGeneration
+             keyGeneration: 2
+   ```
+
+   With this policy, a `keyType` that differs from the one in the status changes the cipher too. If your nodes are older
+   than Ubuntu 26.04, set [`keyType: aes`](#keytype-needs-ubuntu-2604) first.
+
+   Sync, and wait until the status shows the new `keyGeneration`. Existing mounts keep working on the old key.
 3. Cordon and reboot the workers one at a time. Wait for `active+clean` before the next one. Only a reboot moves a live
    kernel mount to the new key.
-4. Drop the old key after every node has been rebooted.
+4. After every node has been rebooted, drop the old key with `keepPriorKeyCountMax: 0`, and sync. When the status no
+   longer shows a prior key, remove that line and set the policy to `Disabled` again. Leave `keyGeneration` as it is.
+   The API server refuses to lower or remove it.
 
 > [!WARNING]
 > Don't `kubectl drain` a node whose mounts already hang. The stuck process keeps the kernel from unmapping the RBD, so
@@ -153,37 +173,58 @@ rook-ceph-cluster:
           keyType: aes
 ```
 
-`aes` works on any kernel. In return, `ceph status` shows `AUTH_INSECURE_CLIENT_KEY_TYPE`, and the monitors need
-`mon_auth_allow_insecure_key: true` to accept and create such keys.
+`aes` works on any kernel. In return, `ceph status` keeps showing warnings such as `AUTH_INSECURE_CLIENT_KEY_TYPE` and
+`AUTH_INSECURE_KEYS_ALLOWED`.
 
 If you later add a node older than Ubuntu 26.04 to an `aes256k` cluster, its mounts fail with no obvious explanation.
 
-Change `keyType` and `keyGeneration` in separate steps, and check that the deployed ceph-csi can use the new cipher
-before you roll it out to every node. If it can't, new attachments fail (`rados: ret=-22`) while the existing ones
-already hang, and rebooting doesn't help because the replacement mount fails too.
+A new `keyType` has no effect while the policy is `Disabled`. With `KeyGeneration` it rotates the keys at once, even if
+`keyGeneration` stays the same. Check that the deployed ceph-csi can use the new cipher before you do that. If it can't,
+new attachments fail (`rados: ret=-22`) while the existing ones already hang, and rebooting doesn't help because the
+replacement mount fails too.
 
 ### Check every key before you restrict ciphers
 
 This chart sets `allowedCiphers: [aes256k]`. The monitors then lock out every client that still holds a key of another
-cipher. If that includes `mon.` or `client.admin`, you lose the cluster with no way back in, because `ceph config` lives
-in the monitors' own store.
+cipher. If that includes a Ceph daemon or `client.admin`, Rook and the toolbox can't reach the cluster any more.
 
 > [!CAUTION]
 > Run this check before you upgrade an existing cluster to a chart version that has this default. One remaining `aes`
 > key, even a retained older generation, is rejected as soon as the monitors pick up the setting.
 
 `status.cephx` can't answer the question. A missing `keyType` there means that Rook never recorded one, not that the key
-is insecure. Compare the key lengths in the toolbox instead. An `aes` key is visibly shorter than an `aes256k` key:
+is insecure. Ask Ceph in the toolbox instead. The first command prints the cipher of every key. The monitors' own key
+isn't in that list, so the second one prints its length:
 
 ```sh
-ceph auth ls -f json | jq -r '.auth_dump[].entity' | while read -r e; do
-  printf '%-38s %s\n' "$e" "$(ceph auth get-key "$e" 2>/dev/null | wc -c)"
-done
+ceph auth dump-keys -f json |
+  jq -r '.data.secrets[] | "\(.auth.key.type_str) \(.entity.type_str).\(.entity.id)"' | sort
+ceph auth get-key mon. | wc -c     # 60 for aes256k, 40 for aes
 ```
 
 Older generations that `keepPriorKeyCountMax` retains show up as `<entity>.N`. They count too, because a mount may still
-authenticate with one. If any key is shorter than the others, finish the migration first, or set
-`allowedCiphers: [aes, aes256k]` in the cluster's values until you have.
+authenticate with one. If any key is `aes`, finish the migration first, or set `allowedCiphers: [aes, aes256k]` in the
+cluster's values until you have.
+
+### Get back in after a lockout
+
+If Ceph rejects its own keys (`RADOS permission denied`), set these values and sync. The monitors then accept both
+ciphers again:
+
+```yaml
+rook-ceph-cluster:
+  cephClusterSpec:
+    security:
+      cephx:
+        allowedCiphers:
+          - aes
+          - aes256k
+        daemon:
+          keyType: aes
+```
+
+When `ceph status` works again, remove `daemon.keyType`, and keep both ciphers until no `aes` key is left. This comes
+from [Rook's docs](https://rook.io/docs/rook/latest/Storage-Configuration/Advanced/cephx-key-rotation/#fixing-cluster-unavailability-with-allowedciphers).
 
 ### Clear `AUTH_EMERGENCY_CIPHERS_SET`
 
