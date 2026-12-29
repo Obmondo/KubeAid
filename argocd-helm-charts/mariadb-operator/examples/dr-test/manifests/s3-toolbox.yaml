@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: drtest-s3-toolbox
+spec:
+  restartPolicy: Never
+  volumes:
+    - name: work
+      emptyDir: {}
+  containers:
+    - name: aws
+      image: amazon/aws-cli:2.22.0
+      command: ["sleep", "7200"]
+      envFrom:
+        - secretRef:
+            name: ${S3_SECRET}
+      env:
+        - name: AWS_DEFAULT_REGION
+          value: ${S3_REGION}
+        - name: E
+          value: https://${S3_ENDPOINT}
+        - name: B
+          value: ${S3_BUCKET}
+        - name: PREFIX
+          value: ${S3_PREFIX}
+        - name: U
+          value: s3://${S3_BUCKET}/${S3_PREFIX}
+      volumeMounts:
+        - name: work
+          mountPath: /w
+    - name: tools
+      image: ${MARIADB_IMAGE}
+      command: ["sleep", "7200"]
+      volumeMounts:
+        - name: work
+          mountPath: /w

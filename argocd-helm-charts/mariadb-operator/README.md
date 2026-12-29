@@ -49,3 +49,6 @@ Pin the MariaDB image in the application's values. Without it the operator picks
 ## Backup and restore
 
 See [Back up and restore MariaDB](./backup-process.md).
+
+To test backup, restore, failover and replica recovery from start to end, see the
+[disaster-recovery test](./examples/dr-test/README.md).

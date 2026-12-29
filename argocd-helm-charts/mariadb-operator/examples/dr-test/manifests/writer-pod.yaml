@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: drtest-writer
+spec:
+  restartPolicy: Never
+  containers:
+    - name: writer
+      image: ${MARIADB_IMAGE}
+      env:
+        - name: H
+          value: ${MDB}-primary
+        - name: P
+          valueFrom:
+            secretKeyRef:
+              name: ${MDB}-app-credentials
+              key: password
+      command: ["bash", "-c"]
+      args:
+        - |
+          i=0
+          while :; do
+            i=$((i+1)); a=$((i%1000+1)); b=$(((i*7)%1000+1))
+            if mariadb -h "$H" -u drtest-app -p"$P" --connect-timeout=2 drtest_main \
+                 -e "CALL transfer($a,$b,1.00); INSERT INTO heartbeat(ts,writer) VALUES (NOW(6),'w$i')" 2>/dev/null
+            then echo "ok $(date +%s.%N) w$i"
+            else echo "err $(date +%s.%N) w$i"
+            fi
+            sleep 0.2
+          done
