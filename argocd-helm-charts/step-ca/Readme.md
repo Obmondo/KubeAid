@@ -14,7 +14,12 @@ An internal certificate authority for names that Let's Encrypt can't or shouldn'
 You need [cert-manager](../cert-manager/README.md) in the cluster. Name the Application `step-ca` and install it in the
 `step-ca` namespace: several object names and the trust namespace depend on both.
 
-The CA creates its own root certificate and keys on the first start, so the installation takes two syncs.
+The Job `step-ca` creates the root certificate and keys on the first sync, so the installation takes two syncs.
+
+> [!CAUTION]
+> Never delete this Job, not even after it has finished. It doesn't check for an existing CA: the next sync runs it
+> again and overwrites the root certificate, the keys and their passwords. Don't sync with **Replace** or **Force**
+> either. **Replace** empties the ConfigMaps with the keys, and **Force** can run the Job again.
 
 1. Add the Application and a values file as described in [adding an application](../Readme.md):
 
@@ -88,7 +93,15 @@ step-certificates:
         step ca provisioner add acme --type ACME
 ```
 
-The hook only runs when the CA is created. It does nothing on an existing one.
+The hook only runs when the CA is created. For a CA that exists already, add the provisioner to its configuration, which
+stays as it is in later syncs:
+
+```sh
+kubectl -n step-ca edit configmap step-ca-step-certificates-config
+kubectl -n step-ca rollout restart statefulset step-ca-step-certificates
+```
+
+In `ca.json`, add `{"type": "ACME", "name": "acme"}` to the list `authority.provisioners`.
 
 ## Trust the CA in your Pods
 

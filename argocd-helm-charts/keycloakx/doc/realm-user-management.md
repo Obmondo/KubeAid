@@ -12,8 +12,8 @@ The examples use `https://keycloak.example.com` and a realm `<realm>`.
 
 2. Create a personal administrator, as [below](#add-an-administrator), and use it from now on.
 
-3. Create a realm for your users: open the realm list at the top left, click **Create realm** and choose a name without
-   spaces. Skip this if ClusterAid already made one.
+3. Create a realm for your users: go to **Manage realms > Create realm** and choose a name without spaces. Skip this if
+   ClusterAid already made one.
 
 Keep the `master` realm for administrators of Keycloak. An `admin` there can change every realm.
 
@@ -54,20 +54,22 @@ For example, if Argo CD should still show the page with all choices:
 ## Require a YubiKey or another second factor
 
 > [!WARNING]
-> From step 6 on, everybody needs a second factor to log in with a password. Keep a second browser logged in as
-> administrator until you've tested it.
+> From step 5 on, everybody who logs in to the realm with a password needs a security key. Keycloak has them register it
+> on their next login, and people without a key can't get in. Codes from an authenticator app no longer work, so people
+> who use one register a key too. Keep a second browser logged in as administrator until you've tested it.
 
 1. In your realm, go to **Authentication > Flows**, and duplicate the "browser" flow.
-2. In the copy, set **Browser - Conditional 2FA** to **Required**.
-3. Drag **WebAuthn Authenticator** above **OTP Form**, so that Keycloak asks for the key first. Set both to
-   **Alternative**.
-4. Under **Policies > WebAuthn Policy**, set **Require discoverable credential** to **No** if you have YubiKeys of
-   version 4.
-5. Under **Required actions**, turn on **WebAuthn Register** and **Set as default action**. New users then register a key
-   on their first login. For existing users, add the action under **Users** > the user >
-   **Required user actions**.
-6. Open the copy again, and choose **Action > Bind flow > Browser flow**.
-7. Log in as a test user in a private window.
+2. In the copy, set **Browser - Conditional 2FA** to **Required**. In realms from before Keycloak 26.3, it's called
+   **Browser - Conditional OTP** and has no **WebAuthn Authenticator** yet. Add it there with **+ > Add execution**.
+3. Below it, set **OTP Form** to **Disabled** and **WebAuthn Authenticator** to **Required**. Don't use **Alternative**
+   for them: people without a second factor then only see "Invalid username or password".
+4. Under **Required actions**, check that **Webauthn Register** is on. Without it, nobody can register a key.
+5. Open the copy again, go to **Action > Bind flow**, choose **Browser flow** and save.
+6. Log in as a test user in a private window. Keycloak asks for a new key after the password, and for the same key on
+   the next login.
+
+To require an authenticator app instead of a key, swap step 3: **OTP Form** on **Required** and
+**WebAuthn Authenticator** on **Disabled**.
 
 To go back, bind the original "browser" flow again.
 
@@ -88,6 +90,7 @@ Keycloak needs a mail server to reset passwords and verify addresses.
    | Authentication | on, with the username and password of the mail server |
 
    For Amazon SES, the host is `email-smtp.<region>.amazonaws.com` and the username is the ID of an IAM access key. The
-   password is the SES SMTP password made from that key (`ses_smtp_password_v4` in Terraform), not the secret key itself.
+   password is the SES SMTP password made from that key (`ses_smtp_password_v4` in Terraform), not the secret key
+   itself.
 
 3. Click **Test connection**, and save if it works.

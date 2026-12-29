@@ -10,9 +10,13 @@ KubeAid adds the Traefik middleware that an Ingress refers to.
 
 Install it in the namespace `traefik`. The name of the middleware in the examples below contains that namespace.
 
-1. In Keycloak, create a confidential client named `traefik-forward-auth`.
+1. In Keycloak, create a client named `traefik-forward-auth` with **Client authentication** on. The redirect URI of each
+   protected application is `https://<host>/_oauth`.
 
-   The redirect URI of each protected application is `https://<host>/_oauth`.
+   It also needs a client scope `groups`. traefik-forward-auth always asks for it, and Keycloak answers `invalid_scope`
+   if it doesn't exist. Create it under **Client scopes** if your realm has none, with the mapper **Group Membership**:
+   **Token Claim Name** `groups`, **Full group path** off, **Add to ID token** on. Then add it to the client, under
+   **Client scopes > Add client scope**, as **Default**.
 
 2. Store the client secret as a Sealed Secret:
 

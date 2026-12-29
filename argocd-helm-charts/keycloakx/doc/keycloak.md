@@ -1,7 +1,8 @@
 # Upgrade Keycloak
 
-A new KubeAid version brings a new Keycloak. When it starts, Keycloak changes its database to the new version, and an
-older Keycloak can't use that database any more. Going back means restoring the database, so back it up first.
+A new KubeAid version brings a new Keycloak. When it starts, Keycloak changes its database to the new version. An older
+Keycloak may still start on that database, but isn't made for it. Going back means restoring the database, so back it up
+first.
 
 Nobody can log in to anything during the restart. Plan a service window, and have a way into the cluster that doesn't
 need Keycloak. NetBird logins need it too.
@@ -66,8 +67,19 @@ If the image is the old one, look for `keycloakx.image.tag` in the cluster's val
 
    ```sh
    kubectl -n keycloakx scale statefulset keycloakx --replicas=0
+   kubectl -n keycloakx wait --for=delete pod/keycloakx-0 --timeout=2m
    ```
 
-3. [Restore the dump](../../cloudnative-pg/readme.md#restore-a-logical-backup). Logins and changes since the dump are
-   lost.
-4. Sync the application.
+3. [Restore the dump](../../cloudnative-pg/readme.md#restore-a-logical-backup) into a new, empty database. In the
+   upgraded one the restore fails, because its tables exist already. The steps there rename the upgraded database and
+   create the empty one. Use these names:
+
+   | In the steps | For Keycloak |
+   | --- | --- |
+   | `<namespace>` | `keycloakx` |
+   | `my-app-pgsql` | `keycloak-pgsql` |
+   | `my-app` | `keycloak` |
+
+   Logins and changes since the dump are lost.
+
+4. Sync the application, and [check that it works](#check-it-works).

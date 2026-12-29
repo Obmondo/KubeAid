@@ -104,5 +104,5 @@ Each person does this once.
    kubectl config set-context --current --user=oidc
    ```
 
-`whoami` lists the groups. If one is missing, [delete the cached token](operations-maintenance.md#kubectl-keeps-using-an-old-token)
-and log in again.
+`whoami` lists the groups. If one is missing,
+[delete the cached token](operations-maintenance.md#kubectl-keeps-using-an-old-token) and log in again.

@@ -31,9 +31,10 @@ More in [Keycloak's docs](https://www.keycloak.org/docs/latest/server_admin/#_go
 
 1. In Microsoft Entra ID, go to **App registrations > New registration**. Choose accounts in your organisation only.
 2. On the overview page, copy the **Application (client) ID** and the **Directory (tenant) ID**.
-3. Under **Certificates & secrets**, create a client secret and copy its value. Azure shows it only once. It expires, and
-   then nobody can log in, so note the date.
-4. Under **API permissions**, add the delegated Microsoft Graph permissions `User.Read`, `openid`, `profile` and `email`.
+3. Under **Certificates & secrets**, create a client secret and copy its value. Azure shows it only once. It expires,
+   and then nobody can log in, so note the date.
+4. Under **API permissions**, add the delegated Microsoft Graph permissions `User.Read`, `openid`, `profile` and
+   `email`.
 
 ### In Keycloak
 
@@ -56,8 +57,8 @@ More in [Keycloak's docs](https://www.keycloak.org/docs/latest/server_admin/#_go
 
 ## Check it works
 
-Open `https://keycloak.example.com/auth/realms/<realm>/account/` in a private browser window. The login page has a button
-for the provider, and after the login you see your account. The new user is under **Users** in the admin console.
+Open `https://keycloak.example.com/auth/realms/<realm>/account/` in a private browser window. The login page has a
+button for the provider, and after the login you see your account. The new user is under **Users** in the admin console.
 
 ## Map groups of the provider to local groups
 

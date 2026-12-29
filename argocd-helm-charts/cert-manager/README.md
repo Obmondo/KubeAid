@@ -15,8 +15,8 @@ KubeAid cluster get their certificate from it, and several other charts need it 
 ## Install
 
 ClusterAid installs cert-manager on the clusters it builds, with the `ServiceMonitor` off. If `general.yaml` has
-`cluster.acmeEmail`, it also writes the issuer `letsencrypt-prod`. To add it yourself, create an Argo CD Application and a
-values file as described in [adding an application](../Readme.md), with `cert-manager` as the namespace. On AKS, start
+`cluster.acmeEmail`, it also writes the issuer `letsencrypt-prod`. To add it yourself, create an Argo CD Application and
+a values file as described in [adding an application](../Readme.md), with `cert-manager` as the namespace. On AKS, start
 from [examples/argocd-application-aks.yaml](examples/argocd-application-aks.yaml), which also covers the
 [drift described below](#webhooks-always-out-of-sync-on-aks).
 
@@ -186,6 +186,10 @@ issuer:
 ```
 
 ### Network policies
+
+> [!WARNING]
+> Don't turn these on together with the Scaleway webhook. They also block the webhook's own pod, so DNS-01 fails. Adding
+> `api.scaleway.com` to `dns01FQDNs` doesn't help, because that list is only for cert-manager's controller.
 
 For Cilium, set both switches:
 

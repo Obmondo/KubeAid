@@ -39,6 +39,11 @@ for emergencies.
 
 ## Configuration
 
+> [!WARNING]
+> Both backups are on in the chart, but without a bucket. Set your own before the first sync, or Keycloak doesn't start:
+> Kubernetes rejects an `ObjectStore` without `destinationPath`, and CloudNativePG then creates no database pods. To run
+> without backups, set `backups.enabled` and `logicalbackup.enabled` to `false`.
+
 ```yaml
 keycloakx:
   ingress:
@@ -68,18 +73,15 @@ global:
     logicalbackup:
       enabled: true
       schedule: "0 3 * * *"
-      usePgDump: true                   # without it the dump needs a superuser and fails
-      pgversion: "18"                   # the PostgreSQL major of the cluster
+      pgversion: "19"                   # the PostgreSQL major of the cluster, 19 for a new one
       provider: s3
       s3bucket: my-backups
       s3region: eu-west-1
 ```
 
-> [!WARNING]
-> Both backups are on in the chart, but without a bucket, so they fail until you set one. CloudNativePG explains
-> the credentials for [physical](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons) and
-> [logical](../cloudnative-pg/readme.md#logical-backups) backups. To run without backups, set both
-> `enabled` to `false`.
+The CloudNativePG page explains the credentials for
+[physical](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons) (`backups`) and
+[logical](../cloudnative-pg/readme.md#logical-backups) (`logicalbackup`) backups.
 
 Keycloak answers under `/auth`, for example `https://keycloak.example.com/auth/admin/`.
 

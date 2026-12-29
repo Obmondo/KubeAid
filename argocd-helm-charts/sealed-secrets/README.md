@@ -121,13 +121,13 @@ spec:
 ```
 
 Every name that the template uses must be in `encryptedData`. Start with any text as value, then let `kubeseal` replace
-it. `--merge-into` changes only the values you give it:
+it. `--merge-into` changes only the values you give it. Without `--format yaml` it rewrites the file as JSON:
 
 ```sh
 kubectl create secret generic example -n test --dry-run=client -o yaml \
   --from-literal=password=<password> --from-literal=access-token=<token> |
   kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
-    --merge-into sealedsecret.yaml
+    --format yaml --merge-into sealedsecret.yaml
 ```
 
 [Upstream example](https://github.com/bitnami-labs/sealed-secrets/tree/main/docs/examples/config-template)
