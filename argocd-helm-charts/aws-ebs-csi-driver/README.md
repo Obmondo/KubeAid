@@ -1,36 +1,35 @@
-# AWS EBS CSI Driver
+# AWS EBS CSI driver
 
-Wrapper chart for the upstream [`aws-ebs-csi-driver`](https://github.com/kubernetes-sigs/aws-ebs-csi-driver) chart
-(pinned to `2.63.1`, appVersion `1.63.1`), the CSI driver that provisions AWS **EBS** volumes as
-`PersistentVolume`s.
+Creates [EBS](https://github.com/kubernetes-sigs/aws-ebs-csi-driver) volumes for PersistentVolumeClaims on AWS. EBS
+volumes attach to one node at a time. For shared volumes use [`aws-efs-csi-driver`](../aws-efs-csi-driver/README.md).
 
-## Why it's in KubeAid
+## Install
 
-EKS clusters install no storage driver by default, so ClusterAid renders this chart only for **EKS** clusters
-(`AWSEKSSpecificNonSecretTemplateNames`) to provide a default `StorageClass`. Self-managed (CAPI) AWS clusters run
-`ccm-aws` instead and are not currently wired to this chart by ClusterAid.
+ClusterAid installs it on EKS clusters, in `kube-system`, because EKS comes without a storage driver. It writes a
+default StorageClass for encrypted `gp3` volumes that can be expanded and are created in the zone of the pod.
 
-## Prerequisites
+ClusterAid doesn't install it on self-managed AWS clusters. Add the Application yourself there, see
+[Applications](../Readme.md).
 
-- The identity the controller runs under (the EKS node instance profile, or IRSA once wired) needs EBS permissions
-  — the AWS-managed `AmazonEBSCSIDriverPolicy` covers this.
+The driver needs EBS permissions. The AWS managed policy `AmazonEBSCSIDriverPolicy` has them. Attach it to the role of
+the nodes, or to a role for the driver's ServiceAccount.
 
-## Key values / KubeAid-specific configuration
+## Configuration
 
-Upstream values live under the `aws-ebs-csi-driver:` key.
+Upstream values go under `aws-ebs-csi-driver:`. The chart itself creates no StorageClass, so add one:
 
-- `controller.revisionHistoryLimit` / `node.revisionHistoryLimit`: `0` — no old ReplicaSets/DaemonSet revisions
-  kept around (`values.yaml`).
-- On EKS, ClusterAid additionally renders a default `gp3` `StorageClass`
-  (`storageclass.kubernetes.io/is-default-class: "true"`, `volumeBindingMode: WaitForFirstConsumer`,
-  `allowVolumeExpansion: true`, `parameters.encrypted: "true"`) via the values overlay.
-- `templates/netpol-aws-ebs-csi-driver.yaml` renders a Calico-flavored `crd.projectcalico.org/v1` `NetworkPolicy`
-  when `networkpolicies: true` is set (not set by default in this chart's `values.yaml`). It also allows egress to
-  `kube2iam` (port 8181) — a legacy IAM-via-annotations pattern this chart predates IRSA with; treat it as
-  historical unless you're still running kube2iam.
+```yaml
+aws-ebs-csi-driver:
+  storageClasses:
+    - name: gp3
+      annotations:
+        storageclass.kubernetes.io/is-default-class: "true"
+      volumeBindingMode: WaitForFirstConsumer
+      allowVolumeExpansion: true
+      parameters:
+        type: gp3
+        encrypted: "true"
+```
 
-## Docs links
-
-- Upstream chart: <https://github.com/kubernetes-sigs/aws-ebs-csi-driver/tree/master/charts/aws-ebs-csi-driver>
-- Upstream project: <https://github.com/kubernetes-sigs/aws-ebs-csi-driver>
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+`networkpolicies: true` adds a Calico NetworkPolicy. It is written for a cluster with Calico and
+[`kube2iam`](../kube2iam/README.md), and for a driver that runs in the namespace `aws`. Leave it off with Cilium.

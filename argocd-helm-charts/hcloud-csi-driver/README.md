@@ -1,32 +1,29 @@
-# HCloud CSI Driver
+# Hetzner Cloud CSI driver
 
-Wrapper chart for the upstream [`hcloud-csi`](https://github.com/hetznercloud/csi-driver) chart (dependency name
-`hcloud-csi`, pinned to `2.22.1`), the CSI driver that provisions Hetzner Cloud **Volumes** as
-`PersistentVolume`s.
+Creates [Hetzner Cloud volumes](https://github.com/hetznercloud/csi-driver) for PersistentVolumeClaims. The StorageClass
+is `hcloud-volumes`, and it is the default one. A volume attaches to one node at a time.
 
-## Why it's in KubeAid
+ClusterAid installs it in `kube-system` on Hetzner Cloud and hybrid clusters. The values it writes read the API token from
+the Secret `cloud-credentials`, let the controller run on control-plane nodes, and keep the driver off bare-metal
+servers, which can't attach these volumes:
 
-Rendered on **Hetzner HCloud clusters** — `HCloudSpecificNonSecretTemplateNames` in ClusterAid, covering both
-pure-hcloud and hybrid (hcloud + bare-metal) modes. It runs alongside `ccm-hetzner`/`ccm-hcloud` and
-`cluster-autoscaler`.
+```yaml
+hcloud-csi:
+  controller:
+    hcloudToken:
+      existingSecret:
+        name: cloud-credentials
+        key: hcloud
+    nodeSelector:
+      instance.hetzner.cloud/provided-by: cloud
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+  node:
+    nodeSelector:
+      instance.hetzner.cloud/provided-by: cloud
+```
 
-## Prerequisites
-
-- An `HCLOUD_TOKEN` — supplied via the `cloud-credentials` Secret (`hcloud` key), the same SealedSecret
-  `ccm-hetzner`/`ccm-hcloud` and `hcloud-fip-controller` read from.
-
-## Key values / KubeAid-specific configuration
-
-This wrapper's own `values.yaml` is empty; ClusterAid's values overlay sets, under `hcloud-csi:`:
-
-- `controller.hcloudToken.existingSecret` — `name: cloud-credentials`, `key: hcloud`.
-- `controller.nodeSelector` / `node.nodeSelector` — `instance.hetzner.cloud/provided-by: cloud`, so both the
-  controller and the node DaemonSet only schedule on HCloud-provisioned nodes, never on bare-metal (Robot) nodes.
-- `controller.tolerations` — tolerates `node-role.kubernetes.io/control-plane`, since a hybrid cluster with
-  control-plane-only HCloud nodes and bare-metal workers needs the controller to run on the control plane.
-
-## Docs links
-
-- Upstream chart & driver: <https://github.com/hetznercloud/csi-driver>
-- Upstream Helm repo: <https://charts.hetzner.cloud>
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+On bare-metal servers, use [`rook-ceph`](../rook-ceph/README.md) or
+[`localpv-provisioner`](../localpv-provisioner/README.md).

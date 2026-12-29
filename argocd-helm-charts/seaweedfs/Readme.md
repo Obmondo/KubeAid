@@ -1,21 +1,60 @@
-## To Add New Credentials
+# SeaweedFS
 
-```seaweed-s3-config``` secret contains json file which contains details for every user.
+[SeaweedFS](https://github.com/seaweedfs/seaweedfs) is a distributed file store with an S3-compatible API. Use it when
+applications in the cluster need object storage and no cloud bucket is available.
 
-Check the sample secret file [here](examples/seaweedfs-s3-config.yaml)
+Add the Application as described in [Applications](../Readme.md). ClusterAid doesn't install it. The examples here use
+the namespace `seaweedfs`.
 
-To manage it easily, it is recommended to manage the json file separately and use the following the command to turn it into sealed-secrets:
+> [!WARNING]
+> By default the data is stored in directories on the nodes (`/ssd` and `/storage`), not in PersistentVolumes. Decide
+> where it should go before you store anything.
 
-```shell
-kubectl create secret generic seaweedfs-s3-config \
-  -n seaweedfs \
-  --from-file=seaweedfs_s3_config=s3-config.json \
-  --dry-run=client -o yaml \
-| kubeseal \
-  --format yaml \
-  --controller-name sealed-secrets-controller \
-  --controller-namespace sealed-secrets \
-  --namespace seaweedfs \
-  --name seaweedfs-s3-config \
-> seaweedfs-s3-config-sealed.yaml
+## Add S3 users
+
+The users and their permissions are in one JSON file, which SeaweedFS reads from a Secret. Turn the S3 API and its
+authentication on:
+
+```yaml
+seaweedfs:
+  s3:
+    enabled: true
+    enableAuth: true
+    existingConfigSecret: seaweedfs-s3-config
 ```
+
+Write the file `s3-config.json`:
+
+```json
+{
+  "identities": [
+    {
+      "name": "my-app",
+      "credentials": [
+        {
+          "accessKey": "<access-key>",
+          "secretKey": "<secret-key>"
+        }
+      ],
+      "actions": [
+        "Read:my-bucket",
+        "Write:my-bucket",
+        "List:my-bucket",
+        "Tagging:my-bucket"
+      ]
+    }
+  ]
+}
+```
+
+Seal it and commit the result to `k8s/<cluster>/sealed-secrets/seaweedfs/`:
+
+```sh
+kubectl create secret generic seaweedfs-s3-config --namespace seaweedfs --dry-run=client \
+  --from-file=seaweedfs_s3_config=s3-config.json -o yaml \
+| kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets -o yaml \
+> seaweedfs-s3-config.yaml
+```
+
+Keep `s3-config.json` in your password store, not in Git. You need the whole file again to add the next user, because the
+sealed one can't be read back.

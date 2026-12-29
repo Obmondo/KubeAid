@@ -1,176 +1,251 @@
 # Velero
 
-[Velero](https://velero.io) backs up and restores Kubernetes cluster resources and Persistent Volumes (via CSI
-snapshots), and can migrate resources between clusters.
+[Velero](https://velero.io) backs up the objects of a Kubernetes cluster to a bucket and takes snapshots of its volumes.
+For what else needs a backup, such as databases and the Sealed Secrets keys, see
+[Backup and restore](../../docs/operations/backup-restore.md).
 
-## Why it's in KubeAid
+## What KubeAid adds
 
-Velero is KubeAid's disaster-recovery mechanism for cluster state and PVC data — separate from the logical DB dumps
-handled by postgres-operator/cloudnative-pg and the Sealed Secrets key backup. See
-[Backup & Restore overview](../../docs/operations/backup-restore.md) for how the pieces fit together.
+- Schedules for daily, weekly and six-hourly backups, and optional copies of them in a second bucket.
+- Volumes that a database operator backs up in its own way are skipped (`skipVolumePolicies`): CloudNativePG, MongoDB,
+  RabbitMQ, OpenSearch and Redis. Their Kubernetes objects are still in the backup.
+- Only the storage plugins that the cluster's locations name are loaded, `aws` (any S3 store) and `azure`. For another
+  provider, add its image under `velero.pluginImages`.
 
-## Key values
+## Install
 
-- **Plugins:** a cluster loads only the plugins its storage locations name: `velero-plugin-for-aws` for
-  `provider: aws` (any S3 store) and `velero-plugin-for-microsoft-azure` for `azure`. Any other provider stops the
-  render until its image is added under `velero.pluginImages`. Setting `velero.initContainers` in a cluster's values
-  replaces all of this, so list every plugin that cluster needs there.
-- **Snapshot mechanism:**
-  - Azure: CSI snapshots via Azure Disk CSI Driver
-  - AWS: EBS snapshots via AWS EBS CSI Driver
-- **Storage bucket for Velero metadata:**
-  - Azure: Azure Blob Storage
-  - AWS: Amazon S3
-- **Backup naming convention:** `daily-backup-<namespace>-<timestamp>`
-- **Scheduling:** Daily full-volume backups via `velero schedule` CRDs; retention via TTL settings on the schedule.
+ClusterAid installs Velero on AWS and Azure if you set `cloud.disasterRecovery`. On other clusters, follow the
+[general steps](../Readme.md) with namespace `velero`. You need:
 
-Example value files can be found [here](./examples).
+- a bucket or blob container, and credentials that may read, write and delete in it
+- a CSI driver with snapshot support, and the [snapshot controller](../snapshot-controller/README.md)
+- a `VolumeSnapshotClass` for each CSI driver, with the label `velero.io/csi-volumesnapshot-class: "true"`. The
+  [rook-ceph](../rook-ceph/README.md) chart brings its own. For others, set `volumeSnapshotClasses` here. Two
+  entries currently render as one broken object, so give the chart one and add the others yourself.
 
-## Operational notes
+### Credentials on S3
 
-### How to check the backup in Velero
+Create a file `cloud`:
 
-- using `kubectl`
-
-```sh
-kubectl get backup -n velero
+```ini
+[default]
+aws_access_key_id = <access key>
+aws_secret_access_key = <secret key>
 ```
 
-- using `velero`
+Create a Secret from it, [seal it](../sealed-secrets/README.md) and commit it:
 
 ```sh
-velero get backups
+kubectl create secret generic cloud-credentials -n velero --from-file=cloud --dry-run=client -o yaml |
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+    --format yaml > cloud-credentials.yaml
 ```
 
-### Check backup schedules
+On AWS you can use an IAM role instead. Set `velero.credentials.useSecret: false`, as in
+[values-aws.yaml](examples/values-aws.yaml). That file also turns on `networkpolicies`, which are Calico resources. Remove
+that line on a cluster with Cilium.
 
-- using `kubectl`
+### Credentials on Azure
+
+ClusterAid uses workload identity (`useAAD: true` on the storage location), so there is no password to keep. If you
+can't, create a service principal that may only touch the resource group, and create a new one before it expires:
 
 ```sh
-kubectl get schedules -n velero
+az ad sp create-for-rbac --role Contributor \
+  --scopes /subscriptions/<subscription-id>/resourceGroups/<resource-group> --years 1 --output json
 ```
 
-- using `velero`
-```sh
-velero get schedules
+The file `cloud` is then:
+
+```ini
+AZURE_SUBSCRIPTION_ID=<subscription-id>
+AZURE_TENANT_ID=<tenant>
+AZURE_CLIENT_ID=<appId>
+AZURE_CLIENT_SECRET=<password>
+AZURE_RESOURCE_GROUP=<resource-group>
+AZURE_CLOUD_NAME=AzurePublicCloud
 ```
+
+Make the Secret from it with the command above.
+
+## Configuration
+
+```yaml
+velero:
+  credentials:
+    existingSecret: cloud-credentials
+  configuration:
+    backupStorageLocation:
+      - name: default
+        provider: aws
+        bucket: my-velero-backups
+        config:
+          region: eu-west-1
+          s3ForcePathStyle: "true"        # for S3 stores other than AWS
+          s3Url: https://s3.example.com   # for S3 stores other than AWS
+    volumeSnapshotLocation:
+      - name: default
+        provider: aws
+        config:
+          region: eu-west-1
+
+volumeSnapshotClasses:
+  - name: velero-snapshots
+    driver: ebs.csi.aws.com
+    deletionPolicy: Retain
+```
+
+| Schedule | Runs (UTC) | Kept | Switch |
+| --- | --- | --- | --- |
+| `daily-backup` | Monday to Saturday, 03:00 | 30 days (`schedule.dailyTTL`) | `schedule.daily`, on |
+| `weekly-backup` | Sunday, 03:00 | 90 days (`schedule.weeklyTTL`) | `schedule.weekly`, on |
+| `6hrly-backup` | 06:00, 12:00 and 18:00 | 14 days | `schedule.sixhourly`, off |
+
+`schedule.dailyHour` moves the daily and weekly runs. `schedule.includedNamespaces` and `schedule.excludedResources`
+limit what goes in. To back up a skipped volume type after all, set its entry to null, for example
+`skipVolumePolicies: {opensearch: null}`.
+
+### Keep a copy of the volumes in the bucket
+
+> [!WARNING]
+> By default, only the Kubernetes objects go to the bucket. The volume snapshots stay in the storage system they were
+> taken from. If that is a Ceph cluster inside this Kubernetes cluster and you lose it, the snapshots are gone too.
+
+These values make Velero copy the data of each snapshot to the bucket:
+
+```yaml
+velero:
+  deployNodeAgent: true
+  configuration:
+    defaultSnapshotMoveData: true
+```
+
+This runs a `node-agent` pod on every node, and backups take longer. More in
+[Velero's docs](https://velero.io/docs/main/csi-snapshot-data-movement/).
+
+### Copy the backups to a second bucket
+
+Add a second entry to `backupStorageLocation`, and name it here:
+
+```yaml
+schedule:
+  offsite:
+    storageLocation: offsite
+    daily: true
+    weekly: true
+```
+
+The schedules `daily-backup-offsite` and `weekly-backup-offsite` run at 06:00 UTC (`schedule.offsite.hour`).
+
+## Check it works
+
+The commands on this page use the `velero` command line tool. If you don't have it, the pod does:
+
+```sh
+alias velero='kubectl -n velero exec deploy/velero -c velero -- /velero'
+```
+
+```sh
+velero backup-location get     # Available
+velero schedule get
+velero backup get              # Completed
+velero backup describe <backup> --details
+```
+
+Backups are named after the schedule and the time, such as `daily-backup-20260105030000`. `--details` lists the volumes.
+Test a restore into another namespace now and then: a completed backup doesn't show that you can restore it.
 
 ## Triggering manual backups
 
-- To trigger a manual backup using existing schedule
+With the settings of a schedule, for example before an upgrade:
 
-```bash
-velero create backup manual-backup --from-schedule daily-backup`
+```sh
+velero backup create before-upgrade --from-schedule daily-backup
+velero backup describe before-upgrade
 ```
+
+Wait for the phase `Completed`.
 
 ## Restoring using existing backups
 
-- To restore from a backup
+> [!CAUTION]
+> Velero doesn't overwrite. It skips every object that already exists, and an existing volume keeps the data it has. To
+> go back to older data in the same namespace, you have to delete the PersistentVolumeClaims first, and with them the
+> current data. Restore into another namespace first, and look at the result.
 
-```bash
-velero restore create --from-backup manual-backup
+Restore next to the running application, into a new namespace:
+
+```sh
+velero restore create test-restore --from-backup <backup> \
+  --include-namespaces <namespace> --namespace-mappings <namespace>:<namespace>-restored
 ```
 
-- To verify restore request has been created
+The copy starts its pods too. If they send mail or write to outside systems, restore only the volumes and
+their snapshots, with
+`--include-resources persistentvolumeclaims,persistentvolumes,volumesnapshots.snapshot.storage.k8s.io,volumesnapshotcontents.snapshot.storage.k8s.io`.
 
-```bash
-velero get restores
-```
+Restore a namespace that is gone, or whose volumes you deleted:
+
+1. Turn off automatic sync for the application in Argo CD. Otherwise it creates new, empty volumes before Velero
+   restores the old ones.
+2. Restore:
+
+   ```sh
+   velero restore create <name> --from-backup <backup> --include-namespaces <namespace>
+   ```
+
+3. Check the result. Warnings about objects that already exist are normal:
+
+   ```sh
+   velero restore describe <name> --details
+   velero restore logs <name>
+   kubectl -n <namespace> get pvc,pods
+   ```
+
+4. Sync the application in Argo CD and turn automatic sync on again.
+
+Databases that `skipVolumePolicies` leaves out come back empty. Restore them from
+[their own backup](../../docs/operations/backup-restore.md).
 
 ## Upgrade
 
-Velero can be updated by updating the helm chart.
-
-NOTE: Please look at the respective plugin you use in velero, before updating the velero.
-
-* Version Matrix
-
-| Provider | Links |
-|--------------|-----|
-| AWS | https://github.com/vmware-tanzu/velero-plugin-for-aws#compatibility |
-| CSI | https://github.com/vmware-tanzu/velero-plugin-for-csi#compatibility |
-| Azure | https://github.com/vmware-tanzu/velero-plugin-for-microsoft-azure#compatibility |
-
-## Known issues
-
-Velero keeps a track of schedules even when they are deleted.
-https://github.com/vmware-tanzu/velero/issues/1333
-
-It keeps publishing the metrics of older schedules even after removing them.
-The available solution for now is to kill the pods when no backups/restores are being performed.
+A new KubeAid version brings a new Velero and the matching plugins. If you set `velero.pluginImages` or
+`velero.initContainers` yourself, pick versions from the compatibility tables of the
+[AWS](https://github.com/vmware-tanzu/velero-plugin-for-aws#compatibility) and
+[Azure](https://github.com/vmware-tanzu/velero-plugin-for-microsoft-azure#compatibility) plugins. The CSI plugin is
+part of Velero itself since version 1.14, so remove it from your own list.
 
 ## Troubleshooting
 
-Install the Velero CLI.
-Use this command to describe and check logs of a particular backup.
+Start with the log of the backup. [Known issues](known-issues.md) explains one `PartiallyFailed` that is harmless.
 
 ```sh
-# Get info about a backup
-velero backup describe <backup_name>
-
-# Get logs about a backup
-velero backup logs <backup_name>
+velero backup describe <backup> --details
+velero backup logs <backup>
 ```
 
-Velero uses `snapshot-controller` to backup PVCs by taking a Volume Snapshot.
-It uses the Snapshot APIs (snapshot.storage.k8s.io) to create a VolumeSnapshot and
-a VolumeSnapshotContent. The snapshot will be persisted to the cloud provider.
-E.g.- EBS Snapshots if you are using AWS.
+### Snapshots stay after the backup is deleted
 
-Sometimes, the volumesnapshot objects remain in the cluster even after the backup has
-been deleted. We need to keep an eye on these objects taking up space and remove them
-to avoid huge cloud bills.
-
-To delete a VolumeSnapshot, set the underlying VolumeSnapshotContent object's `spec.deletionPolicy`
-from `Retain` to `Delete`. Then delete the VolumeSnapshot and it will trigger the deletion
-of VolumeSnapshotContent as well as the Snapshot on your cloud provider.
-
-## Create SealedSecret for Velero using file
+A `VolumeSnapshot` can stay behind, and the snapshot in the storage system with it, which costs money in a cloud.
+Look for old ones:
 
 ```sh
-kubectl create secret generic cloud-credentials -n velero  --from-file=cloud=cloud-credentials.yaml -o yaml --dry-run=client | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > cloud.yaml
+kubectl get volumesnapshots -A
+kubectl get volumesnapshotcontents
 ```
 
-Where, contents of file `cloud-credentials.yaml` is shown below. From cloud to cloud the variable
-differs. And NOTE that this is only valid for Azure cloud.
-
-```text
-AZURE_SUBSCRIPTION_ID=fkfkfdfdfdkfjlss
-AZURE_TENANT_ID=wellllcmdndkdkd
-AZURE_CLIENT_ID=3920keeiwid93ri3jm3idn3din3
-AZURE_CLIENT_SECRET=ekji2ieje8eje3ij3i
-AZURE_RESOURCE_GROUP=MC_k8s-prod-ddkkwji
-AZURE_CLOUD_NAME=AwsPublicCloud
-```
-
-> NOTE: this is where ClusterAid installs the controller. Older clusters may have it in `system`, see the
-> [sealed-secrets README](../sealed-secrets/README.md#a-note-on-the-controller-namespace).
-
-## Create SealedSecret for Velero
-
-Depending on the cloud provider, run the script located inside `/bin/<cloud>` directory. (Currently only `Azure` is supported)
+If no backup needs a snapshot any more, let Kubernetes delete it in the storage system too:
 
 ```sh
-# help
-./azure --help
-
-# running the script
-./azure --client-secret xxxx --cluster-name cluster.company.com
+kubectl patch volumesnapshotcontent <content> --type merge -p '{"spec":{"deletionPolicy":"Delete"}}'
+kubectl -n <namespace> delete volumesnapshot <snapshot>
 ```
 
-Script will generate `credentials-velero.json` in same directory. User has to apply that file to the desired cluster.
+### Metrics of a deleted schedule stay
 
-## Create Token
-
-Generating a azure token with role as contributor, scope as a subscription id for lifelong.
+Velero [keeps publishing them](https://github.com/vmware-tanzu/velero/issues/1333) until it restarts. Do that when no
+backup or restore is running:
 
 ```sh
-az ad sp create-for-rbac --role="Contributor" --scopes="/subscriptions/<subscription-id>" --years 4000 --output json
+kubectl -n velero rollout restart deploy/velero
 ```
-
-## Docs
-
-* [Velero upstream chart](https://github.com/vmware-tanzu/helm-charts/blob/main/charts/velero/README.md)
-* [How Velero Works](https://velero.io/docs/v1.9/how-velero-works/)
-* [Velero Troubleshooting Guide](https://velero.io/docs/v1.3.2/troubleshooting/)
-* [Backup & Restore overview](../../docs/operations/backup-restore.md)

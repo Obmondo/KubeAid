@@ -1,151 +1,149 @@
-# rook-ceph
+# Rook Ceph
 
-## Debugging: See Ceph status
+[Rook](https://rook.io/docs/rook/latest/) runs a [Ceph](https://docs.ceph.com/) storage cluster on the disks of your
+nodes. It provides replicated block volumes, shared filesystems and S3-compatible object storage. Use it on bare metal
+with at least three storage nodes.
 
-To see rook-ceph status look at the live manifest for the kubernetes resource CephCluster/rook-ceph
-under "status:" it should say "HEALTH_OK" or there is something wrong.
-To see exactly what is wrong first look at pods with `kubectl -n rook-ceph get pods`
-If all pods are OK, then look in ceph-tools with
+The chart wraps three upstream charts: `rook-ceph` (the operator and CRDs), `rook-ceph-cluster` (the Ceph cluster, its
+pools and StorageClasses) and `ceph-csi-drivers`.
 
-```shell
-    kubectl -n rook-ceph exec -it rook-ceph-tools-<pod-name> -- bash
-    # This would give the status of the cluster
-    ceph status
-```
+## What KubeAid adds
 
-If that doesnt work you can use the rook-ceph kubectl plugin
-`kubectl rook-ceph ceph status`
+- VolumeSnapshotClasses for block and filesystem volumes with the label Velero looks for.
+- The Ceph toolbox, for running `ceph` commands.
+- CephX key rotation is off and the cipher is pinned. Read [CephX keys](#cephx-keys) before you change either.
+- Resource requests and limits for the Ceph daemons. `values.yaml` explains the ones that differ from upstream.
 
-- Look into alert handling for [CephOSDDiskUnavailable.md](https://gitlab.enableit.dk/obmondo/wiki/-/blobrook-ceph/procedures/alerts/CephOSDDiskUnavailable.md)
-    for more debug information.
+## Install
 
-## CephX key rotation
+ClusterAid installs Rook Ceph on Hetzner bare-metal and hybrid clusters with three or more bare-metal worker hosts,
+together with [`snapshot-controller`](../snapshot-controller/README.md). It writes:
 
-Rotating CephX keys can take every worker node down at once, so this chart ships with
-rotation disabled and one prior key retained.
+- the block pool `replicapool` with the default StorageClass `rook-ceph-block`
+- a device filter for the partition ClusterAid leaves free on each OS disk: `^(sd[ab]6|nvme[01]n1p6)$`
+- a node affinity that keeps Ceph off HCloud nodes
 
-Kernel mounts are why. `krbd` and `kcephfs` hold the key they mapped with and never
-pick up a new one. Once the ticket expires and the prior key is gone, the mount fails
-authentication (`mauth authentication failed: -13`), `libceph` retries forever, and
-every process touching that volume blocks in uninterruptible D state. The node then
-goes `NotReady` with `Ready=Unknown` — never `Ready=False` — SSH stops working, and
-nothing is logged because the kernel itself is healthy. Only a reboot clears it.
-Processes stuck this way cannot be killed, so RBD images stay mapped,
-`VolumeAttachment` objects never clear, and rescheduled pods fail with Multi-Attach.
+To install it yourself, use the namespace `rook-ceph` and install `snapshot-controller` first, because the
+VolumeSnapshotClasses need its CRDs. The default is three monitors on three different nodes.
 
-Defaults set in `values.yaml`:
-
-| Setting | Value | Applies to | Why |
-| --- | --- | --- | --- |
-| `keyRotationPolicy` | `Disabled` | all three | rotation must be a deliberate act, never a side effect of an upgrade |
-| `keyType` | `aes256k` | all three | replaces the `aes` cipher Ceph 20.2.4 flags as insecure — see the node requirement below |
-| `keepPriorKeyCountMax` | `1` | **`csi` only** | the old key stays valid while mounts migrate |
-
-`keepPriorKeyCountMax` exists only under `csi` in the CephCluster CRD — `daemon` and
-`rbdMirrorPeer` accept `keyGeneration`, `keyRotationPolicy` and `keyType` only. Setting
-it there is silently pruned by the API server and leaves the ArgoCD app permanently
-OutOfSync.
-
-That asymmetry is deliberate on Rook's part rather than an oversight: only the `csi`
-keys are handed to the **in-kernel** clients (`krbd`, `kcephfs`), which hold the key
-they mapped with and cannot re-key without a reboot. Daemon keys are used by Ceph's own
-processes, which Rook restarts as it rotates them, so they need no grace period.
-
-### Rotating
-
-1. Confirm `csi.keepPriorKeyCountMax` is at least `1` **before** bumping
-   `keyGeneration`. With it unset, Rook deletes the old key immediately and every
-   mounted volume on every node hangs at once. Check the live cluster, not just git —
-   `status.cephx.csi.priorKeyCount` is what Rook actually applied.
-2. Bump `keyGeneration` and let Rook issue the new keys. Existing mounts keep working
-   on the retained prior key.
-3. **Cordon and reboot** the workers one at a time, waiting for `active+clean` between
-   each. A reboot is the only thing that re-keys a live kernel mount.
-4. Only after every node has been cycled, drop the prior key.
-
-Do **not** `kubectl drain`. The D-state process holding the volume prevents the kernel
-from unmapping the RBD, so the `VolumeAttachment` never clears and the evicted pod
-fails Multi-Attach on whatever node it lands on — down until the original node reboots
-anyway. Draining starts the outage earlier and leaves pods scattered for the next
-reboot to disturb again. Cordon stops new scheduling; the reboot does the rest.
-
-### keyType and the Ubuntu 26.04 requirement
-
-Ceph 20.2.4 flags the long-standing `aes` cipher as insecure — that warning is what
-prompts most people to rotate in the first place. This chart pins **`aes256k`** so the
-cipher is a deliberate choice rather than whatever a Ceph upgrade happens to default
-to; an unpinned `keyType` means an upgrade can re-key the cluster unattended, which
-behaves exactly like an unplanned rotation.
-
-**`aes256k` requires Linux kernel 7.0 or newer — Ubuntu 26.04 and up.**
-
-That requirement applies to **`csi.keyType` only**. Those keys are consumed by the
-in-kernel clients (`krbd`, `kcephfs`), so every node that mounts a Ceph volume has to
-be able to use the cipher. `daemon` and `rbdMirrorPeer` keys are only ever used by
-userspace Ceph daemons and carry no kernel dependency.
-
-So on a cluster whose nodes are older than Ubuntu 26.04, override just that one:
+> [!CAUTION]
+> Without a device filter, Rook takes every empty disk on every node. Set `deviceFilter` before the first sync.
 
 ```yaml
 rook-ceph-cluster:
   cephClusterSpec:
-    security:
-      cephx:
-        csi:
-          keyType: aes
+    storage:
+      deviceFilter: '^sd[ab]4$'
 ```
 
-`aes` keeps working on any kernel, at the cost of `AUTH_INSECURE_CLIENT_KEY_TYPE` in
-`ceph status` and needing `mon_auth_allow_insecure_key: true` for the mons to accept
-and create such keys. Adding a pre-26.04 node to an `aes256k` cluster later will strand
-that node's mounts with no obvious explanation, so treat the node OS floor as part of
-the cluster's contract.
+The filter is a regular expression that is matched against device names. A partition has to exist already. Rook doesn't
+create partitions.
 
-Change `keyType` and `keyGeneration` in separate steps, and verify the deployed
-ceph-csi can actually use the new cipher before rolling it out to every node. A failure
-here breaks new attachments (`rados: ret=-22`) while the existing ones are already
-hung, and rebooting will not help because the replacement mount cannot be made either.
+## Storage classes
 
-### Clearing AUTH_EMERGENCY_CIPHERS_SET
+These come from the chart's defaults. On a ClusterAid cluster the first one is `rook-ceph-block`.
 
-Ceph 20.2.4 raises `AUTH_EMERGENCY_CIPHERS_SET` — *"Monitors are configured to use
-emergency allowed ciphers"* — whenever a mon runs with
-`--mon-auth-emergency-allowed-ciphers` on its command line. Rook 1.20.7 adds that flag
-(`pkg/operator/ceph/cluster/mon/spec.go:403`) to every mon **whenever
-`security.cephx.daemon.keyType` is set**, regardless of `allowedCiphers`. It is meant as
-a bootstrap workaround, and the Rook docs say to remove `daemon.keyType` afterwards.
-`csi.keyType` and `rbdMirrorPeer.keyType` do not trigger it.
+| StorageClass | Storage | Access |
+|---|---|---|
+| `ceph-block` | RBD block volumes, three copies | `ReadWriteOnce` |
+| `ceph-filesystem` | CephFS, three copies | `ReadWriteMany` |
+| `ceph-bucket` | S3 buckets, requested with an ObjectBucketClaim | S3 API |
 
-The flag is a command-line argument, so it does not appear in `ceph config dump` and
-`ceph config rm` cannot remove it. The source is `cmdline`:
+## Check it works
 
-```shell
-ceph config show mon.<id> | grep -i ciph
+```sh
+kubectl -n rook-ceph get cephcluster
+kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- ceph status
 ```
 
-This chart therefore leaves `daemon.keyType` unset and sets `allowedCiphers` explicitly:
+Both should say `HEALTH_OK`. If they don't, look at the pods first (`kubectl -n rook-ceph get pods`), then ask Ceph for
+details:
+
+```sh
+kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- ceph health detail
+```
+
+If the toolbox pod doesn't run, use the
+[Rook plugin for kubectl](https://github.com/rook/kubectl-rook-ceph): `kubectl rook-ceph ceph status`.
+
+## Maintenance
+
+- [Reboot a node](../../docs/operations/node-reboot.md)
+- [Replace a disk](../../docs/operations/fixing-a-k8s-node-disk.md)
+- [Upgrade Kubernetes on Hetzner bare metal](../../docs/operations/hetzner-bare-metal-k8s-upgrade.md), where each
+  server is reinstalled
+
+The chart runs Ceph 20 (Tentacle). A cluster still on Ceph 19 (Squid) must pin its version until you upgrade it:
 
 ```yaml
-    security:
-      cephx:
-        allowedCiphers:
-          - aes256k
-        daemon:
-          keyRotationPolicy: Disabled
+rook-ceph-cluster:
+  cephImage:
+    tag: v19.2.7
 ```
 
-With `daemon.keyType` unset, Rook sets `auth_allowed_ciphers` from `allowedCiphers` via
-CLI once the mons are running and passes no emergency flag; the mons roll one at a
-time to drop it. If a cluster's values still pin `daemon.keyType`, remove the line.
-Helm cannot null a subchart default from an override (the rendered manifest carries
-`keyType: null`, which the CephCluster CRD rejects), which is why this chart must not
-ship a `daemon.keyType` default. With `keyRotationPolicy: Disabled`, unsetting
-`keyType` never triggers a rotation.
+> [!CAUTION]
+> Never set an older major version than the one that runs. Rook doesn't refuse it, and monitors of the older version
+> can't read the newer on-disk format.
 
-**It pairs with `csi.keyType`.** A cluster below Ubuntu 26.04 that overrides
-`csi.keyType: aes` **must** widen this to match, or the mons reject its own CSI keys:
+## CephX keys
+
+CephX keys are what Ceph clients and daemons authenticate with.
+
+### Why rotation is off
+
+Rotating CephX keys can take every worker node down at once, so this chart ships with rotation disabled and one prior
+key retained.
+
+The cause is kernel mounts. `krbd` and `kcephfs` hold the key they mapped with and never pick up a new one. Once the
+ticket expires and the prior key is gone, the mount fails authentication (`mauth authentication failed: -13`), `libceph`
+retries forever, and every process that touches the volume blocks in uninterruptible D state. The node then goes
+`NotReady` with `Ready=Unknown`, never `Ready=False`. SSH stops working, and nothing is logged because the kernel itself
+is healthy. Processes stuck this way can't be killed, so RBD images stay mapped, `VolumeAttachment` objects never clear,
+and rescheduled pods fail with Multi-Attach. Only a reboot clears it.
+
+| Setting | Value | Set for | Why |
+| --- | --- | --- | --- |
+| `keyRotationPolicy` | `Disabled` | `csi`, `daemon`, `rbdMirrorPeer` | An upgrade must never rotate keys as a side effect. |
+| `keyType` | `aes256k` | `csi`, `rbdMirrorPeer` | Ceph 20.2.4 flags the older `aes` cipher as insecure. Needs a [recent kernel](#keytype-needs-ubuntu-2604). |
+| `keepPriorKeyCountMax` | `1` | `csi` | The old key stays valid while mounts move to the new one. |
+
+Only `csi` has `keepPriorKeyCountMax` in the CephCluster CRD. If you set it under `daemon` or `rbdMirrorPeer`, the API
+server drops it silently and the Argo CD Application stays `OutOfSync`. Those keys don't need it: only the `csi` keys
+reach the kernel clients. Daemon keys are used by Ceph's own processes, and Rook restarts those as it rotates them.
+
+### Rotate the keys
+
+1. Check that the cluster keeps the old key. `status.cephx.csi.priorKeyCount` shows what Rook applied, whatever Git
+   says:
+
+   ```sh
+   kubectl -n rook-ceph get cephcluster -o jsonpath='{.items[0].spec.security.cephx.csi}{"\n"}{.items[0].status.cephx.csi}{"\n"}'
+   ```
+
+   `keepPriorKeyCountMax` must be at least `1` before you go on. Without it, Rook deletes the old key at once and every
+   mounted volume on every node hangs.
+2. Raise `keyGeneration` and let Rook issue the new keys. Existing mounts keep working on the old key.
+3. Cordon and reboot the workers one at a time. Wait for `active+clean` before the next one. Only a reboot moves a live
+   kernel mount to the new key.
+4. Drop the old key after every node has been rebooted.
+
+> [!WARNING]
+> Don't `kubectl drain` a node whose mounts already hang. The stuck process keeps the kernel from unmapping the RBD, so
+> the `VolumeAttachment` never clears and the evicted pod fails with Multi-Attach on its new node, until the old node
+> reboots anyway. Cordon the node and reboot it.
+
+### `keyType` needs Ubuntu 26.04
+
+`aes256k` requires Linux kernel 7.0 or newer, which means Ubuntu 26.04 and up. This applies to `csi.keyType` only,
+because the kernel clients on every node that mounts a Ceph volume have to support the cipher. Keys under `daemon` and
+`rbdMirrorPeer` are used only by Ceph's own processes.
+
+On a cluster with older nodes, override the cipher and the list of ciphers the monitors accept. Always change the two
+together, otherwise the monitors reject the cluster's own CSI keys:
 
 ```yaml
+rook-ceph-cluster:
+  cephClusterSpec:
     security:
       cephx:
         allowedCiphers:
@@ -155,40 +153,56 @@ ship a `daemon.keyType` default. With `keyRotationPolicy: Disabled`, unsetting
           keyType: aes
 ```
 
-Change the two together, always.
+`aes` works on any kernel. In return, `ceph status` shows `AUTH_INSECURE_CLIENT_KEY_TYPE`, and the monitors need
+`mon_auth_allow_insecure_key: true` to accept and create such keys.
 
-**Verify every key first.** The CRD warns that this setting "can disrupt cluster
-availability", and it means it: restricting the list locks out any entity still holding
-a key of an excluded cipher — including `mon.` and `client.admin`, which costs you the
-cluster with no way back in, since `ceph config` lives in the mon store.
+If you later add a node older than Ubuntu 26.04 to an `aes256k` cluster, its mounts fail with no obvious explanation.
 
-`status.cephx` cannot answer this. A missing `keyType` there means Rook never recorded
-one, **not** that the key is insecure. Compare key lengths instead — an `aes` key is
-visibly shorter than an `aes256k` one:
+Change `keyType` and `keyGeneration` in separate steps, and check that the deployed ceph-csi can use the new cipher
+before you roll it out to every node. If it can't, new attachments fail (`rados: ret=-22`) while the existing ones
+already hang, and rebooting doesn't help because the replacement mount fails too.
 
-```shell
+### Check every key before you restrict ciphers
+
+This chart sets `allowedCiphers: [aes256k]`. The monitors then lock out every client that still holds a key of another
+cipher. If that includes `mon.` or `client.admin`, you lose the cluster with no way back in, because `ceph config` lives
+in the monitors' own store.
+
+> [!CAUTION]
+> Run this check before you upgrade an existing cluster to a chart version that has this default. One remaining `aes`
+> key, even a retained older generation, is rejected as soon as the monitors pick up the setting.
+
+`status.cephx` can't answer the question. A missing `keyType` there means that Rook never recorded one, not that the key
+is insecure. Compare the key lengths in the toolbox instead. An `aes` key is visibly shorter than an `aes256k` key:
+
+```sh
 ceph auth ls -f json | jq -r '.auth_dump[].entity' | while read -r e; do
   printf '%-38s %s\n' "$e" "$(ceph auth get-key "$e" 2>/dev/null | wc -c)"
 done
 ```
 
-Every entity reporting the same length means nothing would be locked out. That includes
-the retained prior-generation keys (`<entity>.N`), which `keepPriorKeyCountMax` keeps
-alive and which are equally capable of stranding a mount that still authenticates with
-one.
+Older generations that `keepPriorKeyCountMax` retains show up as `<entity>.N`. They count too, because a mount may still
+authenticate with one. If any key is shorter than the others, finish the migration first, or set
+`allowedCiphers: [aes, aes256k]` in the cluster's values until you have.
 
-**Run that sweep before upgrading an existing cluster to a chart version carrying this
-default.** A cluster that still holds any `aes` key — including a retained prior
-generation — will have that key rejected the moment the mons pick up the restriction.
-Either finish the migration first, or set `allowedCiphers: [aes, aes256k]` in that
-cluster's values until it has.
+### Clear `AUTH_EMERGENCY_CIPHERS_SET`
 
-## About upstream charts
+Ceph 20.2.4 and later raise `AUTH_EMERGENCY_CIPHERS_SET` ("Monitors are configured to use emergency allowed ciphers")
+when a monitor runs with `--mon-auth-emergency-allowed-ciphers` on its command line. Rook adds that flag to every
+monitor when `security.cephx.daemon.keyType` is set, whatever `allowedCiphers` says. It is a bootstrap workaround, and
+Rook's documentation says to remove `daemon.keyType` afterwards. `csi.keyType` and `rbdMirrorPeer.keyType` don't trigger
+it.
 
-This includes both of the two upstream rook-ceph charts listed here
-`https://rook.io/docs/rook/v1.10/Helm-Charts/helm-charts/`
+Because it is a command-line argument, it isn't in `ceph config dump` and `ceph config rm` can't remove it. Here the
+source is shown as `cmdline`:
 
-The upstream chart called "rook-ceph" contains the CRDs and operator (rook)
-which watches for Ceph CRs
-The upstream chart called "rook-ceph-cluster" contains the Ceph CRs
-that make rook setup Ceph on a cluster
+```sh
+ceph config show mon.<id> | grep -i ciph
+```
+
+To clear the warning, remove `daemon.keyType` from the cluster's values. Rook then sets `auth_allowed_ciphers` from
+`allowedCiphers` once the monitors run, and restarts them one at a time to drop the flag. With
+`keyRotationPolicy: Disabled`, removing `keyType` doesn't rotate any key.
+
+If you maintain this chart: don't add a default for `daemon.keyType`. A cluster couldn't unset it again, because Helm
+renders `keyType: null`, which the CephCluster CRD rejects.
