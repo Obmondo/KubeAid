@@ -21,7 +21,13 @@ Secrets, sealed into your `kubeaid-config` repository:
 | `sonarqube-monitoring` | `passcode`, any random string |
 
 The default `jdbcOverwrite` values fit a database from the Zalando postgres-operator. With the CloudNativePG database
-that this chart creates, set the host and the Secret:
+that this chart creates, set the host and the Secret. Set `imageName` too. Without it the operator picks its newest
+PostgreSQL, now 19, and SonarQube 26.12 supports 15 to 18.
+
+> [!WARNING]
+> Backups are on in the chart, but without a bucket. Set your own before the first sync, or SonarQube doesn't start:
+> Kubernetes rejects an `ObjectStore` without `destinationPath`, and CloudNativePG then creates no database pods. To run
+> without backups, set `global.postgresql.backups.enabled` to `false`.
 
 ```yaml
 sonarqube:
@@ -44,6 +50,7 @@ sonarqube:
           - sonarqube.example.com
 global:
   postgresql:
+    imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
     backups:
       destinationPath: s3://my-bucket/cnpg/sonarqube/sonarqube
       endpointURL: https://s3.example.com
@@ -51,7 +58,8 @@ global:
 
 The backups use an IAM role through kube2iam. For an access key, set
 `global.postgresql.backups.aws.enableKube2IAMIntegration: false` and create the Secret `sonarqube-pgsql-backup-creds`
-with `ACCESS_KEY_ID` and `ACCESS_SECRET_KEY`. If you have no bucket, set `global.postgresql.backups.enabled: false`.
+with `ACCESS_KEY_ID` and `ACCESS_SECRET_KEY`. If you also turn on the daily dump, `global.postgresql.logicalbackup`, set
+its `pgversion` to the PostgreSQL major of the cluster, here `"18"`. The default 16 can't dump a newer database.
 
 The other settings are in the [upstream README](./charts/sonarqube/README.md).
 
@@ -61,8 +69,8 @@ SonarQube can log users in through Keycloak with the
 [sonar-auth-oidc plugin](https://github.com/sonar-auth-oidc/sonar-auth-oidc). Follow the steps in the plugin's README.
 
 The plugin also needs the public URL of your server. In SonarQube, open
-**Administration > Configuration > General Settings > General**. Set **Server base URL** (`sonar.core.serverBaseURL`), for
-example to `https://sonarqube.example.com`, and save.
+**Administration > Configuration > General Settings > General**. Set **Server base URL** (`sonar.core.serverBaseURL`),
+for example to `https://sonarqube.example.com`, and save.
 
 ![The Server base URL setting under General Settings](./docs/images/sonar.core.serverBaseURL.jpg)
 
@@ -94,8 +102,10 @@ they can all see what that group can see. To limit this:
 
 ## Upgrading SonarQube
 
-Read the [release notes](https://github.com/SonarSource/helm-chart-sonarqube/releases) first. For an upgrade from 10.x,
-follow [upgrading.md](./upgrading.md). Otherwise:
+Follow [upgrading.md](./upgrading.md) if your SonarQube is older than 25.12, or if its database still comes from the
+Zalando operator. SonarQube 26.12, the version in this chart, refuses to upgrade anything older than 25.12.
+
+Otherwise, read the [release notes](https://github.com/SonarSource/helm-chart-sonarqube/releases), then:
 
 1. Back up the database.
 2. Sync the new chart version in Argo CD.
@@ -112,12 +122,12 @@ follow [upgrading.md](./upgrading.md). Otherwise:
 
    ![The message after the database upgrade](./docs/images/upgradedb-2.png)
 
-See also the
-[SonarQube upgrade guide](https://docs.sonarsource.com/sonarqube-community-build/server-upgrade-and-maintenance/upgrade/).
+From one year to the next you can't skip the December release, see
+[SonarSource's update path](https://docs.sonarsource.com/sonarqube-community-build/server-update-and-maintenance/update/determine-path).
 
 ## References
 
-- [Web API](https://docs.sonarsource.com/sonarqube/latest/extension-guide/web-api/)
-- [Tokens](https://docs.sonarsource.com/sonarqube/latest/user-guide/user-account/generating-and-using-tokens/)
-- [Reindexing](https://docs.sonarsource.com/sonarqube/latest/instance-administration/reindexing/)
-- [Backup and restore](https://docs.sonarsource.com/sonarqube/latest/instance-administration/backup-and-restore/)
+- [Web API](https://docs.sonarsource.com/sonarqube-community-build/extension-guide/web-api)
+- [Tokens](https://docs.sonarsource.com/sonarqube-community-build/user-guide/managing-tokens)
+- [Reindexing](https://docs.sonarsource.com/sonarqube-community-build/server-update-and-maintenance/maintenance/reindexing)
+- [Backup and restore](https://docs.sonarsource.com/sonarqube-community-build/server-update-and-maintenance/maintenance/backup-and-restore)
