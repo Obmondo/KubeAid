@@ -1,282 +1,51 @@
-# Migrating PostgreSQL: Zalando Operator to CloudNativePG (CNPG)
+# Migrating PostgreSQL from the Zalando operator to CloudNativePG
 
-Guide for migrating the SonarQube PostgreSQL database from the
-[Zalando Postgres Operator](https://github.com/zalando/postgres-operator)
-to [CloudNativePG](https://cloudnative-pg.io/) with zero data loss.
+This guide moves a database from the [Zalando Postgres operator](../postgres-operator/README.md) to
+[CloudNativePG](./readme.md) (CNPG) with a dump that goes straight from the old pod to the new cluster. It uses
+SonarQube as the example. For another application, change the names and the connection settings.
 
-**Estimated downtime**: ~10-15 minutes
-**Risk level**: Low (dump/restore of a single database, rollback always available)
+We moved for three reasons: CNPG has no Patroni or Spilo to run next to PostgreSQL, KubeAid's charts now only need one
+operator, and its backups include the WAL files, so you can restore to any point in time and not only to the last dump.
 
-## Why migrate?
+The application is down while the data is copied, 10 to 15 minutes in this case. The old database stays in place until
+the last step, so you can go back.
 
-- CNPG is the CNCF-adopted standard, actively developed
-- Unified operator across the cluster (Keycloak, OSV-Scanner already use CNPG)
-- Better backup integration via barman-cloud plugin (physical + WAL archiving)
-- Simpler architecture (no Patroni/Spilo overhead)
-- Better Prometheus monitoring integration
+## What changes
 
-## Architecture comparison
+| | Zalando | CNPG |
+|---|---|---|
+| Resource | `postgresql/<name>-pgsql` | `Cluster/<name>-pgsql` |
+| First pod | `<name>-pgsql-0` | `<name>-pgsql-1` |
+| Volume claim | `pgdata-<name>-pgsql-0` | `<name>-pgsql-1` |
+| Primary service | `<name>-pgsql` | `<name>-pgsql-rw` |
+| Replica service | `<name>-pgsql-repl` | `<name>-pgsql-ro` |
+| Password Secret | `<user>.<name>-pgsql.credentials.postgresql.acid.zalan.do` | `<name>-pgsql-app` |
+| Keys in the Secret | `username`, `password` | Also `dbname`, `host`, `port`, `uri` and `jdbc-uri` |
+| Image | Spilo, with Patroni for failover | Plain PostgreSQL, the operator does the failover |
+| Backups in KubeAid | Logical dumps to S3 | Base backups and WAL files with the Barman Cloud plugin |
+| Login on the socket | `psql -U <user>` | Only `psql -U postgres`. For the application user add `-h localhost` and a password |
+| Root filesystem | Writable | Read-only. `/tmp` is not writable, use `/run` |
 
-### Zalando
+## Before you start
 
-```text
-Zalando Postgres Operator
-  └── postgresql CR: <name>-pgsql
-      ├── Pod: <name>-pgsql-0 (Spilo/Patroni + PG 14)
-      ├── PVC: pgdata-<name>-pgsql-0
-      ├── Service: <name>-pgsql (master, 5432)
-      ├── Service: <name>-pgsql-repl (replica, 5432)
-      ├── Secret: <user>.<name>-pgsql.credentials.postgresql.acid.zalan.do
-      └── CronJob: logical-backup-<name>-pgsql
-```
+- The [cloudnative-pg](./readme.md) chart is installed and healthy.
+- A bucket for the backups exists, with its credentials in the application's namespace. See
+  [Physical backups](./readme.md#physical-backups-with-kubeaid-addons).
+- You know which PostgreSQL major versions the application supports. A dump from PostgreSQL 14 restores into 17 without
+  an upgrade of the old cluster first.
+- You have a recent backup of the old database.
+- The Zalando cluster runs one instance. With more, its second pod is `<name>-pgsql-1`, the same name CNPG wants for its
+  first pod. Set `numberOfInstances: 1` in the `postgresql` resource, and wait until only `<name>-pgsql-0` is left.
+- Auto-sync is off for the application in Argo CD.
 
-### CNPG
+> [!CAUTION]
+> Current KubeAid charts no longer render the Zalando `postgresql` resource. As soon as you switch to them, Argo CD wants
+> to prune it, and pruning it deletes the old database. Keep **Prune** off in every sync until the last step.
 
-```text
-CNPG Operator + Barman Cloud Plugin
-  └── Cluster CR: <name>-pgsql
-      ├── Pod: <name>-pgsql-1 (vanilla PG 17)
-      ├── PVC: <name>-pgsql-1
-      ├── Service: <name>-pgsql-rw (primary, 5432)
-      ├── Service: <name>-pgsql-ro (read-only, 5432)
-      ├── Service: <name>-pgsql-r  (any replica, 5432)
-      ├── Secret: <name>-pgsql-app (auto-generated)
-      ├── ObjectStore: <name>-pgsql-backups
-      └── ScheduledBackup: <name>-pgsql
-```
+## Step 1: Change the values
 
-### Key differences
-
-| Aspect | Zalando | CNPG |
-|--------|---------|------|
-| PG image | Spilo (Patroni + PG 14) | Vanilla PostgreSQL 17 |
-| HA mechanism | Patroni | Built-in CNPG controller |
-| Primary service | `<name>` | `<name>-rw` |
-| Secret naming | `<user>.<name>.credentials...acid.zalan.do` | `<name>-app` |
-| Secret keys | `username`, `password` | `username`, `password`, `dbname`, `host`, `port`, `uri`, `jdbc-uri` |
-| Backup method | Logical (pg_dump to S3) | Physical (barman-cloud, WAL archiving) |
-| Filesystem | Writable | `readOnlyRootFilesystem: true` (`/tmp` not writable, use `/run`) |
-| Socket auth | `psql -U <user>` works | Peer auth: only `psql -U postgres` on socket; use `-h localhost` + `PGPASSWORD` for app user |
-
-## Prerequisites
-
-- CNPG operator installed and healthy
-- Barman-cloud plugin running (if backups are enabled)
-- S3 bucket accessible for backups
-- CNPG Helm chart templates added to the SonarQube chart (see [Code changes](#code-changes))
-- **PG version**: pg_dump from PG 14 restores into PG 17 without issues;
-  no need to upgrade Zalando PG 14 first
-
-## Migration overview
-
-```text
-Phase 1: Code changes (no downtime)
-  └── Add CNPG templates, update values, make Zalando conditional
-
-Phase 2: Deploy CNPG cluster (no downtime)
-  ├── Selective ArgoCD sync: only Cluster + ObjectStore + ScheduledBackup
-  ├── Verify CNPG cluster healthy, pod running, services created
-  └── DO NOT sync StatefulSet or delete Zalando CR yet
-
-Phase 3: Data migration (~5 min, downtime starts)
-  ├── Scale down SonarQube to 0 replicas
-  ├── Verify connectivity from Zalando pod to CNPG -rw service
-  └── Direct pod-to-pod: pg_dump | psql over in-cluster network
-
-Phase 4: Switchover (~5 min, downtime continues)
-  ├── Sync remaining resources (JDBC config points to CNPG)
-  ├── SonarQube pod restarts with new connection
-  └── Downtime ends when SonarQube is accessible
-
-Phase 5: Cleanup (no downtime)
-  ├── Delete Zalando postgresql CR
-  ├── Delete old PVC
-  └── Verify CNPG backups working
-```
-
-## Code changes
-
-### Add CNPG Cluster template
-
-Create `templates/cnpg-cluster.yaml`:
-
-```yaml
-{{- if .Values.cnpg.enabled }}
-{{- $cnpg := .Values.cnpg }}
-
-apiVersion: postgresql.cnpg.io/v1
-kind: Cluster
-metadata:
-  name: sonarqube-pgsql
-  labels:
-    velero.io/exclude-from-backup: "true"
-
-spec:
-  instances: {{ $cnpg.instances }}
-
-  {{- with $cnpg.resources }}
-  resources:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-
-  storage:
-    size: {{ $cnpg.size }}
-    {{- if $cnpg.storageClass }}
-    storageClass: {{ $cnpg.storageClass }}
-    {{- end }}
-
-  {{- if $cnpg.backups.enabled }}
-  plugins:
-    - enabled: true
-      isWALArchiver: true
-      name: barman-cloud.cloudnative-pg.io
-      parameters:
-        barmanObjectName: sonarqube-pgsql-backups
-        serverName: "revision-{{ $cnpg.revision }}"
-  {{- end }}
-
-  bootstrap:
-    {{- if $cnpg.recover.enabled }}
-    recovery: sonarqube-pgsql
-    {{- else }}
-    initdb:
-      database: sonarqube
-      owner: sonarqube
-    {{- end }}
-
-  {{- if $cnpg.recover.enabled }}
-  externalClusters:
-    - name: sonarqube-pgsql
-      plugin:
-        name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: sonarqube-pgsql-backups
-          serverName: "revision-{{ $cnpg.recover.revision }}"
-  {{- end }}
-
-  monitoring:
-    enablePodMonitor: {{ $cnpg.backups.enabled }}
-{{- end }}
-```
-
-### Add ObjectStore template
-
-Create `templates/cnpg-object-store.yaml`:
-
-```yaml
-{{- if and .Values.cnpg.enabled .Values.cnpg.backups.enabled }}
-{{- $backups := .Values.cnpg.backups }}
-
-apiVersion: barmancloud.cnpg.io/v1
-kind: ObjectStore
-metadata:
-  name: sonarqube-pgsql-backups
-
-spec:
-  configuration:
-    {{- if $backups.endpointURL }}
-    endpointURL: {{ $backups.endpointURL }}
-    {{- end }}
-    destinationPath: {{ required ".destinationPath must be provided" $backups.destinationPath }}
-    {{- if eq $backups.provider "aws" }}
-    s3Credentials:
-      {{- if $backups.aws.enableKube2IAMIntegration }}
-      inheritFromIAMRole: true
-      {{- else }}
-      accessKeyId:
-        name: sonarqube-pgsql-backup-creds
-        key: ACCESS_KEY_ID
-      secretAccessKey:
-        name: sonarqube-pgsql-backup-creds
-        key: ACCESS_SECRET_KEY
-      {{- end }}
-    {{- end }}
-
-    wal:
-      compression: gzip
-      encryption: AES256
-      maxParallel: 8
-
-  retentionPolicy: {{ $backups.retentionPolicy }}
-{{- end }}
-```
-
-### Add ScheduledBackup template
-
-Create `templates/cnpg-scheduled-backup.yaml`:
-
-```yaml
-{{- if and .Values.cnpg.enabled .Values.cnpg.backups.enabled }}
-apiVersion: postgresql.cnpg.io/v1
-kind: ScheduledBackup
-metadata:
-  name: sonarqube-pgsql
-
-spec:
-  cluster:
-    name: sonarqube-pgsql
-
-  backupOwnerReference: self
-  schedule: {{ .Values.cnpg.backups.schedule }}
-  immediate: true
-
-  method: plugin
-  pluginConfiguration:
-    name: barman-cloud.cloudnative-pg.io
-{{- end }}
-```
-
-### Make Zalando template conditional
-
-Wrap the existing `templates/postgres.yaml`:
-
-```yaml
-{{- if not .Values.cnpg.enabled }}
-...existing Zalando postgresql CR...
-{{- end }}
-```
-
-### Update values.yaml
-
-Add CNPG defaults:
-
-```yaml
-cnpg:
-  enabled: false
-  revision: 0
-  instances: 1
-  size: 8Gi
-
-  resources:
-    requests:
-      cpu: 100m
-      memory: 500Mi
-    limits:
-      memory: 800Mi
-
-  recover:
-    enabled: false
-    revision: 0
-
-  backups:
-    enabled: true
-    schedule: "0 0 0 * * *"
-    retentionPolicy: 30d
-    provider: aws
-    aws:
-      enableKube2IAMIntegration: true
-```
-
-### JDBC connection changes
-
-| Setting | Zalando (old) | CNPG (new) |
-|---------|---------------|------------|
-| `jdbcSecretName` | `sonarqube.sonarqube-pgsql.credentials.postgresql.acid.zalan.do` | `sonarqube-pgsql-app` |
-| `jdbcUrl` | `jdbc:postgresql://sonarqube-pgsql/sonarqube?socketTimeout=1500` | `jdbc:postgresql://sonarqube-pgsql-rw/sonarqube?socketTimeout=1500` |
-| `jdbcSecretPasswordKey` | `password` | `password` |
-| `jdbcUsername` | `sonarqube` | `sonarqube` |
-
-### Config repo values example
+KubeAid charts that need PostgreSQL create the CNPG cluster through
+[`kubeaid-addons`](../kubeaid-addons/README.md). In the values file of the SonarQube app in kubeaid-config:
 
 ```yaml
 sonarqube:
@@ -287,55 +56,67 @@ sonarqube:
     jdbcUrl: "jdbc:postgresql://sonarqube-pgsql-rw/sonarqube?socketTimeout=1500"
     jdbcUsername: sonarqube
 
-cnpg:
-  enabled: true
-  instances: 1
-  size: 8Gi
-  backups:
+global:
+  postgresql:
     enabled: true
-    provider: "aws"
-    destinationPath: s3://<BUCKET>/cnpg/sonarqube
+    instanceName: sonarqube
+    database: sonarqube
+    owner: sonarqube
+    imageName: ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie
+    size: 8Gi
+    revision: 0
+    backups:
+      enabled: true
+      provider: aws
+      destinationPath: s3://<bucket>/cnpg/<namespace>/sonarqube
+      schedule: "0 0 0 * * *"
+      retentionPolicy: 30d
+      aws:
+        enableKube2IAMIntegration: true
 ```
 
-## Step-by-step execution
+Always set `imageName`. Without it the operator picks its newest PostgreSQL, which the application may not support yet.
+When this guide was written, SonarQube did not support PostgreSQL 18.
 
-### Step 1: Deploy CNPG cluster (no downtime)
+These are the old and new connection settings, for the way back:
 
-Push code changes, then in ArgoCD:
+| Setting | Zalando | CNPG |
+|---|---|---|
+| `jdbcSecretName` | `sonarqube.sonarqube-pgsql.credentials.postgresql.acid.zalan.do` | `sonarqube-pgsql-app` |
+| `jdbcUrl` | `jdbc:postgresql://sonarqube-pgsql/sonarqube?socketTimeout=1500` | `jdbc:postgresql://sonarqube-pgsql-rw/sonarqube?socketTimeout=1500` |
 
-1. Open the SonarQube application
-2. Click **Sync** → uncheck "All"
-3. Check **only**: `Cluster/sonarqube-pgsql`, `ObjectStore`, `ScheduledBackup`
-4. Click **Synchronize**
-5. **Do NOT** sync the StatefulSet, ConfigMap, or delete Zalando CR yet
+Commit and push, but don't sync the whole app.
 
-Verify:
+## Step 2: Create the CNPG cluster
+
+The application keeps running on the old database.
+
+In Argo CD, open the SonarQube app, click **Sync**, choose none, and select only the `Cluster`, the `ObjectStore`
+and the `ScheduledBackup`. Leave **Prune** off. Don't sync the StatefulSet or the ConfigMaps yet.
 
 ```shell
-# CNPG cluster healthy
+# "Cluster in healthy state"
 kubectl get clusters.postgresql.cnpg.io sonarqube-pgsql -n sonarqube
-# Expected: STATUS = "Cluster in healthy state"
 
-# CNPG pod running
+# sonarqube-pgsql-1 is Running
 kubectl get pods -n sonarqube -l cnpg.io/cluster=sonarqube-pgsql
-# Expected: sonarqube-pgsql-1  1/1  Running
 
-# CNPG services created
+# sonarqube-pgsql-rw, -ro and -r exist
 kubectl get svc -n sonarqube | grep pgsql
-# Expected: sonarqube-pgsql-rw, sonarqube-pgsql-ro, sonarqube-pgsql-r
 
-# CNPG secret created
 kubectl get secret sonarqube-pgsql-app -n sonarqube
 ```
 
-### Step 2: Data migration (downtime starts)
+## Step 3: Copy the data
+
+The downtime starts here.
 
 ```shell
-# Scale down SonarQube to prevent writes
+# Stop SonarQube, so nothing writes to the old database
 kubectl scale statefulset sonarqube-sonarqube -n sonarqube --replicas=0
 kubectl wait --for=delete pod/sonarqube-sonarqube-0 -n sonarqube --timeout=120s
 
-# Record baseline from source
+# Note the size and the row counts of the old database
 kubectl exec -n sonarqube sonarqube-pgsql-0 -- \
   psql -U sonarqube -d sonarqube -c "
   SELECT pg_size_pretty(pg_database_size('sonarqube'));
@@ -346,26 +127,38 @@ kubectl exec -n sonarqube sonarqube-pgsql-0 -- \
   UNION ALL SELECT 'rules', count(*) FROM rules
   UNION ALL SELECT 'components', count(*) FROM components;"
 
-# Get CNPG password
 CNPG_PASS=$(kubectl get secret sonarqube-pgsql-app -n sonarqube \
   -o jsonpath='{.data.password}' | base64 -d)
 
-# Verify connectivity from Zalando pod to CNPG
+# Check that the old pod can reach the new cluster
 kubectl exec -n sonarqube sonarqube-pgsql-0 -- \
   bash -c "PGPASSWORD='${CNPG_PASS}' psql \
     -h sonarqube-pgsql-rw.sonarqube.svc \
     -U sonarqube -d sonarqube -c 'SELECT 1'"
+```
 
-# Direct pod-to-pod migration
-# IMPORTANT: Use "export PGPASSWORD" so the password is available to BOTH
-# pg_dump (local) and psql (remote) sides of the pipeline.
+> [!WARNING]
+> The next command drops the tables it finds in the target database before it restores them. Check that `-h` is the
+> CNPG service (`-rw`) and not the old one.
+
+```shell
 kubectl exec -n sonarqube sonarqube-pgsql-0 -- \
-  bash -c "export PGPASSWORD='${CNPG_PASS}' && \
+  bash -c "set -o pipefail; export PGPASSWORD='${CNPG_PASS}' && \
     pg_dump -U sonarqube -d sonarqube --clean --if-exists | \
     psql -h sonarqube-pgsql-rw.sonarqube.svc -U sonarqube -d sonarqube"
-# Wait for exit code 0. Spilo-specific warnings are expected and safe.
+```
 
-# Verify data integrity on CNPG
+- `export` makes the password available to both sides of the pipe. `PGPASSWORD=... pg_dump | psql` would only set it for
+  `pg_dump`.
+- `set -o pipefail` makes the command fail when `pg_dump` fails. `psql` still returns 0 after an SQL error, so the exit
+  code alone doesn't prove that the copy is good.
+- Errors about Spilo's own objects are expected: `role "admin" does not exist`,
+  `extension "pg_stat_kcache" is not available`, and the schemas `metric_helpers` and `user_management`. SonarQube uses
+  none of them. Look into any other error.
+
+Compare with the old database:
+
+```shell
 kubectl exec -n sonarqube sonarqube-pgsql-1 -c postgres -- \
   psql -U postgres -d sonarqube -c "
   SELECT pg_size_pretty(pg_database_size('sonarqube'));
@@ -376,178 +169,99 @@ kubectl exec -n sonarqube sonarqube-pgsql-1 -c postgres -- \
   UNION ALL SELECT 'issues', count(*) FROM issues
   UNION ALL SELECT 'rules', count(*) FROM rules
   UNION ALL SELECT 'components', count(*) FROM components;"
-# Row counts MUST match. Table count may be ~4 less (Spilo extension views).
-# DB size ±10% is normal.
 ```
 
-### Step 3: Switchover (downtime continues)
+The row counts must be the same. The table count can be about four lower, because Spilo adds the views
+`pg_stat_kcache`, `pg_stat_kcache_detail`, `pg_stat_statements` and `pg_stat_statements_info`. The size can differ by
+about 10%.
 
-Sync the remaining resources in ArgoCD (StatefulSet, ConfigMaps). This updates
-the JDBC connection to point to CNPG:
+If something is wrong, stop here and [go back](#go-back).
+
+## Step 4: Switch the application
+
+Sync the rest of the app in Argo CD, still with **Prune** off. This changes the JDBC settings and starts SonarQube.
 
 ```shell
-# Verify SonarQube pod starts
 kubectl get pods -n sonarqube -l app=sonarqube -w
-# Wait for: sonarqube-sonarqube-0  1/1  Running
 
-# Check logs for successful DB connection
+# "SonarQube is operational", and no "Cannot connect to database"
 kubectl logs -n sonarqube sonarqube-sonarqube-0 --tail=50
-# Look for: "SonarQube is operational"
-# Should NOT see: "Cannot connect to database"
 
-# Verify via API
-curl -s https://<SONARQUBE_URL>/api/system/status
-# Expected: {"status":"UP"}
+# {"status":"UP"}
+curl -s https://<sonarqube-host>/api/system/status
 ```
 
-### Step 4: Post-migration validation
+If the new chart also brings a newer SonarQube, the log says:
 
-
-Sonarqube pod logs will have a message like
-
-```
+```text
 The Database needs to be manually upgraded
 ```
-When you see this, you can go to the url where Sonarqube is deployed, and that will redirect you to `https://sonarqube.yourdomain.com/maintenance`.
-You will need to go to `https://sonarqube.yourdomain.com/setup` to **Manually** approve the DB upgrade. Without this
-critical step, Sonarqube will be stuck in maintenace mode.
 
+Open `https://<sonarqube-host>/setup` and approve the upgrade. Until you do, SonarQube stays on its maintenance page.
 
-> NOTE: If you are upgrading to Postgres 18, that is not supported by the current sonarqube version used at the time of writing this guide. There is a good chance that the operator will spin up pgsql 18 if you don't specify it explicitly in the `kind: Cluster` manifest for sonarqube-pgsql.
-
-After the DB upgrade is completed, the sonarqube pod logs will show the completion status and then Sonarqube ingress should be up.
+## Step 5: Check
 
 ```shell
-# CNPG cluster healthy
-kubectl get clusters.postgresql.cnpg.io sonarqube-pgsql -n sonarqube
+# The first backup has completed
+kubectl get scheduledbackups.postgresql.cnpg.io,backups.postgresql.cnpg.io -n sonarqube
 
-# First backup completed
-kubectl get backups.postgresql.cnpg.io -n sonarqube
-
-# WAL archiving working
+# WAL files are archived, and failed_count doesn't grow
 kubectl exec -n sonarqube sonarqube-pgsql-1 -c postgres -- \
   psql -U postgres -d sonarqube -c "SELECT * FROM pg_stat_archiver;"
 
-# Active connections from SonarQube
+# SonarQube is connected to the new database
 kubectl exec -n sonarqube sonarqube-pgsql-1 -c postgres -- \
   psql -U postgres -d sonarqube -c \
   "SELECT client_addr, usename, datname, state FROM pg_stat_activity WHERE datname='sonarqube';"
 ```
 
-**Checklist**:
+The chart doesn't take a backup right after the cluster is created. [Start one](./readme.md#triggering-backups-immediately).
 
-- [ ] SonarQube UI accessible, login works
-- [ ] All projects visible with history
-- [ ] Quality gates intact
-- [ ] Row counts match source
-- [ ] CNPG cluster healthy
-- [ ] First backup completed
-- [ ] WAL archiving active
-- [ ] No DB errors in SonarQube logs
+- [ ] Login works, and all projects are there with their history and quality gates
+- [ ] Row counts are the same as in the old database
+- [ ] The first base backup has completed and WAL files are archived
+- [ ] No database errors in the SonarQube log
 
-### Step 5: Cleanup (wait 24-48h after validation)
+## Step 6: Remove the old database
+
+> [!CAUTION]
+> This deletes the old data. Wait 24 to 48 hours, and only do it when CNPG backups complete.
+
+Sync the app with **Prune** on, or delete the resource yourself, then delete the volume claim if it is still there:
 
 ```shell
-# Zalando CR removed (via ArgoCD sync or manual)
-kubectl get postgresql sonarqube-pgsql -n sonarqube
-# Expected: not found
-
-# Delete old PVC (only after confirming CNPG works AND backups run)
+kubectl delete postgresql sonarqube-pgsql -n sonarqube
 kubectl delete pvc pgdata-sonarqube-pgsql-0 -n sonarqube
 ```
 
-## Rollback plan
+Turn auto-sync on again if the app had it.
 
-### During data migration (before switchover)
+## Go back
 
-SonarQube is still pointed at Zalando. Simply scale it back up:
+Before step 4, SonarQube still points at the old database. Start it again:
 
 ```shell
 kubectl scale statefulset sonarqube-sonarqube -n sonarqube --replicas=1
 ```
 
-### After switchover
+After step 4, change the JDBC settings back to the Zalando values, sync the app with **Prune** off, and delete the
+SonarQube pod so that it reconnects. Everything written since the switch is only in the CNPG database and is lost this
+way. This works until the `postgresql` resource is deleted.
 
-1. Revert JDBC config to point back to Zalando service
-2. Sync ArgoCD
-3. Delete SonarQube pod to force reconnection
+## Don't copy the dump through your machine
 
-The Zalando database remains running until you explicitly delete the
-`postgresql` CR, so rollback is always safe.
+We tried other ways to move a 5.4 MB dump file, and each of them cut it short without an error:
 
-## Approaches that do NOT work
+| Method | Arrived |
+|---|---|
+| `kubectl cp` | 704 KB |
+| `kubectl exec -- cat > file` | 1.2 MB |
+| Two `kubectl exec` in a pipe | 1.8 MB |
 
-> **Do NOT use `kubectl cp` or `kubectl exec -- cat` for database dump files.**
-
-These methods silently truncate binary data due to WebSocket limitations:
-
-| Method | Result | Issue |
-|--------|--------|-------|
-| `kubectl cp` | 5.4 MB → 704 KB | Silent truncation via tar-over-WebSocket |
-| `kubectl exec -- cat > file` | 5.4 MB → 1.2 MB | WebSocket buffering drops data |
-| Dual `kubectl exec` pipe | 5.4 MB → 1.8 MB | Double WebSocket pass |
-
-The **only reliable method** is direct pod-to-pod `pg_dump | psql` over the
-internal Kubernetes network. The SQL stream stays within the cluster and
-never passes through WebSocket binary transfer.
-
-## FAQ
-
-### Will there be data loss?
-
-No. `pg_dump` is run while the application is scaled to 0 replicas (no writes).
-Row counts are verified before and after. The direct pod-to-pod pipe is reliable.
-
-### What about the PG version difference (14 vs 17)?
-
-`pg_dump` from PG 14 produces standard SQL that PG 17 accepts without issues.
-PostgreSQL guarantees forward compatibility of dump formats. No need to upgrade
-Zalando to PG 17 first.
-
-### Why `export PGPASSWORD` instead of inline?
-
-In a bash pipeline `PGPASSWORD='xxx' pg_dump ... | psql ...`, the variable is
-only set for `pg_dump` (left side), not `psql` (right side). Using
-`export PGPASSWORD='xxx' &&` makes it available to both.
-
-### Table count differs after migration?
-
-Expected. Zalando creates ~4 Spilo extension views (`pg_stat_kcache`,
-`pg_stat_kcache_detail`, `pg_stat_statements`, `pg_stat_statements_info`) that
-are not application data and won't exist in CNPG. What matters is that
-application table **row counts match exactly**.
-
-### How to connect to CNPG pod as the app user?
-
-CNPG uses peer auth on Unix sockets (only `psql -U postgres` works on socket).
-For the app user, use TCP:
-
-```shell
-PGPASSWORD='<password>' psql -h localhost -U sonarqube -d sonarqube
-```
-
-### `pg_dump` or `psql` shows Spilo-specific warnings?
-
-Safe to ignore. These are about Zalando monitoring helpers:
-
-- `role "admin" does not exist`
-- `extension "pg_stat_kcache" is not available`
-- `schema "metric_helpers" / "user_management"` errors
-
-SonarQube does not use any of these.
-
-### How to verify CNPG backups?
-
-```shell
-kubectl get scheduledbackups.postgresql.cnpg.io -n sonarqube
-kubectl get backups.postgresql.cnpg.io -n sonarqube
-kubectl exec -n sonarqube sonarqube-pgsql-1 -c postgres -- \
-  psql -U postgres -d sonarqube -c "SELECT * FROM pg_stat_archiver;"
-```
+The pipe in step 3 stays inside the cluster. If you must copy a file, compare checksums on both sides.
 
 ## References
 
-- [CloudNativePG Documentation](https://cloudnative-pg.io/documentation/current/)
-- [CNPG Backup and Recovery](https://cloudnative-pg.io/documentation/current/backup/)
-- [PostgreSQL pg_dump Documentation](https://www.postgresql.org/docs/current/app-pgdump.html)
-- [SonarQube Database Requirements](https://docs.sonarsource.com/sonarqube-server/latest/setup-and-upgrade/install-the-server/installing-the-database/)
+- [CNPG backups](https://cloudnative-pg.io/docs/current/backup/)
+- [`pg_dump`](https://www.postgresql.org/docs/current/app-pgdump.html)
+- [SonarQube database requirements](https://docs.sonarsource.com/sonarqube-server/latest/setup-and-upgrade/install-the-server/installing-the-database/)

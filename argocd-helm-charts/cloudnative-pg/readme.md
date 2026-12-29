@@ -1,68 +1,67 @@
 # CloudNativePG
 
-[CloudNativePG](https://cloudnative-pg.io) is a Kubernetes operator that manages the full lifecycle
-of PostgreSQL clusters — provisioning, failover, rolling upgrades, backup/WAL archiving, and
-point-in-time recovery — through a `Cluster` custom resource.
+[CloudNativePG](https://cloudnative-pg.io) (CNPG) is an operator that runs PostgreSQL clusters from a `Cluster` custom
+resource: provisioning, failover, rolling updates, backups with WAL archiving, and point-in-time recovery.
 
-This wrapper (chart version 1.0.0) pins two upstream charts from `https://cloudnative-pg.github.io/charts`:
-the `cloudnative-pg` operator itself (`0.29.0`) and the `plugin-barman-cloud` CNPG plugin (`0.7.0`),
-which handles WAL archiving and backups to S3/Azure Blob Storage via Barman Cloud.
+This chart installs the operator and the
+[Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/), which writes the backups to S3 or Azure Blob
+Storage. It does not create any database. Applications create their own: most KubeAid charts do it through
+[`kubeaid-addons`](../kubeaid-addons/README.md), under `global.postgresql`.
 
-## Why it's in KubeAid
+## Install
 
-Application charts across KubeAid (Grafana, OnCall, etc.) provision their own Postgres via a CNPG
-`Cluster` resource rather than depending on an external managed database. This chart installs the
-operator (controller, webhooks, RBAC, CRDs) and the Barman Cloud plugin those `Cluster`s need for
-backups; it does not provision any `Cluster` itself.
+[Add the Argo CD app](../Readme.md). ClusterAid does this for you and uses the namespace `cnpg-operator`.
 
-## Key values / KubeAid-specific configuration
+- [cert-manager](../cert-manager/README.md) must run first. The plugin uses it for its own self-signed certificates.
+- The CRDs are large, so sync with `ServerSideApply=true`.
+- `kubeaid-addons` network policies expect the operator in the namespace `cloudnative-pg`. If it runs elsewhere, set
+  `global.postgresql.cnpg.namespace` in the values of each app that turns on `global.postgresql.netpol`.
 
-- `cloudnative-pg.config.data.INHERITED_ANNOTATIONS`: `iam.amazonaws.com/role,velero.io/exclude-from-backup`
-  — annotations on this list get copied from the `Cluster` down to the Postgres Pods, so an IRSA role
-  annotation (for S3 backup access) and the Velero exclusion annotation both propagate correctly.
-- `cloudnative-pg.monitoring.podMonitorEnabled: true` — a `PodMonitor` is created for Prometheus to
-  scrape CNPG metrics.
-- `cloudnative-pg.monitoring.prometheusRule.enabled` (default `false`) — when `true`, renders
-  `templates/prometheusrule.yaml` with four backup-health alerts: `CNPGClusterNoRecentBackup`
-  (critical, no successful backup within `backupMaxAgeSeconds`, default 24h),
-  `CNPGClusterWALArchivingStale` (warning, default 5m), `CNPGClusterWALArchivingFailing` (warning),
-  and `CNPGClusterLowRecoverability` (warning, recovery window older than
-  `firstRecoverabilityPointMaxAgeSeconds`, default 30d). `prometheusRule.labels` and
-  `prometheusRule.alertLabels` add labels to the `PrometheusRule` object and to every alert,
-  respectively.
-- `plugin-barman-cloud.certificate.renewBefore: 720h` — overrides the plugin's cert-manager
-  certificate renewal window. The upstream default (360h) trips a cert-manager expiry alert against
-  Let's Encrypt certificates, which are only valid ~720h (30 days) to begin with.
-
-## Operational notes
-
-The sections below (backup/recovery configuration, the restore script, monitoring/alerting, and
-triggering ad hoc backups) are kept from this chart's original backup-and-recovery runbook.
-Additional references: [`FAQ.md`](./FAQ.md) (known issues, e.g. `pg_dump` "out of shared memory"
-during logical backups) and [`zalando-to-cnpg-migration.md`](./zalando-to-cnpg-migration.md) (migrating
-existing Zalando-operator Postgres clusters to CNPG).
-
-### PostgreSQL image and minor version upgrades
-
-Upgrading this chart (the operator) does **not** upgrade PostgreSQL in existing clusters. We have to bump the PostgreSQL image ourselves.
-
-How it works:
-
-- If a `Cluster` has no `imageName` (and no `imageCatalogRef`), the CNPG defaulting webhook fills `spec.imageName` with the operator's default image when the `Cluster` is created ([`cluster_defaults.go`](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/api/v1/cluster_defaults.go)). From then on the image is stored in the `Cluster` and is never replaced.
-- The operator's default (`POSTGRES_IMAGE_NAME`) is "used by default for new clusters" only ([operator configuration](https://cloudnative-pg.io/docs/1.30/operator_conf/)).
-- An operator upgrade rolls the pods only to swap in the new instance manager, the PostgreSQL version stays the same ([rolling updates](https://cloudnative-pg.io/docs/1.30/rolling_update/)).
-- A minor upgrade happens when the image reference in the `Cluster` changes, directly or via an image catalog. CNPG then does a rolling update, one instance at a time, primary last ([PostgreSQL upgrades](https://cloudnative-pg.io/docs/1.30/postgres_upgrades/#upgrading-a-minor-version-in-cloudnativepg)).
-
-So a cluster created a while ago keeps the PostgreSQL minor it was born with, and its image collects unpatched CVEs. Example: on an operator at 1.30.1 (default `18.6`), clusters created in June and October were still on `18.3` and `18.4`.
-
-Check what a cluster actually runs:
+Check that the operator and the plugin run:
 
 ```bash
-kubectl --context <cluster> get clusters.postgresql.cnpg.io -A \
+kubectl -n cnpg-operator get pods
+```
+
+## What KubeAid changes
+
+| Value | Set to | Why |
+|---|---|---|
+| `cloudnative-pg.config.data.INHERITED_ANNOTATIONS` | `iam.amazonaws.com/role,velero.io/exclude-from-backup` | The operator copies these annotations from the `Cluster` to its pods, so a kube2iam role and the Velero exclusion reach them |
+| `cloudnative-pg.monitoring.podMonitorEnabled` | `true` | Prometheus scrapes the operator |
+| `plugin-barman-cloud.certificate.renewBefore` | `720h` | cert-manager renews the plugin's certificates 30 days before they expire. The upstream default, 15 days, is later than the alert that fires at 21 days |
+| `cloudnative-pg.monitoring.prometheusRule` | off | KubeAid's own [backup alerts](#backup-alerts) |
+
+## PostgreSQL image and minor version upgrades
+
+Upgrading this chart (the operator) does not upgrade PostgreSQL in existing clusters. You have to bump the PostgreSQL
+image yourself.
+
+- If a `Cluster` has no `imageName` (and no `imageCatalogRef`), the operator writes its default image into
+  `spec.imageName` when the `Cluster` is created. From then on the image is stored in the `Cluster` and is never
+  replaced. See [`cluster_defaults.go`](https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/cluster_defaults.go)
+  and `POSTGRES_IMAGE_NAME` in the [operator configuration](https://cloudnative-pg.io/docs/current/operator_conf/).
+- An operator upgrade can restart the pods to swap in the new instance manager
+  ([rolling updates](https://cloudnative-pg.io/docs/current/rolling_update/)). The PostgreSQL version stays the same.
+- A minor upgrade happens when the image in the `Cluster` changes. CNPG then updates one instance at a time, the
+  primary last.
+
+So a cluster created a while ago keeps the PostgreSQL minor it was born with, and its image collects unpatched CVEs.
+Example: on an operator whose default was `18.6`, clusters created in June and October were still on `18.3` and `18.4`.
+
+The default image can also move to a new major version in an operator release (1.31 went to PostgreSQL 19). If the
+application only supports certain majors, or you take logical backups with a fixed `pgversion`, set `imageName` before
+you create the cluster.
+
+See what each cluster runs:
+
+```bash
+kubectl get clusters.postgresql.cnpg.io -A \
   -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,CREATED:.metadata.creationTimestamp,IMAGE:.spec.imageName'
 ```
 
-To upgrade a minor version, pin the image in the values of the app that owns the `Cluster`. For clusters created by `kubeaid-addons` that is `global.postgresql.imageName`:
+To upgrade a minor version, pin the image in the values of the app that owns the `Cluster`. For clusters created by
+`kubeaid-addons` that is `global.postgresql.imageName`:
 
 ```yaml
 global:
@@ -70,13 +69,37 @@ global:
     imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
 ```
 
-Keep the same major version and the same image flavour (`-system-trixie`, ...) as the running cluster. A major version change (for example 17 to 18) is a different, offline procedure, see the [major upgrade docs](https://cloudnative-pg.io/docs/1.30/postgres_upgrades/) and take a backup first.
+Keep the same major version and the same image flavour (`-system-trixie`, ...) as the running cluster. A major version
+change (for example 17 to 18) is a different, offline procedure: read the
+[major upgrade docs](https://cloudnative-pg.io/docs/current/postgres_upgrades/) and take a backup first.
 
-An alternative to pinning every cluster is an [image catalog](https://cloudnative-pg.io/docs/1.30/image_catalog/): the `Cluster` references a major version in a `ClusterImageCatalog`, and bumping the catalog rolls every cluster on that major. KubeAid does not ship a catalog yet.
+Instead of pinning every cluster you can use an
+[image catalog](https://cloudnative-pg.io/docs/current/image_catalog/): the `Cluster` names a major version in a
+`ClusterImageCatalog`, and bumping the catalog rolls every cluster on that major. KubeAid does not ship a catalog yet.
 
-### Backup and Recovery
+## Backup and recovery
 
-#### Physical backups with kubeaid-addons
+Two kinds of backup exist, and they complement each other:
+
+| | Physical backup | Logical backup |
+|---|---|---|
+| What | Base backups plus every WAL file, by the Barman Cloud plugin | A dump of the database, by a CronJob |
+| Restores to | Any point in time in the retention window | The moment of the dump |
+| Restores into | A new `Cluster` of the same PostgreSQL major version | An existing database |
+| Turn on with | `global.postgresql.backups` | `global.postgresql.logicalbackup` |
+
+> [!WARNING]
+> `spec.backup.barmanObjectStore` in a `Cluster` is the old, built-in way to do physical backups. CNPG 1.31 is the last
+> release that has it and 1.32 removes it. Move clusters that still use it to the plugin
+> ([migration steps](https://cloudnative-pg.io/plugin-barman-cloud/docs/migration/)) before the operator reaches 1.32.
+> Find them with:
+>
+> ```bash
+> kubectl get clusters.postgresql.cnpg.io -A \
+>   -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,OLD:.spec.backup.barmanObjectStore.destinationPath'
+> ```
+
+### Physical backups with kubeaid-addons
 
 For S3 and S3-compatible stores. In the values of the app that owns the database:
 
@@ -87,7 +110,7 @@ global:
     backups:
       enabled: true
       cloud: aws
-      destinationPath: s3://my-bucket/cnpg/my-app
+      destinationPath: s3://my-bucket/cnpg/<namespace>/<instanceName>
       endpointURL: https://s3.example.com   # leave out for AWS
       schedule: "0 0 0 * * *"               # six fields, the first is seconds
       retentionPolicy: 30d
@@ -110,367 +133,354 @@ name the role in `global.postgresql.annotations`, as `iam.amazonaws.com/role`.
 
 The store must accept server-side encryption: `kubeaid-addons` always uploads WAL files with `AES256`.
 
-Give every database its own `destinationPath`. Two databases in one folder would both write to `revision-0`.
+Give every database its own `destinationPath`. Two databases in one folder would both write to `revision-0`. Don't change
+it for a running database: a restore no longer looks in the old folder. See
+[Backup folders](../kubeaid-addons/README.md#backup-folders).
 
 The chart renders an `ObjectStore` (`<instanceName>-pgsql-backups`), a `ScheduledBackup` (`<instanceName>-pgsql`) and
 the plugin entry in the `Cluster`.
 
-#### Backup
+### Physical backups without kubeaid-addons
 
-Taking a backup of your data is very important since this is what gonna help you recover the data if data is lost
-
-You can backup your data in S3 or Azure blob storage
-
-The `spec.backup` section of the Cluster resource contains the parameters needed to configure backups.
-
-CronJobs for postgresql logical backup cronjob template can be found [here](./examples/backup-template/postgresql-logical-backup.yaml).
-
-##### For S3
-
-Here is a sample configuration for backing up data to S3-compatible storage:
+Create an `ObjectStore` in the namespace of the `Cluster`:
 
 ```yaml
-backup:
-  retentionPolicy: "30d" # Archive retention period
-  barmanObjectStore:
-    destinationPath: "s3://grafana-backup/backups" # Path to the directory
-    endpointURL: "https://s3.storage.foo.bar" # Endpoint of the S3 service
-    s3Credentials: #  Credentials to access the bucket
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: my-app-pgsql-backups
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://my-bucket/cnpg/<namespace>/my-app
+    endpointURL: https://s3.example.com
+    s3Credentials:
       accessKeyId:
-        name: s3-creds
-        key: accessKeyId
+        name: my-app-pgsql-backup-creds
+        key: ACCESS_KEY_ID
       secretAccessKey:
-        name: s3-creds
-        key: secretAccessKey
+        name: my-app-pgsql-backup-creds
+        key: ACCESS_SECRET_KEY
     wal:
-      compression: gzip # WAL compression is enabled
+      compression: gzip
 ```
 
-If you want to use `IAM` role then in the `spec` section you need to
-add the `ServiceAccountTemplate` like -
+Point the `Cluster` at it:
 
 ```yaml
-serviceAccountTemplate:
+spec:
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: my-app-pgsql-backups
+        serverName: revision-0
+```
+
+And schedule the base backups:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: my-app-pgsql
+spec:
+  cluster:
+    name: my-app-pgsql
+  schedule: "0 0 0 * * *"
+  immediate: true   # take the first backup now
+  backupOwnerReference: self
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+```
+
+On EKS you can use an IAM role instead of keys. Replace the two key references with `inheritFromIAMRole: true` and
+annotate the service account in the `Cluster`:
+
+```yaml
+spec:
+  serviceAccountTemplate:
     metadata:
       annotations:
-        eks.amazonaws.com/role-arn: arn:[...]
-backup:
-  retentionPolicy: "30d" # Archive retention period
-  barmanObjectStore:
-    destinationPath: "s3://grafana-backup/backups" # Path to the directory
-    endpointURL: "https://s3.storage.foo.bar" # Endpoint of the S3 service
-    wal:
-      compression: gzip # WAL compression is enabled
+        eks.amazonaws.com/role-arn: arn:aws:iam::<account-id>:role/<role>
 ```
 
-##### For Azure blob storage
+For Azure Blob Storage, use this `configuration`. `kubeaid-addons` can't render Azure credentials for physical backups,
+so there you have to add the `ObjectStore` yourself.
 
 ```yaml
-backup:
-  retentionPolicy: "30d" # Archive retention period
-  barmanObjectStore:
-    destinationPath: "s3://grafana-backup/backups" # Path to the directory
-    endpointURL: "https://s3.storage.foo.bar" # Endpoint of the S3 service
+  configuration:
+    destinationPath: https://<storage-account>.blob.core.windows.net/<container>/cnpg/<namespace>/my-app
     azureCredentials:
-        connectionString:
-          name: azure-creds
-          key: AZURE_CONNECTION_STRING
-        storageAccount:
-          name: azure-creds
-          key: AZURE_STORAGE_ACCOUNT
-        storageKey:
-          name: azure-creds
-          key: AZURE_STORAGE_KEY
-        storageSasToken:
-          name: azure-creds
-          key: AZURE_STORAGE_SAS_TOKEN
+      storageAccount:
+        name: azure-creds
+        key: AZURE_STORAGE_ACCOUNT
+      storageKey:
+        name: azure-creds
+        key: AZURE_STORAGE_KEY
     wal:
-      compression: gzip # WAL compression is enabled
+      compression: gzip
 ```
 
-Note: -
+A connection string, a SAS token and a managed identity work too, see
+[object store providers](https://cloudnative-pg.io/plugin-barman-cloud/docs/object_stores/). That page also has the fix
+for S3-compatible stores that fail with `x-amz-content-sha256`.
 
-CloudNativePG will save WAL files to the storage every 5 minutes once it is connected.
-The Backup resource allows you to perform a full backup manually.
-As the name suggests,the ScheduledBackup resource is for scheduled backups
-
-```yaml
----
-apiVersion: postgresql.cnpg.io/v1
-kind: ScheduledBackup
-metadata:
-  name: grafana-pg-backup # Name of the backup
-spec:
-  immediate: true # Backup starts immediately after ScheduledBackup has been created
-  schedule: "0 0 0 * * *"
-  cluster:
-    name: grafana-pg # Cluster name
-```
-
-#### Recovery
-
-Incase unthinkable happens and data is lost.Then don't worry
-you can recover your data,there are two scenarios which you can look at
-
-##### Recovery from cluster backup
-
-If your cluster still has the backup resource - then you can recover
-that easily by adding the below in your cloudnative cluster resource `spec` section
-
-```yaml
-bootstrap:
-    recovery:
-      backup:
-        name: $backup-name # backup is the name which you stated in scheduled backup above
-```
-
-##### Recovery from S3 bucket or Azure blob storage
-
-### Disaster Recovery: Restoring from S3 Object Store
-
-If your entire CloudNativePG cluster resource or namespace is deleted, you can recover your data from the external S3 bucket (or Azure Blob storage). 
-
-#### ⚠️ Critical Pre-checks
-
-* **Postgres Version:** The `imageName` in your recovery manifest **must** match the major version of the backup (e.g., if the backup is from PG 15, you cannot use a PG 16+ image).
-* **Initial Bootstrap Only:** Recovery configuration must be present in the **very first** `kubectl apply`. You cannot spin up a fresh DB and enable recovery later.
-* **Unique Server Name:** You must change the `metadata.name` of the cluster or use a new `backup.barmanObjectStore.serverName`. If the folder already exists in S3, the operator will fail with an "Expected empty archive" error.
-
----
-
-#### Recovery Steps
-
-1.  **Prepare the Manifest:** Do not sync from ArgoCD initially if it contains a "fresh" DB config. Prepare a manifest following the example below, ensuring the `database` and `owner` names match what was in the original DB.
-2.  **Manual Apply:** Apply the recovery manifest using `kubectl apply -f recovery-cluster.yaml`.
-3.  **Monitor Progress:** A "full-recovery" pod will spin up. Monitor the logs to see the download progress:
-    ```bash
-    kubectl logs -f <cluster-name>-1-full-recovery
-    ```
-4.  **Finalize Sync:** Once the recovery pod completes and the standard Postgres pods are in a `Ready` state, you can sync your application in ArgoCD to match the new state.
-
----
-
-#### Recovery Manifest Example (S3)
-
-```yaml
-apiVersion: postgresql.cnpg.io/v1
-kind: Cluster
-metadata:
-  name: oncall-pgsql-v2  # Use a new name for the restored cluster
-spec:
-  # 1. Image version MUST match the backup version
-  imageName: ghcr.io/cloudnative-pg/postgresql:15 
-
-  instances: 2
-
-  bootstrap:
-    recovery:
-      # 2. Points to the 'name' defined in externalClusters below
-      source: oncall-pgsql-old
-      # 3. Must match the owner/db name within the restored data
-      database: oncall 
-      owner: oncall
-
-  externalClusters:
-    - name: oncall-pgsql-old
-      barmanObjectStore:
-        destinationPath: s3://your-backup-bucket-name
-        endpointURL: [https://s3.your-provider.com](https://s3.your-provider.com)
-        s3Credentials:
-          accessKeyId:
-            name: backup-creds
-            key: ACCESS_KEY_ID
-          secretAccessKey:
-            name: backup-creds
-            key: ACCESS_SECRET_KEY
-        wal:
-          maxParallel: 8
-
-  backup:
-    barmanObjectStore:
-      destinationPath: s3://your-backup-bucket-name
-      endpointURL: [https://s3.your-provider.com](https://s3.your-provider.com)
-      # 4. Use a NEW serverName to avoid "Expected empty archive" errors
-      serverName: oncall-pgsql-v2 
-      s3Credentials:
-        accessKeyId:
-          name: backup-creds
-          key: ACCESS_KEY_ID
-        secretAccessKey:
-          name: backup-creds
-          key: ACCESS_SECRET_KEY
-```
-### Recovery From azure blob storage
-
-```yaml
-bootstrap:
-    recovery:
-      source: your-original-cluster-name
-  externalClusters:
-    - name: your-original-cluster-name
-      barmanObjectStore:
-      destinationPath: your s3 backup path
-      endpointURL: your s3 endpoint
-      azureCredentials:
-        connectionString:
-          name: azure-creds
-          key: AZURE_CONNECTION_STRING
-        storageAccount:
-          name: azure-creds
-          key: AZURE_STORAGE_ACCOUNT
-        storageKey:
-          name: azure-creds
-          key: AZURE_STORAGE_KEY
-        storageSasToken:
-          name: azure-creds
-          key: AZURE_STORAGE_SAS_TOKEN
-        wal:
-          maxParallel: 8
-```
-
-###### Using Restore Script
-
-The [restore script](./bin/restore.sh) can run in two modes:
-
-- **interactive mode** (default): it asks you for the required input values such as storage provider, credentials, backup file path, and database details.
-- **non-interactive mode**: you must set all required environment variables before running the script. If any required variable is missing, the script will fail at validation.
-
-Set `RESTORE_MODE=non-interactive` to run in non-interactive mode.
-
-###### Example command for non-interactive mode:
+### Check the backups
 
 ```bash
-RESTORE_MODE=non-interactive \
-STORAGE_PROVIDER=s3 \
-AWS_ACCESS_KEY_ID=your_access_key \
-AWS_SECRET_ACCESS_KEY=your_secret_key \
-LOGICAL_BACKUP_S3_BUCKET=your_bucket_name \
-BACKUP_FILE_PATH=path/to/backup.sql.gz \
-LOGICAL_BACKUP_S3_ENDPOINT=https://s3.your-endpoint.com \
-DB_NAME=your_db \
-DB_USER=your_db_user \
-DB_PASS=your_db_password \
-DB_HOST=your_db_host \
-DB_PORT=5432 \
-./restore_script.sh
+kubectl -n <namespace> get backups.postgresql.cnpg.io
+kubectl -n <namespace> exec <cluster>-1 -c postgres -- psql -U postgres -c 'SELECT * FROM pg_stat_archiver;'
 ```
 
----
+A backup is good when its phase is `completed`. `last_archived_time` should move forward, at least every five minutes
+on a database that is written to, and `failed_count` should not grow. In the bucket, `revision-0/` holds `base/` and `wals/`.
 
-###### Required Environment Variables
+A backup you have never restored is not proven. [cnpg-drill](https://github.com/danielgaskins/cnpg-drill) is a
+third-party script for a restore test with the plugin. Run it in a separate test cluster with its own database and
+backup, and check the restored data and the cleanup before you use it with production data.
 
-| Variable Name                  | Description                            | Required For           |
-|-------------------------------|------------------------------------|-----------------------|
-| `RESTORE_MODE`                 | Mode: `interactive` or `non-interactive` | Both                  |
-| `STORAGE_PROVIDER`             | Storage backend: `s3` or `azure`   | Both                  |
-| **S3 specifics:**              |                                    |                       |
-| `AWS_ACCESS_KEY_ID`            | AWS S3 access key ID                | S3                    |
-| `AWS_SECRET_ACCESS_KEY`        | AWS S3 secret access key            | S3                    |
-| `LOGICAL_BACKUP_S3_BUCKET`     | S3 bucket name                     | S3                    |
-| `BACKUP_FILE_PATH`             | Backup file path in bucket          | S3/Azure               |
-| `LOGICAL_BACKUP_S3_ENDPOINT`   | S3 service endpoint URL             | S3                    |
-| **Azure specifics:**           |                                    |                       |
-| `AZURE_STORAGE_ACCOUNT_NAME`   | Azure storage account name          | Azure                 |
-| `AZURE_STORAGE_ACCOUNT_KEY`    | Azure storage access key            | Azure                 |
-| `AZURE_STORAGE_CONTAINER_NAME` | Azure blob storage container name  | Azure                 |
-| `AZURE_STORAGE_BACKUP_PATH`    | Backup blob path                   | Azure                 |
-| **Database connection:**       |                                    |                       |
-| `DB_NAME`                     | Database name                      | Both                  |
-| `DB_USER`                     | Database username                  | Both                  |
-| `DB_PASS`                     | Database password                  | Both                  |
-| `DB_HOST`                     | Database host address              | Both                  |
-| `DB_PORT`                     | Database port                      | Both                  |
+### Triggering backups immediately
 
----
-
-
-#### Verify a plugin backup restore
-
-> **Note:** For an optional restore check using the Barman Cloud plugin, see
-> [cnpg-drill](https://github.com/danielgaskins/cnpg-drill). Start in a separate test
-> cluster with its own source database and backup, and check the restored data and
-> cleanup before using it with production data.
-
-#### Monitoring and Alerting
-
-CloudNativePG provides metrics that can be used to monitor backup health. This chart includes PrometheusRule resources for alerting on backup failures.
-
-##### Enabling Backup Monitoring Alerts
-
-To enable backup monitoring alerts, set the following in your values:
-
-```yaml
-cloudnative-pg:
-  monitoring:
-    podMonitorEnabled: true
-    prometheusRule:
-      enabled: true
-      # Optional: Add labels for Prometheus selection
-      labels:
-        prometheus: k8s
-      # Optional: Add labels to all alerts
-      alertLabels: {}
-      # Maximum age for last successful backup (default: 24 hours)
-      backupMaxAgeSeconds: 86400
-      # Maximum age for WAL archiving (default: 5 minutes)
-      walArchiveMaxAgeSeconds: 300
-      # Maximum age for first recoverability point (default: 30 days)
-      firstRecoverabilityPointMaxAgeSeconds: 2592000
-```
-
-##### Available Alerts
-
-| Alert Name | Severity | Description |
-|------------|----------|-------------|
-| `CNPGClusterNoRecentBackup` | critical | No successful backup in the last 24 hours (covers both stale and missing backups) |
-| `CNPGClusterWALArchivingStale` | warning | WAL archiving has not occurred within the configured threshold (default: 5 min) |
-| `CNPGClusterWALArchivingFailing` | warning | WAL archiving is actively failing |
-| `CNPGClusterLowRecoverability` | warning | Point-in-time recovery window is too old (default: > 7 days) |
-
-##### Metrics Used
-
-The alerts use the following CNPG metrics:
-
-- `cnpg_collector_last_available_backup_timestamp` - Timestamp of the last successful backup
-- `cnpg_collector_first_recoverability_point` - First point in time recovery is possible
-- `cnpg_pg_stat_archiver_seconds_since_last_archival` - Seconds since last WAL archival
-- `cnpg_pg_stat_archiver_failed_count` - Count of failed WAL archivals
-
-**Note:** Some of these metrics may be deprecated in newer CNPG versions (>= 1.26). Check the CNPG documentation for the latest metrics available in your version.
-
-#### Triggering Backups Immediately
-
-Unlike traditional CronJobs, CNPG ScheduledBackups cannot be triggered on-demand directly. The workaround is:
-
-1. Delete the existing ScheduledBackup CR
-2. Recreate it with `immediate: true`:
-
-```yaml
-apiVersion: postgresql.cnpg.io/v1
-kind: ScheduledBackup
-metadata:
-  name: my-backup
-spec:
-  immediate: true  # This triggers a backup immediately upon creation
-  schedule: "0 0 0 * * *"
-  cluster:
-    name: my-cluster
-```
-
-Alternatively, you can create a one-off Backup CR:
+A `ScheduledBackup` can't be triggered by hand. Create a one-off `Backup`:
 
 ```yaml
 apiVersion: postgresql.cnpg.io/v1
 kind: Backup
 metadata:
-  name: manual-backup
+  name: my-app-manual-1
+  namespace: <namespace>
 spec:
   cluster:
-    name: my-cluster
+    name: my-app-pgsql
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
 ```
 
-#### Docs and External References
+### Restore a physical backup
 
-- https://www.enterprisedb.com/blog/current-state-major-postgresql-upgrades-cloudnativepg-kubernetes
-- https://cloudnative-pg.io/documentation/current/monitoring/
-- https://cloudnative-pg.io/documentation/current/backup/
+CNPG does not restore into a running cluster. It creates a new `Cluster` from the backup, and it reads the `bootstrap`
+section only at that moment. So:
+
+- the recovery settings must be there the first time the `Cluster` is applied. You can't start an empty database and
+  turn on recovery later.
+- the PostgreSQL major version must be the same as in the backup.
+- the new cluster needs a new backup folder. If the folder already has WAL files, the cluster stops with
+  `WAL archive check failed ... Expected empty archive`. In `kubeaid-addons` you get a new folder by raising
+  `revision`.
+
+> [!CAUTION]
+> Restoring under the same name means deleting the old `Cluster`, which deletes its volumes too. Before you do, check
+> that the bucket has a base backup and WAL files for the time you want. If the old volumes still have data you may need,
+> restore under another name in a test namespace first.
+
+With `kubeaid-addons`:
+
+1. Turn off auto-sync for the app and scale the application down, so nothing writes to the database.
+2. Commit the recovery settings. Here the backups are in `revision-0`, and the restored cluster writes to `revision-1`:
+
+   ```yaml
+   global:
+     postgresql:
+       imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie  # same major as the backup
+       revision: 1
+       recover:
+         enabled: true
+         revision: 0
+         # targetTime: "2026-12-23T10:00:00Z"   # leave out to replay everything
+   ```
+
+   `database` and `owner` must be the same as in the old cluster.
+
+3. If the old `Cluster` still exists, delete it:
+
+   ```bash
+   kubectl -n <namespace> delete clusters.postgresql.cnpg.io my-app-pgsql
+   ```
+
+4. In Argo CD, sync only the `Cluster`, the `ObjectStore` and the `ScheduledBackup`. If the namespace is gone too,
+   restore the backup credentials Secret first.
+5. Follow the restore. It runs in an init container of the first pod:
+
+   ```bash
+   kubectl -n <namespace> get clusters.postgresql.cnpg.io my-app-pgsql -w
+   kubectl -n <namespace> logs -f my-app-pgsql-1 -c bootstrap-instance
+   ```
+
+   Operators older than 1.31 use a separate job instead. Its pod has `full-recovery` in its name.
+
+6. When the cluster is `Cluster in healthy state`, check the data, then sync the rest of the app. The operator creates
+   a new password in `my-app-pgsql-app`, unless you use `existingSecret`, so restart pods that still have the old one.
+7. [Take a backup now](#triggering-backups-immediately). The new folder is empty until the next scheduled one.
+
+You can leave `recover` in the values: CNPG ignores it for a cluster that exists. For the next restore, raise both
+revisions.
+
+Without `kubeaid-addons`, this is the manifest. It uses the `ObjectStore` from above and a new `serverName`:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: my-app-pgsql
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie  # same major as the backup
+  instances: 2
+  storage:
+    size: 20Gi                 # at least as large as the original
+  bootstrap:
+    recovery:
+      source: old-cluster
+      database: my-app         # as in the original database
+      owner: my-app
+  externalClusters:
+    - name: old-cluster
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: my-app-pgsql-backups
+          serverName: revision-0   # read from here
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: my-app-pgsql-backups
+        serverName: revision-1     # write to here
+```
+
+If the original cluster never set `serverName`, its folder is the name of the old `Cluster`.
+
+[`examples/pg-restore.yaml`](./examples/pg-restore.yaml) shows the same restore with the old `barmanObjectStore`
+syntax. Use it only with an operator older than 1.32 and backups you haven't moved to the plugin.
+
+To rebuild a whole cluster, databases included, see
+[recovering a cluster](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/rebuild-a-cluster.md) in ClusterAid.
+
+### Logical backups
+
+```yaml
+global:
+  postgresql:
+    logicalbackup:
+      enabled: true
+      schedule: "30 0 * * *"        # a CronJob schedule: five fields
+      usePgDump: true
+      pgversion: "18"               # the PostgreSQL major of the cluster
+      provider: s3                  # or az
+      s3bucket: my-bucket
+      s3endpoint: https://s3.example.com
+      s3region: eu-west-1
+      retention: "30 days"
+```
+
+- `usePgDump: true` runs `pg_dump` for `database`, as `owner`. The app's chart sets both, and `instanceName`. Don't change
+  them: the `Cluster` was created with these names. The default, `pg_dumpall`, dumps every database and the roles, and
+  needs a superuser. CNPG gives the application user no superuser rights.
+- Set `pgversion`. It defaults to 16, and `pg_dump` refuses to dump a server newer than itself.
+- For `s3`, put `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the Secret `<instanceName>-postgres-pod-env`, or set
+  `enableKube2IAMIntegration: true` and give the role in `podAnnotations`.
+- For `az`, put `LOGICAL_BACKUP_AZURE_STORAGE_ACCOUNT_KEY` in the same Secret and set `storeageaccount` (the key is
+  spelled that way) and `azurecontainer`. `retention` only works for S3.
+- The dumps go to `<bucket>/cnpg/<namespace>/<instanceName>/logical_backups/`. Leave `s3bucketscopesuffix` out: it
+  changes that folder. If your values still set it, see
+  [how to move to the new folders](../kubeaid-addons/README.md#upgrading-from-a-chart-older-than-190).
+
+Run one now:
+
+```bash
+kubectl -n <namespace> create job --from=cronjob/<instanceName>-pgsql-logical-backup manual-dump
+```
+
+[`examples/backup-template/postgresql-logical-backup.yaml`](./examples/backup-template/postgresql-logical-backup.yaml)
+is a copy of the CronJob for charts that don't use `kubeaid-addons`. If a dump fails with `out of shared memory`, see
+the [FAQ](./FAQ.md).
+
+### Restore a logical backup
+
+> [!WARNING]
+> A restore runs against the database you name, straight away. Rows that already exist can fail or be duplicated. Scale
+> the application down first and restore into an empty database.
+
+Forward the database port to your machine and get the password:
+
+```bash
+kubectl -n <namespace> port-forward svc/my-app-pgsql-rw 5432   # leave it running
+kubectl -n <namespace> get secret my-app-pgsql-app -o jsonpath='{.data.password}' | base64 -d
+```
+
+A file that ends in `.dump.gz` was made with `usePgDump: true`. Download it, then:
+
+```bash
+gunzip <timestamp>.dump.gz
+pg_restore --no-owner -h localhost -U my-app -d my-app <timestamp>.dump
+```
+
+A file that ends in `.sql.gz` was made by `pg_dumpall`. [`bin/restore.sh`](./bin/restore.sh) downloads it and pipes it
+into `psql`. It needs `psql`, `gunzip`, and `aws` for S3 or `az` for Azure. A `pg_dumpall` file also creates the roles
+and the databases, so it restores all of them, whatever `DB_NAME` you connect to.
+
+Started without variables, the script asks for everything. To run it without questions:
+
+```bash
+RESTORE_MODE=non-interactive \
+STORAGE_PROVIDER=s3 \
+AWS_ACCESS_KEY_ID=<access-key> \
+AWS_SECRET_ACCESS_KEY=<secret-key> \
+LOGICAL_BACKUP_S3_BUCKET=my-bucket \
+LOGICAL_BACKUP_S3_ENDPOINT=https://s3.example.com \
+BACKUP_FILE_PATH=cnpg/<namespace>/my-app/logical_backups/<timestamp>.sql.gz \
+DB_HOST=localhost \
+DB_PORT=5432 \
+DB_NAME=my-app \
+DB_USER=my-app \
+DB_PASS=<password> \
+./bin/restore.sh
+```
+
+For Azure, set `STORAGE_PROVIDER=azure` and replace the storage variables with `AZURE_STORAGE_ACCOUNT_NAME`,
+`AZURE_STORAGE_ACCOUNT_KEY`, `AZURE_STORAGE_CONTAINER_NAME` and `AZURE_STORAGE_BACKUP_PATH`.
+
+Read the output to the end. The script doesn't stop at the first SQL error, and its exit code is 0 even when statements
+or the download failed. Compare row counts before you start the application.
+
+## Backup alerts
+
+```yaml
+cloudnative-pg:
+  monitoring:
+    prometheusRule:
+      enabled: true
+      labels: {}                        # extra labels, if your Prometheus selects rules by label
+      alertLabels: {}                   # extra labels on every alert
+      backupMaxAgeSeconds: 86400        # 24 hours
+      walArchiveMaxAgeSeconds: 300      # 5 minutes
+      firstRecoverabilityPointMaxAgeSeconds: 2592000  # 30 days
+```
+
+ClusterAid turns them on.
+
+| Alert | Severity | Fires when |
+|---|---|---|
+| `CNPGClusterNoRecentBackup` | critical | The last good base backup is older than `backupMaxAgeSeconds`, or there is none |
+| `CNPGClusterWALArchivingStale` | warning | WAL files wait to be archived and none was archived for `walArchiveMaxAgeSeconds` |
+| `CNPGClusterWALArchivingFailing` | warning | The count of failed archive attempts goes up |
+| `CNPGClusterLowRecoverability` | warning | The oldest point you can restore to is older than `firstRecoverabilityPointMaxAgeSeconds`, so old backups are not being removed |
+
+- Backups run once a day, so with `backupMaxAgeSeconds: 86400` a backup that takes a few minutes longer than the day
+  before can fire the first alert. Raise it a little, for example to 90000.
+- Barman keeps one base backup from before the retention window, so the oldest restore point is always a bit older than
+  `retentionPolicy`. With `30d`, set `firstRecoverabilityPointMaxAgeSeconds` to more than 30 days, for example 2764800
+  (32 days), or the last alert never clears.
+- `CNPGClusterNoRecentBackup` and `CNPGClusterLowRecoverability` read the plugin's metrics
+  (`barman_cloud_cloudnative_pg_io_*`). Clusters that back up with the old `barmanObjectStore` don't have them, so
+  those two alerts stay silent there. The WAL alerts work for both.
+
+## More
+
+- [Migrating from the Zalando operator](./zalando-to-cnpg-migration.md)
+- [FAQ](./FAQ.md)
+- [CNPG documentation](https://cloudnative-pg.io/docs/current/), and its
+  [`cnpg` plugin for kubectl](https://cloudnative-pg.io/docs/current/kubectl-plugin/)
+- [Major PostgreSQL upgrades with CNPG](https://www.enterprisedb.com/blog/current-state-major-postgresql-upgrades-cloudnativepg-kubernetes)
