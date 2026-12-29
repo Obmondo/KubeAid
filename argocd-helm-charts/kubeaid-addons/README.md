@@ -216,6 +216,26 @@ backups.
 The chart sets the folder for dumps. For point-in-time backups, set it yourself:
 `global.postgresql.backups.destinationPath: s3://<bucket>/cnpg/<namespace>/<instanceName>`. The chart adds `revision-N`.
 
+### Why the namespace is in the path
+
+Kubernetes keeps an instance name unique only within its namespace, so two apps can both call their database `mariadb`.
+Without the namespace, both would write to `mariadb/mariadb/`. In a shared folder:
+
+- **A restore can load the wrong data.** A dump's file name has a time but not the app, so the newest dump may belong to
+  the other app.
+- **Cleanup can delete the other app's dumps.** It removes old files by age, whoever wrote them.
+- **A failed backup can go unnoticed.** The backup exporter sees the other app's fresh dump and raises no alert.
+- **`clusteraid cluster recover` won't restore the dumps,** because it can't tell whose they are.
+
+The engine, namespace and instance name together are unique in a cluster, and the chart fills in the namespace itself.
+
+What it doesn't solve:
+
+- **Moving an app to another namespace changes its folder.** Its old dumps stay in the old one.
+- **Clusters are not kept apart.** That still takes one bucket per cluster.
+
+If your instance names are already unique in the bucket, you can keep your old folders.
+
 ### Upgrading from a chart older than 1.9.0
 
 Older versions had other default folders. If you already have dumps and didn't set a folder, set the old one before
