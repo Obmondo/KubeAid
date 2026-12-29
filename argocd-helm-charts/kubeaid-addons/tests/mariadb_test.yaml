@@ -215,10 +215,22 @@ tests:
             app.kubernetes.io/part-of: app-mariadb
       - equal:
           path: spec.storage.s3.prefix
-          value: mariadb/app-mariadb
+          value: mariadb/app/app-mariadb/logical_backups
       - equal:
           path: spec.storage.s3.tls.enabled
           value: false
+
+  - it: keeps an explicit backup folder
+    template: charts/mariadb/templates/mariadb-backup.yaml
+    documentSelector:
+      path: metadata.name
+      value: app-mariadb-backup
+    set:
+      global.mariadb.backup.s3.prefix: mariadb/app-mariadb
+    asserts:
+      - equal:
+          path: spec.storage.s3.prefix
+          value: mariadb/app-mariadb
 
   - it: backs up an instance this chart does not create
     template: charts/mariadb/templates/mariadb-backup.yaml

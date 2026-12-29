@@ -1,0 +1,62 @@
+suite: mongodb logical backup
+release:
+  name: test
+  namespace: app
+templates:
+  - charts/mongodb/templates/mongodb-backup-cronjob.yaml
+set:
+  global.mongodb.instanceName: orders-mongodb
+  global.mongodb.logicalbackup.enabled: true
+  global.mongodb.logicalbackup.provider: s3
+  global.mongodb.logicalbackup.s3bucket: my-backups
+  global.mongodb.logicalbackup.secretName: orders-mongodb-backup
+  global.mongodb.logicalbackup.awsAccessKeyIdSecretName: orders-mongodb-backup
+tests:
+  - it: gives each instance a folder of its own
+    set:
+      global.mongodb.instances:
+        - instanceName: reports-mongodb
+          logicalbackup:
+            enabled: true
+            provider: s3
+            s3bucket: my-backups
+            secretName: reports-mongodb-backup
+            awsAccessKeyIdSecretName: reports-mongodb-backup
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: S3_PATH, value: mongodb/app/orders-mongodb/logical_backups}
+        documentSelector:
+          path: metadata.name
+          value: orders-mongodb-backup
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: S3_PATH, value: mongodb/app/reports-mongodb/logical_backups}
+        documentSelector:
+          path: metadata.name
+          value: reports-mongodb-backup
+
+  - it: gives each instance a folder on Azure too
+    set:
+      global.mongodb.logicalbackup.provider: az
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: AZ_BACKUP_PATH, value: mongodb/app/orders-mongodb/logical_backups}
+
+  - it: keeps an explicit folder
+    set:
+      global.mongodb.logicalbackup.s3backuppath: dumps/orders
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: S3_PATH, value: dumps/orders}
+
+  - it: keeps an explicit folder on Azure
+    set:
+      global.mongodb.logicalbackup.provider: az
+      global.mongodb.logicalbackup.azbackuppath: mongodb-backup/graylog-mongodb
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: AZ_BACKUP_PATH, value: mongodb-backup/graylog-mongodb}

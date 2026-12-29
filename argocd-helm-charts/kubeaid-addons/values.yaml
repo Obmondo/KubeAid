@@ -148,13 +148,14 @@ global:
       # -- Enable scheduled backups (daily at midnight, 30d retention).
       enabled: false
       # cloud: aws          # "aws" or "azure"
-      # destinationPath: "" # e.g. s3://my-bucket/postgres
+      # destinationPath: "" # s3://<bucket>/cnpg/<namespace>/<instanceName>, one per database
       # endpointURL: ""     # object store endpoint
       # secretName: ""      # Kubernetes Secret holding cloud credentials
 
     # -- Logical backup configuration that uses ghcr.io/obmondo/postgres-logical-backup.
     # Dumps are written to <bucket>/cnpg/<s3bucketscopesuffix>/logical_backups/.
-    # The suffix defaults to instanceName, so each database has its own folder.
+    # The suffix defaults to <namespace>/<instanceName>, so each database has its
+    # own folder. See "Backup folders" in the README before changing it.
     #
     # The job dumps the app's database with pg_dump, as its owner. The owner may
     # not read the roles, which pg_dumpall needs. To dump every database and the
@@ -309,7 +310,8 @@ global:
       # secretName: ""               # holds MONGO_URI, MONGO_COMPLETE, and (s3) AWS_SECRET_ACCESS_KEY / (az) AZURE_*
       # awsAccessKeyIdSecretName: "" # (s3) secret holding AWS_ACCESS_KEY_ID
       # s3bucket: ""
-      # s3backuppath: ""             # S3_PATH prefix within the bucket
+      # s3backuppath: ""             # (s3) default mongodb/<namespace>/<instanceName>/logical_backups
+      # azbackuppath: ""             # (az) same default; no slash at the start or end of either
       # s3endpoint: ""               # custom endpoint (e.g. in-cluster s3proxy)
       # s3region: us-east-1
       # useiamrole: false
@@ -448,7 +450,7 @@ global:
       #   bucket: ""
       #   endpoint: ""              # host[:port], no scheme
       #   region: ""
-      #   prefix: ""                # default mariadb/<instanceName>
+      #   prefix: ""                # default mariadb/<namespace>/<instanceName>/logical_backups
       #   tls:
       #     enabled: true
       #   credentialsSecret: ""     # keys AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
