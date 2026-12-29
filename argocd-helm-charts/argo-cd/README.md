@@ -36,8 +36,8 @@ the rest from Git:
 helm template k8s/<cluster>/argocd-apps --show-only templates/root.yaml | kubectl apply -f -
 ```
 
-After that, change the values in Git instead of running `helm upgrade`. Argo CD reports changes made any other way as drift, see
-[GitOps drift detection](../../docs/kubeaid/gitops-drift-detection.md).
+After that, change the values in Git instead of running `helm upgrade`. Argo CD reports changes made any other way as
+drift, see [GitOps drift detection](../../docs/kubeaid/gitops-drift-detection.md).
 
 > [!WARNING]
 > Don't sync the `argocd` Application with **Force** or **Replace**. That can stop Argo CD in the middle of its own
@@ -46,15 +46,16 @@ After that, change the values in Git instead of running `helm upgrade`. Argo CD 
 ## Configuration
 
 Upstream values go under `argo-cd:`, in `k8s/<cluster>/argocd-apps/values-argocd.yaml`.
-[`examples/helmfile.yaml`](examples/helmfile.yaml) adds a Helmfile plugin. Don't start from `examples/basic_values.yaml`:
-it uses keys that the upstream chart no longer has, so its login, RBAC and repository settings do nothing.
+[`examples/helmfile.yaml`](examples/helmfile.yaml) adds a Helmfile plugin. Don't start from
+`examples/basic_values.yaml`: it uses keys that the upstream chart no longer has, so its login, RBAC and repository
+settings do nothing.
 
 ### Log in with Keycloak
 
 Create the client as described in the
 [Argo CD guide for Keycloak](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/keycloak/), in the
-realm your users are in, not in `master`. The [`ArgoCDClient`](../crossplane-compositions/README.md#application-clients) composite
-API can create it for you. Then add:
+realm your users are in, not in `master`. The
+[`ArgoCDClient`](../crossplane-compositions/README.md#application-clients) composite API can create it for you. Then add:
 
 ```yaml
 argo-cd:
@@ -74,40 +75,59 @@ argo-cd:
       scopes: '[groups, email]'
 ```
 
-`$oidc.keycloak.clientSecret` is a key in the Secret `argocd-secret`. The group names in `policy.csv` are Keycloak
-groups. To make someone an admin, add the user to that group in Keycloak.
+`$oidc.keycloak.clientSecret` is a key in the Secret `argocd-secret`. Add it there, unless the
+[Secret is in Git](#manage-argocd-secret-in-git):
+
+```sh
+kubectl -n argocd patch secret argocd-secret \
+  -p '{"stringData": {"oidc.keycloak.clientSecret": "<client-secret>"}}'
+```
+
+The group names in `policy.csv` are Keycloak groups. To make someone an admin, add the user to that group in Keycloak.
 
 If a login works but shows no Applications, check that `argocd-secret` has the key `oidc.keycloak.clientSecret`, that
 the user is in the group, and that the group name matches `policy.csv` exactly.
 
 ### Manage `argocd-secret` in Git
 
-The chart creates `argocd-secret` by default, and Argo CD generates the admin password on first start. To keep the
-Secret in Git as a SealedSecret instead, tell the chart not to create it:
+The chart creates `argocd-secret` empty. Argo CD adds the admin password and the key that signs its tokens, and you add
+the OIDC client secret. To keep all of it in Git, turn the running Secret into a SealedSecret.
 
-```yaml
-argo-cd:
-  configs:
-    secret:
-      createSecret: false
-```
+> [!CAUTION]
+> Keep this order. If you set `createSecret: false` first, a sync with **Prune** deletes the Secret. Don't make up a new
+> `server.secretkey` either: it ends all sessions and API tokens, the one of KubeAid Agent included.
 
-Then create the SealedSecret in `k8s/<cluster>/sealed-secrets/argocd/`:
+1. Allow the sealed-secrets controller to take over the Secret, and seal the values it has now:
 
-```sh
-kubectl create secret generic argocd-secret --namespace argocd --dry-run=client \
-  --from-literal=admin.password='<bcrypt-hash>' \
-  --from-literal=admin.passwordMtime="$(date -u +%FT%TZ)" \
-  --from-literal=server.secretkey='<random-string>' \
-  --output=yaml \
-| kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets -o yaml \
-> argocd-secret.yaml
-```
+   ```sh
+   kubectl -n argocd annotate secret argocd-secret sealedsecrets.bitnami.com/managed=true
 
-`argocd account bcrypt --password '<password>'` prints the hash. If Argo CD is down, apply the file with
-`kubectl apply -f argocd-secret.yaml`, restart the server as in
-[Reset the admin password](#reset-the-admin-password), and sync the sealed-secrets Application once Argo CD is back.
-Add a key to an existing file with `kubeseal --merge-into`.
+   kubectl -n argocd get secret argocd-secret -o json |
+     jq '{apiVersion, kind, type, data, metadata: {name: "argocd-secret", namespace: "argocd",
+       labels: {"app.kubernetes.io/part-of": "argocd"}}}' |
+     kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets -o yaml \
+       > argocd-secret.yaml
+   ```
+
+2. Commit the file in `k8s/<cluster>/sealed-secrets/argocd/`, and sync the `secrets` Application. Go on when `SYNCED` is
+   `True`:
+
+   ```sh
+   kubectl -n argocd get sealedsecret argocd-secret
+   ```
+
+3. Tell the chart not to create the Secret any more, and sync the `argocd` Application:
+
+   ```yaml
+   argo-cd:
+     configs:
+       secret:
+         createSecret: false
+   ```
+
+To add or change a key later, use
+[`kubeseal --merge-into`](../sealed-secrets/README.md#encrypt-only-part-of-a-file). If Argo CD is down, apply the file
+with `kubectl apply -f argocd-secret.yaml`.
 
 ### Add a Git repository
 
@@ -127,7 +147,7 @@ kubectl create secret generic <repo-name> --namespace argocd --dry-run=client \
 > <repo-name>.yaml
 ```
 
-Commit it and sync the sealed-secrets Application. Under **Settings > Repositories** the connection status should be
+Commit it and sync the `secrets` Application. Under **Settings > Repositories** the connection status should be
 `Successful`.
 
 ### Create an API token
@@ -206,21 +226,29 @@ Check that the image is the only difference:
 argocd app diff <app-name>
 ```
 
-Fix it with one annotation on the Application that owns the rewritten workloads, in the cluster's
-`argocd-apps/templates/` directory in kubeaid-config:
+Fix it on the Application that owns the rewritten workloads, in the cluster's `argocd-apps/templates/` directory in
+kubeaid-config:
 
 ```yaml
 metadata:
   annotations:
     argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
+spec:
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
 ```
 
 `ServerSideDiff=true` makes Argo CD ask the API server, in a dry run, what the object would look like after
 applying. `IncludeMutationWebhook=true` lets the Kyverno policy take part in that dry run, so Argo CD expects
 the rewritten image and shows `Synced`.
 
-The annotation is per Application. Each Application whose images a policy rewrites needs it, and so does a new one. It
-doesn't go on the `kyverno` Application or in a chart's `values.yaml`.
+Use `ServerSideApply=true` with it. The server-side diff relies on `managedFields`, and with a client-side apply a field
+that you remove from Git can go undetected ([argo-cd#25205](https://github.com/argoproj/argo-cd/issues/25205)).
+
+The settings are per Application. Each Application whose images a policy rewrites needs them, and so does a new one.
+They don't go on the `kyverno` Application or in a chart's `values.yaml`. The
+[Kyverno page](../kyverno/README.md#argo-cd-outofsync-with-mutating-image-policies) says which policies do this.
 
 Only the proxy prefix is ignored. When the image tag changes in Git, the Application shows `OutOfSync` until that change
 is synced.

@@ -73,11 +73,14 @@ gets `Synced`.
      "oidc_verify_cert": "true",
      "oidc_auto_onboard": "true",
      "oidc_user_claim": "email",
+     "oidc_groups_claim": "groups",
      "oidc_admin_group": "harborAdmins"
    }
    ```
 
-   Create the group `harborAdmins` in Keycloak. Its members are administrators in Harbor.
+   Create the group `harborAdmins` in Keycloak. Its members are administrators in Harbor, if the ID token has their
+   groups: give the Keycloak client a mapper **Group Membership** with **Token Claim Name** `groups`,
+   **Full group path** off and **Add to ID token** on. Without `oidc_groups_claim`, Harbor ignores the group.
 
 5. [Seal both Secrets](../sealed-secrets/README.md), commit them, and delete the files `htpasswd`, `tls.key` and
    `oidc.json`.
@@ -173,8 +176,8 @@ kubectl -n harbor get clusters.postgresql.cnpg.io
 docker login harbor.example.com
 ```
 
-[harbor-cli](https://github.com/goharbor/harbor-cli) manages Harbor from the command line, which helps when the UI doesn't
-work.
+[harbor-cli](https://github.com/goharbor/harbor-cli) manages Harbor from the command line, which helps when the UI
+doesn't work.
 
 ## Free up space
 
@@ -193,8 +196,8 @@ The **History** tab shows the last runs and their logs. More in
 Nothing is backed up by default. A working restore needs three things from about the same time:
 
 - the database: turn on `global.postgresql.logicalbackup` or `global.postgresql.backups`, see
-  [CloudNativePG](../cloudnative-pg/readme.md). For `logicalbackup`, set `usePgDump: true` and `pgversion`, otherwise the
-  dump fails. For `backups`, set `schedule` too. It has six fields, the first is
+  [CloudNativePG](../cloudnative-pg/readme.md). For `logicalbackup`, set `pgversion` to the PostgreSQL major of the
+  cluster, otherwise the dump fails. For `backups`, set `schedule` too. It has six fields, the first is
   seconds, so `0 0 2 * * *` is 02:00. The chart's own value runs every hour
 - the images: they're on the registry volume, which only a volume backup such as [Velero](../velero/README.md) covers,
   or in the object storage you configured
