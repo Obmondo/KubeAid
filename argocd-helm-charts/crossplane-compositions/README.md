@@ -1,10 +1,11 @@
 # Crossplane compositions
 
 This chart installs the Crossplane providers KubeAid supports and the composite APIs built on them. A composite API is a
-CompositeResourceDefinition (XRD) with a [Composition](https://docs.crossplane.io/latest/concepts/compositions/) behind
-it. You write one small [composite resource](https://docs.crossplane.io/latest/concepts/composite-resources/) (XR), and
-Crossplane creates the managed resources it expands to: a Keycloak client for Grafana, the Azure identities for Velero,
-the Keycloak side of NetBird.
+CompositeResourceDefinition (XRD) with a
+[Composition](https://docs.crossplane.io/latest/composition/compositions/) behind it. You write one small
+[composite resource](https://docs.crossplane.io/latest/composition/composite-resources/) (XR), and Crossplane creates the
+managed resources it expands to: a Keycloak client for Grafana, the Azure identities for Velero, the Keycloak side of
+NetBird.
 
 It is separate from [`crossplane`](../crossplane/README.md), which installs the control plane, so that a new provider
 version or a change to a Composition syncs without touching the control plane.

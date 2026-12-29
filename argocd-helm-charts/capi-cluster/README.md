@@ -2,8 +2,8 @@
 
 This chart renders the [Cluster API](https://cluster-api.sigs.k8s.io/) resources that describe one Kubernetes cluster:
 the `Cluster`, its control plane and its node groups. It supports Hetzner, AWS, Azure and hosts that already exist
-(BYOH). Change the Kubernetes version, the number of nodes or a machine type in its values, and Cluster API changes the
-cluster.
+(BYOH). Change the number of nodes in its values and sync, and Cluster API adds or removes them. The Kubernetes version
+and the machine type need more steps, see [Common tasks](#common-tasks).
 
 ## Install
 
@@ -72,8 +72,9 @@ KubeOne path for bare metal in ClusterAid and doesn't replace it.
 - `controlPlane.endpoint.host` is a virtual IP held by kube-vip. It must be a free address in the hosts' subnet.
 - Kubernetes is installed from Platform9's bundles (`<bundleRegistry>/byoh-bundle-ubuntu_<os>_x86-64_k8s:<version>`),
   which exist only for some patch versions. Set `installKubernetes: false` if your host images already contain it.
-- Hosts are finite, so workers are replaced one at a time (`maxSurge: 0`), and so is a control plane of three or more nodes. A
-  node group with a spare host can set `maxSurge: 1`. A smaller control plane needs a spare host in its pool, because the new node is added first.
+- Hosts are finite, so workers are replaced one at a time (`maxSurge: 0`), and so is a control plane of three or more
+  nodes. A node group with a spare host can set `maxSurge: 1`. A smaller control plane needs a spare host in its pool,
+  because the new node is added first.
 - `kubelet` (`maxPods`, `systemReserved`, `kubeReserved`, `evictionHard`) becomes kubelet flags on every node.
 - `global.additionalUsers` are created on every node. BYOH runs a subset of cloud-init that skips `users:`.
 - The controller runs in the namespace `byoh-system`. Its webhook only trusts the controller's ServiceAccount there.
@@ -92,8 +93,27 @@ clusterctl describe cluster <cluster> -n capi-cluster
 
 ## Common tasks
 
+- [Upgrade Kubernetes](../../docs/getting-started/basic-operations.md#cluster-upgrade)
 - [Upgrade Kubernetes on Hetzner bare metal](../../docs/operations/hetzner-bare-metal-k8s-upgrade.md)
 - [Change the name of a node](./docs/node-rename-procedure.md)
+
+### Change a machine type
+
+Cluster API doesn't allow a change to an existing machine template. If you only change `machineType`, `instanceType` or
+`vmSize` in the values, the sync fails with an error that the template is immutable.
+
+For a node group, move to a new one:
+
+1. Copy the node group in the values, give the copy a new name and the new machine type, and sync.
+2. Wait until its nodes are `Ready`.
+3. Remove the old group from the values and sync with **Prune** on. Cluster API drains the old nodes and deletes them.
+   Anything stored only on their disks is lost.
+
+If ClusterAid made the cluster, change the node groups in `general.yaml` too.
+
+For the control plane, delete the machine template while the cluster is paused, so that the next sync creates it with
+the new type. The commands for Hetzner Cloud are in
+[Roll the control plane](../../docs/operations/vpn-cluster-ha-control-plane.md#5-roll-the-control-plane).
 
 ## Versions
 
@@ -115,9 +135,9 @@ Infrastructure kinds use each provider's own API version: `v1beta1` for CAPH, CA
 ### Which Kubernetes versions work
 
 Cluster API supports fewer Kubernetes versions for the management cluster, where its controllers run, than for the
-clusters it creates. A KubeAid cluster is both. ClusterAid creates it from a temporary K3D cluster and then moves Cluster
-API into it, and from then on the cluster manages itself. So the management range is the one that counts, for your
-cluster and for the temporary one.
+clusters it creates. A KubeAid cluster is both. ClusterAid creates it from a temporary K3D cluster and then moves
+Cluster API into it, and from then on the cluster manages itself. So the management range is the one that counts, for
+your cluster and for the temporary one.
 
 ### Upgrade path
 

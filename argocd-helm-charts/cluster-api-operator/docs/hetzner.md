@@ -2,7 +2,11 @@
 
 Cluster API manages Hetzner Cloud and Hetzner Robot servers through
 [CAPH](https://github.com/syself/cluster-api-provider-hetzner), the provider by Syself. ClusterAid creates the two
-Secrets on this page. Use it when you install the charts yourself, or when you replace a credential.
+Secrets on this page. Use it when you install the charts yourself.
+
+To replace the token or the Robot password of a running cluster, follow
+[Rotate Hetzner credentials](../../../docs/guides/hetzner/rotate-cloud-credentials.md). Other apps have their own copies
+of them, which this page doesn't change.
 
 You need:
 
@@ -11,7 +15,7 @@ You need:
 - a web service user, created in the [Robot settings](https://robot.hetzner.com/preferences/index), for bare metal
 - an SSH key pair that CAPH uses to log in to bare-metal servers
 
-Commit the sealed files to `k8s/<cluster>/sealed-secrets/capi-cluster/` and sync the sealed-secrets Application.
+Commit the sealed files to `k8s/<cluster>/sealed-secrets/capi-cluster/` and sync the `secrets` Application.
 
 ## API credentials
 

@@ -4,8 +4,12 @@
 kubelets make for their serving certificates, if the addresses in the request belong to your nodes.
 
 Cluster API's Hetzner provider (CAPH) has an approver of its own, but it denies requests that contain an address it
-doesn't know. That includes the private vSwitch address of a bare-metal server. KubeAid turns that approver off and uses
-this chart.
+doesn't know. That includes the private vSwitch address of a bare-metal server
+([CAPH #2095](https://github.com/syself/cluster-api-provider-hetzner/issues/2095)). So KubeAid adds this chart on
+clusters with bare-metal servers.
+
+CAPH's approver keeps running next to it. Whichever sees a request first decides, and the other one leaves it alone. If
+CAPH was first and denied it, the kubelet asks again.
 
 ## Install
 
@@ -36,8 +40,11 @@ no serving certificate. Look for denied or pending requests:
 
 ```sh
 kubectl get csr
+kubectl get csr <name> -o jsonpath='{.status.conditions[*].message}'
 kubectl -n kube-system logs -l app.kubernetes.io/name=kubelet-csr-approver
 ```
 
-`One of the SAN IP addresses, X, is not part of the allowed IP Prefixes/Subnets, denying the CSR` means that the address
-X is missing from `providerIpPrefixes`.
+- `One of the SAN IP addresses, X, is not part of the allowed IP Prefixes/Subnets, denying the CSR`: the address X is
+  missing from `providerIpPrefixes`.
+- `Validation by cluster-api-provider-hetzner failed`: CAPH's approver was first. Look for a newer request from the same
+  node, which this chart may have approved.

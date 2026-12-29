@@ -76,7 +76,7 @@ PXE boot also needs, from the server to the Ironic node: UDP 67 (DHCP), UDP 69 (
 
 > [!WARNING]
 > Before the first installation, and each time you remove the image, Metal3 deletes the partition tables of all disks in
-> the server, not only of the one it installs to. To keep the other disks, set `automatedCleaningMode: disabled` in the
+> the server, also of those it doesn't install to. To keep the other disks, set `automatedCleaningMode: disabled` in the
 > `spec` of the `BareMetalHost` ([automated cleaning](https://book.metal3.io/bmo/automated_cleaning)). Always set
 > `rootDeviceHints`, so that it installs to the right disk.
 

@@ -29,7 +29,7 @@ or when you replace the access key.
    > cloud-credentials.yaml
    ```
 
-5. Sync the sealed-secrets Application.
+5. Sync the `secrets` Application.
 
 ## Find an AMI
 
