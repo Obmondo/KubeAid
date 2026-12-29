@@ -183,13 +183,16 @@ Check that the image is the only difference:
 argocd app diff <app-name>
 ```
 
-Fix it with one annotation on the Application that owns the rewritten workloads, in the cluster's
-`kubeaid-config` templates:
+Fix it on the Application that owns the rewritten workloads, in the cluster's `kubeaid-config` templates:
 
 ```yaml
 metadata:
   annotations:
     argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
+spec:
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
 ```
 
 `ServerSideDiff=true` makes Argo CD ask the API server, in a dry run, what the object would look like after
@@ -200,6 +203,10 @@ the rewritten image and shows `Synced`. Things to know:
   new one. It does not go on the `kyverno` Application or in a chart's `values.yaml`.
 - Only the proxy prefix is ignored. A real change is still reported: when the image tag changes in Git, the
   Application shows `OutOfSync` until that change is synced.
+- Use `ServerSideApply=true` with server-side diff. Server-side diff relies on `managedFields`; with
+  client-side apply, a field removed from Git can go undetected
+  ([argo-cd#25205](https://github.com/argoproj/argo-cd/issues/25205)). See the
+  [Kyverno chart README](../kyverno/README.md#argo-cd-outofsync-with-mutating-image-policies).
 
 ### Troubleshooting
 
