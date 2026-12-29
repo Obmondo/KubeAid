@@ -1,38 +1,73 @@
-# Keycloak Upgrade Guide
+# Upgrade Keycloak
 
-This document provides instructions for upgrading Keycloak instance. Follow these steps to ensure smooth operations.
+A new KubeAid version brings a new Keycloak. When it starts, Keycloak changes its database to the new version, and an
+older Keycloak can't use that database any more. Going back means restoring the database, so back it up first.
 
----
+Nobody can log in to anything during the restart. Plan a service window, and have a way into the cluster that doesn't
+need Keycloak. NetBird logins need it too.
 
-## Prerequisites
+## Before
 
-1. **Backup Data**:
-   - Backup the Keycloak database by running the cronjob.
+1. Read the [upgrading guide](https://www.keycloak.org/docs/latest/upgrading/) for every version between yours and the
+   new one. Check that your own [theme and plugins](customization-plugins.md) support it.
 
-    ```sh
-    kubectl create job --from=cronjob/logical-backup-keycloakx-pgsql logical-backup-trigger -n keycloakx
-    ```
+2. Dump the database, and check that the job succeeds:
 
-   - Export the keycloak config by loggin in as `admin` user .
+   ```sh
+   kubectl -n keycloakx create job --from=cronjob/keycloak-pgsql-logical-backup before-upgrade
+   kubectl -n keycloakx logs -f job/before-upgrade
+   ```
 
-    - Port forward the keycloak `kubectl port-forward pod/keycloakx-0 8080:8080 -n keycloakx`
-    - Open `http://localhost:8080/auth/`
-    - Get the `admin` user password `kubectl get secret keycloak-admin -n keycloakx -o jsonpath="{.data.KEYCLOAK_PASSWORD}" | base64 --decode`
-    - Login as admin and select the desired realm and go to realm setting and from top right.
+   The CronJob exists if `global.postgresql.logicalbackup` is on.
 
-        ![export](./../static/export.png)
-    - select partial export and include groups roles and client and save the data locally, and do this for all the realms.
+3. Export each realm, so that you can compare the settings later. Log in as administrator, choose the realm, and go to
+   **Realm settings > Action > Partial export**:
 
-        ![export1](./../static/export1.png)
+   ![The Action menu in the realm settings with Partial export](../static/export.png)
 
-2. **Check Compatibility**:
-   - Verify the compatibility of the new version with your database and custom extensions.
-   - Review the [Keycloak Release Notes](https://www.keycloak.org/docs/latest/release_notes/index.html) for breaking changes.
+   Turn on groups, roles and clients, and export:
 
-3. **Ensure Downtime**:
-   - Schedule a service window as the service will be unavailable during the upgrade.
+   ![The partial export dialog](../static/export1.png)
 
+   The file has no users, and secrets are masked. It doesn't replace the database dump.
 
-# Debug guide
+If the public address doesn't work, use a port-forward and open `http://localhost:8080/auth/`:
 
-- Check the helm values files to make sure its using the correct version.
+```sh
+kubectl -n keycloakx port-forward pod/keycloakx-0 8080:8080
+```
+
+## Upgrade
+
+Sync the application, as in [Upgrade KubeAid apps in a service window](../../../docs/operations/argocd-apps-service-window.md).
+Then watch the start. The database change can take a few minutes:
+
+```sh
+kubectl -n keycloakx logs -f keycloakx-0
+```
+
+## Check it works
+
+- The pod is `Ready`, and it runs the expected image:
+
+  ```sh
+  kubectl -n keycloakx get pod keycloakx-0 -o jsonpath='{.spec.containers[0].image}'
+  ```
+
+- You can log in to the admin console, and to one application such as Argo CD.
+- `netbird up` works from a machine that has to log in.
+
+If the image is the old one, look for `keycloakx.image.tag` in the cluster's values file. It overrides the chart.
+
+## Go back
+
+1. Set the old KubeAid version again, but don't sync yet.
+2. Stop Keycloak:
+
+   ```sh
+   kubectl -n keycloakx scale statefulset keycloakx --replicas=0
+   ```
+
+3. [Restore the dump](../../cloudnative-pg/readme.md#restore-a-logical-backup). Logins and changes since the dump are
+   lost.
+4. Sync the application.

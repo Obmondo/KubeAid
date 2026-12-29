@@ -1,321 +1,255 @@
-# Cert-Manager Helm Chart
+# cert-manager
 
-This Helm chart deploys cert-manager with configurable certificate issuers for automatic SSL certificate management in Kubernetes.
+[cert-manager](https://cert-manager.io) issues and renews TLS certificates in the cluster. Most Ingresses on a
+KubeAid cluster get their certificate from it, and several other charts need it for their own certificates.
 
-## Features
+## What KubeAid adds
 
-- **Multiple Issuer Support**: Let's Encrypt (production/staging), Step CA, self-signed
-- **Challenge Solvers**: HTTP01 and DNS01 (Cloudflare, Route53, Scaleway)
-- **Network Policies**: Optional security policies
-- **Monitoring**: Prometheus metrics and ServiceMonitor
-- **Flexible Configuration**: Comprehensive values file with examples
+- One optional `ClusterIssuer`, set with the `issuer` values: Let's Encrypt, [Step CA](../step-ca/Readme.md) or
+  self-signed.
+- The [Scaleway DNS webhook](https://github.com/scaleway/cert-manager-webhook-scaleway) as an optional subchart.
+- Optional network policies for Cilium or Calico, off by default.
+- Defaults: CRDs installed with the chart, a `ServiceMonitor`, and small resource requests. Set
+  `cert-manager.prometheus.enabled: false` until kube-prometheus is installed, or the sync fails on the missing CRD.
 
-## Quick Start
+## Install
 
-1. **Configure values**: Copy an example from `examples/` directory:
-   - **Let's Encrypt**: Copy `values-letsencrypt-example.yaml` (or `values-http.yaml` for a minimal setup) and update email/secret
-   - **Step CA**: Use the dedicated `argocd-helm-charts/step-ca/examples/values.yaml`
-   - **DNS01**: Copy `values-cloudflare.yaml` or `values-route53.yaml`
-2. **Deploy**: Use ArgoCD or Helm to deploy the chart
-3. **Verify**: Check ClusterIssuer status and certificate creation
+ClusterAid installs cert-manager on the clusters it builds, with the `ServiceMonitor` off. If `general.yaml` has
+`cluster.acmeEmail`, it also writes the issuer `letsencrypt-prod`. To add it yourself, create an Argo CD Application and a
+values file as described in [adding an application](../Readme.md), with `cert-manager` as the namespace. On AKS, start
+from [examples/argocd-application-aks.yaml](examples/argocd-application-aks.yaml), which also covers the
+[drift described below](#webhooks-always-out-of-sync-on-aks).
 
-## Certificate Issuer Configuration
+## Configuration
 
-Each certificate issuer is added by its own helm chart. "step-ca" runs via the dedicated `argocd-helm-charts/step-ca` chart (see `step-ca/examples/values.yaml`). For other issuers like Let's Encrypt, we use the ClusterIssuer template in `templates/clusterissuer.yaml` (see example in `examples/values-letsencrypt-example.yaml`).
+The `issuer` keys are at the top level of the values file. Upstream keys go under `cert-manager:`.
 
-### Supported Issuer Types
+### Let's Encrypt with HTTP-01
 
-#### Let's Encrypt (ACME)
-- **Production**: Real certificates for production use
-- **Staging**: Test certificates (no rate limits)
-- **HTTP01**: Web server challenge
-- **DNS01**: DNS challenge for wildcard certificates
-
-#### Step CA
-- Internal CA for development and testing
-- Custom CA bundle configuration
-- Suitable for private/internal domains
-
-#### Self-Signed
-- For testing purposes only
-- No external dependencies
-
-### Configuration Examples
-
-#### Let's Encrypt Production
 ```yaml
 issuer:
-  name: letsencrypt-prod
   enabled: true
+  name: letsencrypt-prod
   production: true
-  issuerEmail: admin@yourdomain.com
-  secret: letsencrypt-prod-private-key
+  issuerEmail: admin@example.com
+  secret: letsencrypt-prod-account-key
   solvers:
     - type: http
       http01:
         ingress:
-          ingressClassName: traefik-cert-manager
+          ingressClassName: traefik
 ```
 
-#### Let's Encrypt with DNS01 (Cloudflare)
+HTTP-01 needs the hostname to resolve publicly and port 80 to reach the ingress controller. Then ask for a
+certificate from an Ingress:
+
+```yaml
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  tls:
+    - hosts:
+        - app.example.com
+      secretName: app-tls
+```
+
+| Key | Meaning |
+|---|---|
+| `issuer.enabled` | Create the ClusterIssuer. Default `false`. |
+| `issuer.name` | Name of the ClusterIssuer. Default `letsencrypt`. |
+| `issuer.production` | `true` uses the Let's Encrypt production server. `false`, the default, uses staging, whose certificates browsers don't trust. |
+| `issuer.issuerEmail` | Contact address of the ACME account. |
+| `issuer.secret` | Secret that cert-manager creates in the `cert-manager` namespace for the ACME account key. |
+| `issuer.preferredChain` | Optional certificate chain, such as `ISRG Root X1`. |
+| `issuer.solvers` | How to prove you own a domain: `type: http` or `type: dns`. cert-manager picks the most specific match. |
+
+Production has [rate limits](https://letsencrypt.org/docs/rate-limits/), so try a new setup with staging first.
+
+### Let's Encrypt with DNS-01
+
+Use DNS-01 for wildcard certificates and for names that aren't reachable from the internet. `dnsZones` and `dnsNames`
+limit a solver to those names. You can list DNS and HTTP solvers together.
+
+Cloudflare:
+
 ```yaml
 issuer:
-  name: letsencrypt-dns01
   enabled: true
+  name: letsencrypt-prod
   production: true
-  issuerEmail: admin@yourdomain.com
-  secret: letsencrypt-dns01-private-key
+  issuerEmail: admin@example.com
+  secret: letsencrypt-prod-account-key
   solvers:
     - type: dns
       cloudProvider: cloudflare
-      issuerEmail: admin@yourdomain.com
+      issuerEmail: admin@example.com
       cloudProviderSecretRef:
         name: cloudflare-api-token
         key: api-token
-      dnsNames:
-        - "*.yourdomain.com"
-        - "yourdomain.com"
+      dnsZones:
+        - example.com
+    - type: http
+      http01:
+        ingress:
+          ingressClassName: traefik
 ```
 
-#### Let's Encrypt with DNS01 (Scaleway)
-
-Scaleway DNS needs the Scaleway webhook. Set `scaleway-certmanager-webhook.enabled` to `true` to install it.
+Scaleway, which also needs the webhook:
 
 ```yaml
 scaleway-certmanager-webhook:
   enabled: true
 
 issuer:
-  name: letsencrypt-dns01
   enabled: true
+  name: letsencrypt-prod
   production: true
-  issuerEmail: admin@yourdomain.com
-  secret: letsencrypt-dns01-private-key
+  issuerEmail: admin@example.com
+  secret: letsencrypt-prod-account-key
   solvers:
     - type: dns
       cloudProvider: scaleway
       cloudProviderSecretRef:
         name: scaleway-api-key
       dnsZones:
-        - yourdomain.com
+        - example.com
 ```
 
-The Secret must be in the `cert-manager` namespace, with the keys `SCW_ACCESS_KEY` and `SCW_SECRET_KEY`.
+Route 53. The template has no field for access keys, so cert-manager must get its AWS credentials from the
+environment, for example an IAM role on its service account. Leave out `dnsZones` and `dnsNames` here: the template
+puts them in the wrong place for Route 53 and the ClusterIssuer isn't valid.
 
-#### Step CA
 ```yaml
 issuer:
-  name: step-ca
   enabled: true
+  name: letsencrypt-prod
+  production: true
+  issuerEmail: admin@example.com
+  secret: letsencrypt-prod-account-key
+  solvers:
+    - type: dns
+      cloudProvider: route53
+      region: eu-west-1
+      hostedZoneID: <hosted-zone-id>
+```
+
+The DNS provider's Secret goes in the `cert-manager` namespace. Seal it before you commit it:
+
+```sh
+# Cloudflare: a token with Zone:Read and DNS:Edit on the zone
+kubectl create secret generic cloudflare-api-token \
+  --namespace cert-manager --dry-run=client -o yaml \
+  --from-literal=api-token=<token> \
+  | kubeseal --controller-name sealed-secrets-controller \
+    --controller-namespace sealed-secrets -o yaml > cloudflare-api-token.yaml
+
+# Scaleway
+kubectl create secret generic scaleway-api-key \
+  --namespace cert-manager --dry-run=client -o yaml \
+  --from-literal=SCW_ACCESS_KEY=<access-key> \
+  --from-literal=SCW_SECRET_KEY=<secret-key> \
+  | kubeseal --controller-name sealed-secrets-controller \
+    --controller-namespace sealed-secrets -o yaml > scaleway-api-key.yaml
+```
+
+### Step CA
+
+For an internal CA instead of Let's Encrypt. Install [step-ca](../step-ca/Readme.md) first. Its README explains how to
+get the root certificate and how to add the ACME provisioner this issuer needs.
+
+```yaml
+issuer:
+  enabled: true
+  name: step-ca
+  issuerEmail: admin@example.com
+  secret: step-ca-account-key
   stepCA:
-    enabled: true
-    caBundle: "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0t..."
+    caBundle: <base64-of-the-root-ca>
   solvers:
     - type: http
       http01:
         ingress:
-          ingressClassName: traefik-cert-manager
+          ingressClassName: traefik
 ```
 
-## Examples Directory
+Leave `production` off. Any value under `issuer.stepCA` switches the issuer to the Step CA server, unless
+`production` is `true`.
 
-The `examples/` directory contains ready-to-use configuration files:
+### Self-signed
 
-- `values-letsencrypt-example.yaml` - Comprehensive Let's Encrypt example (uses ClusterIssuer template)
-- `values-http.yaml` - Simple Let's Encrypt HTTP01 challenge
-- `values-cloudflare.yaml` - Cloudflare DNS01 challenge
-- `values-route53.yaml` - Route53 DNS01 challenge
-- `values-multiple-solvers.yaml` - Multiple challenge solvers
-
-For the Step CA helm chart, use `argocd-helm-charts/step-ca/examples/values.yaml`.
-
-## Deployment
-
-### Using ArgoCD
-
-1. Create values file in your kubeaid-config repository:
-   ```
-   k8s/{clustername}/argocd-apps/values-cert-manager.yaml
-   ```
-
-2. Reference the values file in your ArgoCD Application:
-   ```yaml
-   sources:
-     - repoURL: https://github.com/Obmondo/KubeAid
-       path: argocd-helm-charts/cert-manager
-       targetRevision: HEAD
-       helm:
-         valueFiles:
-           - $values/k8s/{clustername}/argocd-apps/values-cert-manager.yaml
-   ```
-
-### Using Helm
-
-```bash
-helm install cert-manager ./argocd-helm-charts/cert-manager \
-  --namespace cert-manager \
-  --create-namespace \
-  --values examples/values-letsencrypt-production.yaml
+```yaml
+issuer:
+  enabled: true
+  name: selfsigned
+  selfSigned: true
 ```
 
-## Secrets Management
+### Network policies
 
-### Cloudflare API Token
-```bash
-kubectl create secret generic cloudflare-api-token \
-  --from-literal=api-token=your-cloudflare-api-token \
-  --namespace=cert-manager
+For Cilium, set both switches:
+
+```yaml
+global:
+  netpol:
+    enabled: true
+  certmanager:
+    netpol: true
+    acmeFQDNs:
+      - acme-v02.api.letsencrypt.org
+      - acme-staging-v02.api.letsencrypt.org
+    dns01FQDNs:
+      - api.cloudflare.com
 ```
 
-### Scaleway API Key
-```bash
-kubectl create secret generic scaleway-api-key \
-  --from-literal=SCW_ACCESS_KEY=your-access-key \
-  --from-literal=SCW_SECRET_KEY=your-secret-key \
-  --namespace=cert-manager
+The controller can then only reach the API server, the cluster DNS, the webhook and the listed hosts on port 443. Add
+your DNS provider's API host if it isn't Cloudflare. cert-manager also checks a challenge itself before it asks the
+ACME server to, over HTTP to the domain or DNS to its name servers. The policies don't allow that, so issue a test
+certificate after you turn them on.
+
+`networkpolicies: true` creates Calico policies instead (`crd.projectcalico.org/v1`).
+
+### Files in `examples/`
+
+The snippets above work with the current template. The `values-*.yaml` files in `examples/` were written for older
+versions of it: they create no ClusterIssuer, use the wrong solver or fail to render.
+
+## Check it works
+
+```sh
+kubectl get clusterissuer
+kubectl get certificate -A
 ```
 
-### Sealed Secrets (Recommended)
-```bash
-kubectl create secret generic cloudflare-api-token \
-  --from-literal=api-token=your-cloudflare-api-token \
-  --namespace=cert-manager \
-  --dry-run=client -o yaml | kubeseal \
-  --controller-name=sealed-secrets-controller \
-  --controller-namespace=sealed-secrets \
-  -o yaml > cloudflare-api-token-secret.yaml
-```
+Both should show `READY` as `True`.
 
 ## Troubleshooting
 
-### Common Issues
+A certificate that isn't issued leaves a trail of objects. Follow it down to the one with the error:
 
-1. **Certificate not issued**
-   ```bash
-   kubectl get clusterissuer
-   kubectl describe clusterissuer letsencrypt-prod
-   ```
-
-2. **ACME challenges failing**
-   ```bash
-   kubectl logs -n cert-manager deployment/cert-manager
-   kubectl get challenges
-   ```
-
-3. **DNS01 challenges failing**
-   - Verify DNS provider credentials
-   - Check DNS propagation
-   - Verify domain ownership
-
-### Useful Commands
-
-```bash
-# Check ClusterIssuer status
-kubectl get clusterissuer
-
-# Check certificate status
-kubectl get certificates
-
-# View cert-manager logs
-kubectl logs -n cert-manager deployment/cert-manager
-
-# Check certificate details
-kubectl describe certificate <certificate-name>
-
-# Check challenges
-kubectl get challenges
-kubectl describe challenge <challenge-name>
+```sh
+kubectl -n <namespace> describe certificate <name>
+kubectl -n <namespace> get certificaterequest,order,challenge
+kubectl -n <namespace> describe challenge <name>
+kubectl -n cert-manager logs deploy/cert-manager
 ```
 
-## Backup and Recovery
+- The ClusterIssuer isn't ready: `kubectl describe clusterissuer <name>` shows whether the ACME account could be
+  registered.
+- An HTTP-01 challenge stays pending: check that the hostname resolves to the ingress controller and that port 80 is
+  open from the internet.
+- A DNS-01 challenge stays pending: check the provider's token, then look for the TXT record with
+  `dig TXT _acme-challenge.<domain>`.
+- The `cainjector` logs `unable to fetch certificate that owns the secret`: see
+  [cleaning up orphaned Secrets](bin/README.md).
 
-### Important Secrets to Backup
-- ACME server account credentials
-- Cloud provider API tokens
-- Step CA certificates and keys
+### Webhooks always out of sync on AKS
 
-### Backup Commands
-```bash
-# Backup ACME account secret
-kubectl get secret -n cert-manager -o yaml > cert-manager-secrets.yaml
-
-# Backup ClusterIssuer configurations
-kubectl get clusterissuer -o yaml > clusterissuers.yaml
-```
-
-## Configuration Reference
-
-### Values File Structure
+AKS adds a `kubernetes.azure.com/managedby: aks` expression to the `namespaceSelector` of every webhook configuration.
+The chart doesn't have it, so Argo CD shows `ValidatingWebhookConfiguration` and `MutatingWebhookConfiguration` as
+`OutOfSync` all the time. Ignore the field in the Application:
 
 ```yaml
-# cert-manager core configuration
-cert-manager:
-  installCRDs: true
-  clusterResourceNamespace: cert-manager
-  global:
-    leaderElection:
-      namespace: cert-manager
-  prometheus:
-    enabled: true
-    servicemonitor:
-      enabled: true
-
-# ClusterIssuer configuration
-issuer:
-  name: letsencrypt
-  enabled: false
-  production: false
-  issuerEmail: admin@example.com
-  secret: letsencrypt-private-key
-  stepCA:
-    enabled: false
-    caBundle: ""
-  selfSigned: false
-  solvers:
-    - type: http
-      http01:
-        ingress:
-          ingressClassName: traefik-cert-manager
-
-# Security and features
-networkpolicies: false
-enableCertificateOwnerRef: true
-```
-
-## Best Practices
-
-1. **Use staging first**: Test with Let's Encrypt staging before production
-2. **Monitor certificates**: Set up alerts for certificate expiration
-3. **Backup secrets**: Regularly backup ACME account credentials
-4. **Use DNS01 for wildcards**: DNS01 challenges support wildcard certificates
-5. **Rate limiting**: Be aware of Let's Encrypt rate limits
-6. **Security**: Enable network policies in production
-
-## References
-
-- [cert-manager Documentation](https://cert-manager.io/docs/)
-- [Let's Encrypt Documentation](https://letsencrypt.org/docs/)
-- [Step CA Documentation](https://smallstep.com/docs/step-ca/)
-- [ACME Challenge Types](https://cert-manager.io/docs/configuration/acme/)
-- [DNS01 Providers](https://cert-manager.io/docs/configuration/acme/dns01/)
-
-
-
-
-## Known ArgoCD Drift
-
-### AKS: ValidatingWebhookConfiguration and MutatingWebhookConfiguration namespaceSelector
-
-On AKS clusters, Kubernetes automatically injects a `kubernetes.azure.com/managedby: aks` expression into the `namespaceSelector` of all webhook configurations. This field is not present in the Helm chart, causing ArgoCD to permanently show `OutOfSync` for `ValidatingWebhookConfiguration` and `MutatingWebhookConfiguration`.
-
-Add `ignoreDifferences` to your ArgoCD Application to suppress this expected drift:
-
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: cert-manager
-  namespace: argocd
 spec:
   ignoreDifferences:
     - group: admissionregistration.k8s.io
@@ -326,16 +260,17 @@ spec:
       kind: MutatingWebhookConfiguration
       jsonPointers:
         - /webhooks/0/namespaceSelector
-  sources:
-    - repoURL: <your-kubeaid-repo>
-      path: argocd-helm-charts/cert-manager
-      targetRevision: HEAD
-      helm:
-        valueFiles:
-          - $values/k8s/<cluster>/argocd-apps/values-cert-manager.yaml
-    - repoURL: <your-config-repo>
-      targetRevision: HEAD
-      ref: values
 ```
 
-See [example ArgoCD Application with ignoreDifferences for AKS](examples/argocd-application-aks.yaml) for a full AKS example, or [values-http.yaml](examples/values-http.yaml) for Helm values reference.
+The full Application is in [examples/argocd-application-aks.yaml](examples/argocd-application-aks.yaml).
+
+## Backup
+
+The ClusterIssuer and sealed Secrets are in git. What exists only in the cluster is the ACME account key, in the Secret
+named by `issuer.secret`. Without it cert-manager registers a new account and carries on. To keep a copy:
+
+```sh
+kubectl -n cert-manager get secret letsencrypt-prod-account-key -o yaml > acme-account-key.yaml
+```
+
+The file holds the private key in plain text. Don't commit it.

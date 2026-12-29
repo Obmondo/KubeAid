@@ -1,223 +1,265 @@
 # Sealed Secrets
 
-[Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets) lets you encrypt a Kubernetes `Secret` into a
-`SealedSecret` that is safe to commit to a public or shared git repository. The `SealedSecret` can only be decrypted
-by the controller running in the target cluster, using a private key that never leaves that cluster.
+[Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets) encrypts a Kubernetes `Secret` into a `SealedSecret`
+that you can commit to Git. Everything in KubeAid is deployed from Git, and this is how passwords get there.
 
-Concept: encryption uses a `public/private` key pair. Anyone can encrypt data with the controller's public key, but
-only the controller (holding the private key) can decrypt it. So committing a `SealedSecret` to git is safe even
-though the repo (and its history) is world-readable.
+You encrypt with the public key of the cluster. Only the controller in that cluster has the private key, and turns the
+`SealedSecret` back into a `Secret`. So a file sealed for one cluster doesn't work in another.
 
-## Why it's in KubeAid
+> [!CAUTION]
+> If you lose the private keys, nobody can decrypt your SealedSecrets again, also not on a new cluster built from the
+> same repository. [Back up the keys](#how-to-backup-and-restore-sealed-secrets).
 
-KubeAid is GitOps-driven: ArgoCD applies everything from git, including secrets referenced by other charts (repo
-credentials, TLS certs, DB passwords). Sealed Secrets is what makes it safe to commit those secrets to the
-`kubeaid-config` repo instead of managing them out-of-band.
+## What KubeAid adds
 
-## Key values
+A CronJob that copies the private keys to a bucket, off by default.
 
-- `sealed-secrets.namespace` (values.yaml default: `system`) — namespace the controller Deployment runs in.
-- `backup.enabled` / `backup.schedule` / `backup.provider` — the CronJob-based key backup described below.
+## Install
+
+ClusterAid installs it. On other clusters, follow the [general steps](../Readme.md), and sync it before any application
+that needs a Secret. If the Prometheus operator isn't installed yet, set
+`sealed-secrets.metrics.serviceMonitor.enabled: false` until it is, or the sync fails.
+
+`networkpolicies: true` adds Calico policies for the controller. Leave it off on a cluster with Cilium.
 
 ### A note on the controller namespace
 
-ClusterAid installs the controller as `sealed-secrets-controller` in the `sealed-secrets` namespace, and the commands
-in this README use that. Older clusters that run on this chart's own `values.yaml` default have it in `system`. Check
-yours with:
+ClusterAid installs the controller as `sealed-secrets-controller` in the namespace `sealed-secrets`, and the commands
+in KubeAid's docs use that. Older clusters with this chart's default values have it in `system`. Check yours:
 
 ```sh
 kubectl get pods -A -l app.kubernetes.io/name=sealed-secrets
 ```
 
-and use `--controller-namespace system` if that's where it runs.
+If it is in `system`, use `--controller-namespace system` and `-n system` instead.
 
-## How to add a sealed secret
+## Create a sealed secret
 
-### Create a json/yaml-encoded secret somehow
+1. Write the Secret to a local file. `--dry-run=client` keeps it off the cluster. Any type of Secret works:
 
-You can turn any kubernetes secret into a sealed secret, so it doesnt matter how the normal secret was created, but here
-are some examples of how to create a secret.
+   ```sh
+   # one value
+   kubectl create secret generic mysecret -n <namespace> --dry-run=client -o yaml \
+     --from-literal=username=mydevuser > mysecret.yaml
 
-**note: use of `--dry-run` - this is just a local file!**
+   # a value that doesn't end up in your shell history
+   printf %s "$PASSWORD" | kubectl create secret generic mysecret -n <namespace> --dry-run=client -o yaml \
+     --from-file=password=/dev/stdin > mysecret.yaml
+
+   # a whole file
+   kubectl create secret generic mysecret -n <namespace> --dry-run=client -o yaml \
+     --from-file=./alertmanager.yaml > mysecret.yaml
+
+   # a TLS certificate
+   kubectl create secret tls mysecret -n <namespace> --dry-run=client -o yaml \
+     --cert=tls.crt --key=tls.key > mysecret.yaml
+
+   # a login for a container registry
+   kubectl create secret docker-registry mysecret -n <namespace> --dry-run=client -o yaml \
+     --docker-server=<registry> --docker-username=<user> --docker-password=<password> > mysecret.yaml
+   ```
+
+2. Seal it, and delete the plain file:
+
+   ```sh
+   kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+     --format yaml < mysecret.yaml > mysealedsecret.yaml
+   rm mysecret.yaml
+   ```
+
+   Without access to the cluster, seal with its public certificate: `kubeseal --cert cluster.pem`. Someone with access
+   gets it with `kubeseal --fetch-cert` and the same two `--controller` options.
+
+3. Commit the sealed file to `k8s/<cluster>/sealed-secrets/<namespace>/` in kubeaid-config, and sync the `secrets`
+   application.
+
+4. Check that the Secret was created:
+
+   ```sh
+   kubectl -n <namespace> get sealedsecret,secret mysecret
+   ```
+
+The namespace and the name are part of the encryption. You can't move a SealedSecret to another namespace or rename it,
+you have to seal the original again. So keep the original in a password manager.
+
+### Git repository for Argo CD
+
+Argo CD finds repository logins by a label, so the Secret needs one more step. A token needs access to the repository,
+and with a token any non-empty username works:
 
 ```sh
-# create a generic secret foo=bar by using the STDIN
-echo -n bar | kubectl create secret generic mysecret -n target-namespace-in-k8s --dry-run=client --from-file=foo=/dev/stdin -o json >mysecret.json
-
-# create a generic secret username=mydevuser passed as the literal value
-kubectl create secret generic mysecret -n target-namespace-in-k8s --dry-run=client --from-literal=username=mydevuser -o json >mysecret.json
-
-# create a tls secret with specified tls.key and tls.crt files
-kubectl create secret tls mysecret -n target-namespace-in-k8s --dry-run=client --key="tls.key" --cert="tls.crt" -o json >mysecret.json
-
-# create a generic secret from a files contents (gets encoded as base64 and can be made available as file inside pod).
-kubectl create secret generic alertmanagerconfig -n target-namespace --from-file=./alertmanager.yml --dry-run=client -o json >mysecret.json
-
-# Create a dockerlogin secret which can be used f.ex. as image pullsecret
-kubectl create secret --namespace system --dry-run=client docker-registry myDockerSecret --docker-server=<registry-url> --docker-username=xxx --docker-password=xxx -o json > mysecret.json
+kubectl create secret generic my-repo -n argocd --dry-run=client -o yaml \
+  --from-literal=type=git --from-literal=name=my-repo \
+  --from-literal=url=https://git.example.com/<your-org>/my-repo.git \
+  --from-literal=username=<user> --from-literal=password=<token> |
+  kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml |
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+    --format yaml > my-repo.yaml
 ```
 
-Using kubeseal, the secret can then be converted to a sealed secret.
+### Encrypt only part of a file
 
-```sh
-# for using local public cert
-kubeseal --cert secret-certificate.pem <mysecret.json >mysealedsecret.json
-
-#for pulling public cert from service in cluster
-kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller < mysecret.json > mysealedsecret.json
-```
-
-**mysecret.json** is your target secret file, which will generated to sealedsecret one (can be yaml format too)
-
-**sealedsecret.json** is a new generated sealedsecret file (name can be changed also)
-
-This can then be imported manually using kubectl apply for confirming.
-
-You can use this f.ex to create sealed secrets for adding repos to ArgoCD.
-
-(If you are using a token, the scope has to include full repo privilges, and the UN can be any **non-empty** string):
-
-  ```sh
-  kubectl create secret generic sample-git --namespace argocd --dry-run=client --from-literal=type='git' --from-literal=name='sample-git' --from-literal=url=https://gitlab.com/Obmondo/myreponame.git --from-literal=username='gitlab+deploy-token-20' --from-literal=password='lolpassword' --output yaml | yq eval '.metadata.labels.["argocd.argoproj.io/secret-type"]="repository"' - | yq eval '.metadata.annotations.["sealedsecrets.bitnami.com/managed"]="true"' - | yq eval '.metadata.annotations.["managed-by"]="argocd.argoproj.io"' - | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml - > argocdrepo-myreponame.yaml
-  ```
-
-### Important - verify
-
-Look in `argocd -> applications -> secrets` and verify it shows your unsealed secret as well as the sealed one.. if the
-unsealed one is not showing it is most likely because secret already exists in an unmanaged version, in which case you
-must add an annotation to the existing secret:
-
-```yaml
-sealedsecrets.bitnami.com/managed: "true"
-```
-
-and then restart the sealed-secrets controller pod (in its namespace — see above) to make it do its job (it has
-already given up at this point).
-
-## Important Considerations
-
-### `docker-registry` secret type is incompatible with `secretKeyRef`
-
-Secrets of type `docker-registry` are **not** usable via `secretKeyRef` in pod environment variables or volume mounts.
-They are exclusively designed to be consumed as `imagePullSecrets`. If you need to reference individual fields (e.g. a
-registry password) from application config, create a separate secret instead.
-
-### Namespace is bound at seal time and cannot be changed
-
-When a SealedSecret is created, the namespace is cryptographically bound into the encryption. This means you **cannot**
-move or re-use a SealedSecret in a different namespace — the controller will fail to decrypt it.
-If you need the secret in a different namespace, you must go back to the original plaintext secret and re-seal it
-with the correct target namespace from the start.
-
-## Templating Sealed Secrets
-
-Sealed secrets have an interesting feature which can use config files where only a
-part of the file needs to be encrypted. To use templates in sealed secrets, create a
-sealed secret yaml using the examples provided above, with palceholder values for data to
-be sealed, and add the template part as given in the example below:
+For a configuration file with one password in it, put the file in `template` and only the password in `encryptedData`:
 
 ```yaml
 apiVersion: bitnami.com/v1alpha1
 kind: SealedSecret
 metadata:
-  creationTimestamp: null
   name: example
+  namespace: test
 spec:
   encryptedData:
     password: AgC2==
     access-token: AgDE==
   template:
     data:
-      kubeaid-pushupdate.yaml: |
-        repo-url: https://gitlab.com/example/repo.git
+      config.yaml: |
+        repo-url: https://git.example.com/<your-org>/my-repo.git
         username: smart_user
         password: "{{ index . "password" }}"
         repo-token: "{{ index . "access-token" }}"
-    metadata:
-      creationTimestamp: null
-      namespace: test
 ```
 
-The `encryptedData` field can store some random data for the start. All the referenced
-fields in the `data` section, need to be present in the `encryptedData` before you attempt to seal the secret.
-Then seal and merge the secret using the below command:
+Every name that the template uses must be in `encryptedData`. Start with any text as value, then let `kubeseal` replace
+it. `--merge-into` changes only the values you give it:
 
 ```sh
-kubectl create secret generic example\
- --dry-run=client \
- --namespace test \
- --from-literal=password="super_secret_pass" \
- --from-literal=access-token="0123abcDEF" -o yaml | \
- kubeseal \
- --controller-namespace sealed-secrets \
- --controller-name sealed-secrets-controller \
- --namespace test -o yaml \
- --merge-into sealedSecret.yaml
+kubectl create secret generic example -n test --dry-run=client -o yaml \
+  --from-literal=password=<password> --from-literal=access-token=<token> |
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+    --merge-into sealedsecret.yaml
 ```
 
-The `--merge-into` option only changes the encrypted data without changing the whole SealedSecret.
-[Original Example](https://github.com/bitnami-labs/sealed-secrets/tree/main/docs/examples/config-template)
+[Upstream example](https://github.com/bitnami-labs/sealed-secrets/tree/main/docs/examples/config-template)
 
 ## How to backup and restore sealed secrets
 
-### Manual way
+The controller creates a new key every 30 days and keeps the old ones, because older SealedSecrets still need them. A
+backup is only complete until the next key, so make it regularly.
 
-We are basically backing up all the tls.crt & tls.key files of the cluster locally, so we can restore them later.
+> [!CAUTION]
+> The backup holds the private keys without encryption. Whoever has it can read every secret in your Git repository.
+> Keep it apart from kubeaid-config, and never commit it.
+
+### Back up by hand
 
 ```sh
-# This would get all the tls secrets in the cluster from all the name spaces.
 kubectl get secrets -n sealed-secrets -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o yaml > backup_key.yml
 ```
 
-This would backup the ``tls.crt`` & ``tls.key`` in a yaml file locally.
+Check that the file has keys in it: `grep -c 'tls.key:' backup_key.yml` prints how many.
 
-For restoring the secrets, in a cluster use .
+### Back up with the CronJob
+
+1. Create a bucket that only this job can write to, with server-side encryption. For example on S3:
+
+   ```sh
+   aws s3api create-bucket --bucket my-sealed-secrets-backups --region eu-west-1 \
+     --create-bucket-configuration LocationConstraint=eu-west-1
+   ```
+
+   For S3 storage outside AWS, add `--endpoint-url https://s3.example.com`.
+
+2. Seal a Secret `backup-sealed-secrets-s3-credentials` in the controller's namespace, with the keys
+   `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+
+3. Set the values and sync. `backup.namespace` must be the namespace of the controller:
+
+   ```yaml
+   sealed-secrets:
+     namespace: sealed-secrets
+
+   backup:
+     enabled: true
+     namespace: sealed-secrets
+     provider: aws
+     s3Bucket: my-sealed-secrets-backups
+     s3Endpoint: https://s3.eu-west-1.amazonaws.com
+   ```
+
+   On Azure, set `provider: azure`, `azureStorageAccount` and `destinationContainer`. The Secret is then
+   `backup-sealed-secrets-pod-env` with the key `AZURE_ACCESS_KEY`.
+
+4. Run it once and check that the file is in the bucket:
+
+   ```sh
+   kubectl -n sealed-secrets create job --from=cronjob/backup-sealed-secrets keys-now
+   kubectl -n sealed-secrets logs -f job/keys-now
+   ```
+
+It runs every day at 04:05 UTC (`backup.schedule`) and writes `<YYYYMMDD>.gz`. Old files are never deleted, so set a
+lifecycle rule on the bucket. The [backup exporter](../../docs/guides/backup-exporter.md) can alert when the backup is
+too old.
+
+### Restore the keys
+
+On a new cluster, do this before you sync the `secrets` application. Existing keys on the cluster stay, the old ones are
+added.
+
+1. Apply the backup. From a file made by hand:
+
+   ```sh
+   kubectl apply -f backup_key.yml
+   ```
+
+   From the CronJob, which stores the keys as gzipped JSON:
+
+   ```sh
+   aws s3 cp s3://my-sealed-secrets-backups/<YYYYMMDD>.gz - --endpoint-url https://s3.example.com |
+     gunzip | kubectl apply -f -
+   ```
+
+2. Restart the controller. It reads the keys only when it starts:
+
+   ```sh
+   kubectl -n sealed-secrets rollout restart deploy/sealed-secrets-controller
+   ```
+
+3. Check that the SealedSecrets decrypt. All should say `True`:
+
+   ```sh
+   kubectl get sealedsecrets -A
+   ```
+
+### With Velero
+
+A [Velero](../velero/README.md) backup that includes the namespace `sealed-secrets` has the keys too, without extra
+encryption, so protect that bucket the same way. Without a scheduled backup, make one with only the keys:
 
 ```sh
-# This would restore the tls secrets in the cluster from the backup file.
-kubectl apply -f backup_key.yml
+velero backup create sealed-secrets-keys --include-namespaces sealed-secrets --include-resources secrets \
+  --selector sealedsecrets.bitnami.com/sealed-secrets-key=active
 ```
 
-### Automated way
-
-#### Velero
-
-Run the commands from the velero pod in the cluster .
-
-We are backing up the sealed-secrets namespace which contains the sealed secrets if there is no shedule backup already present.
-If there is sheduled backup already present skip this command.
+To get only the keys back:
 
 ```sh
-# This would back up the sealing keys in the sealed-secrets namespace.
-velero backup create <backup-name> --include-namespaces sealed-secrets --include-resources secrets --selector sealedsecrets.bitnami.com/sealed-secrets-key=active
+velero restore create sealed-secrets-keys --from-backup <backup> \
+  --include-namespaces sealed-secrets --include-resources secrets \
+  --selector sealedsecrets.bitnami.com/sealed-secrets-key=active
 ```
 
-Assuming we already have scheduled backup .
-Check the backup status using the following command.
+Restart the controller afterwards, as in step 2 above.
+
+## Troubleshooting
+
+### The Secret isn't created
 
 ```sh
-velero get backups
+kubectl -n <namespace> describe sealedsecret <name>
+kubectl -n sealed-secrets logs deploy/sealed-secrets-controller
 ```
 
-Restore the backup with the name that is created/exists.
+- `no key could decrypt secret`: it was sealed for another cluster, namespace or name, or the key is missing.
+- `already exists and is not managed by SealedSecret`: there is a Secret with that name already. Let the controller take
+  it over, which replaces its content, and restart the controller because it has stopped trying:
 
-```sh
-velero restore create <restore-name> --include-namespaces sealed-secrets --include-resources secrets --selector sealedsecrets.bitnami.com/sealed-secrets-key=active --from-backup <backup-name>
-```
+  ```sh
+  kubectl -n <namespace> annotate secret <name> sealedsecrets.bitnami.com/managed=true
+  kubectl -n sealed-secrets rollout restart deploy/sealed-secrets-controller
+  ```
 
-#### CronJob
+### A `docker-registry` Secret doesn't work as an environment variable
 
-Backup sealed secrets via [cronjob](./templates/cronjob.yaml). Controlled by `backup.enabled` / `backup.schedule` /
-`backup.provider` in values.yaml.
-
-### Backup Setup on aws
-
-Create the s3 bucket
-
-```sh
-aws s3api create-bucket --bucket my-sealed-secrets-backups --region eu-west-1 --endpoint-url=https://s3.example.com
-```
-
-## Docs
-
-- [Backup & Restore overview](../../docs/operations/backup-restore.md) — how this fits into the broader DR strategy.
+It has one key, `.dockerconfigjson`, for use in `imagePullSecrets`. If the application needs only the password, create a
+separate Secret for it.

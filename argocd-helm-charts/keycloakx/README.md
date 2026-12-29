@@ -1,93 +1,115 @@
-# Keycloak Server Setup
+# Keycloak
 
-[Keycloak](https://www.keycloak.org) (via the [codecentric `keycloakx`](https://github.com/codecentric/helm-charts)
-chart) is an open-source identity and access management server: OIDC/SAML login, realms, users, and identity
-provider brokering.
+[Keycloak](https://www.keycloak.org) is the login server of KubeAid: people log in once, and NetBird, Argo CD, Harbor
+and other applications accept it. The chart wraps [`keycloakx`](https://github.com/codecentric/helm-charts) from
+codecentric.
 
-## Why it's in KubeAid
+- [Realms, users and login rules](doc/realm-user-management.md)
+- [Log in with Google, Microsoft Entra ID or another provider](doc/idp-integrations.md)
+- [Log in with another Keycloak, groups included](doc/keycloak-to-keycloak-idp.md)
+- [Use Keycloak logins for `kubectl`](doc/kubernetes-integration.md)
+- [Own login page and plugins](doc/customization-plugins.md)
+- [Upgrade](doc/keycloak.md)
+- [Backup, restore and troubleshooting](doc/operations-maintenance.md)
+- [One login realm for many tenant realms](../../docs/guides/keycloak-realm-brokering.md)
 
-KubeAid uses Keycloak as the OIDC provider for cluster access (`kubectl oidc-login`, group-based RBAC) and for
-other applications in the stack that need SSO (e.g. Harbor's OIDC login). It depends on a Postgres instance — see
-[Migrating Zalando PGSQL to CNPG Postgres](doc/operations-maintenance.md#migrating-keycloak-from-zalando-to-cnpg)
-for the current recommended backing database.
+## What KubeAid adds
 
-Welcome to the Keycloak Helm Chart & Server Setup Documentation.
+- a PostgreSQL cluster (`keycloak-pgsql`) run by [CloudNativePG](../cloudnative-pg/readme.md)
+- login counters per realm and client for Prometheus
+- `realmImports`, which creates realms at the first start
 
-## Table of Contents (Index)
+## Install
 
-- [1. Quick Start: Admin Password Generation](#1-quick-start-admin-password-generation)
-- [2. Identity Provider (IdP) Integrations](doc/idp-integrations.md)
-  - [Google IdP Setup](doc/idp-integrations.md#setup-keycloak-with-google-as-its-identity-provider)
-  - [Azure AD IdP Setup](doc/idp-integrations.md#setup-keycloak-with-azure-ad-as-its-identity-provider)
-  - [Keycloak-to-Keycloak IdP Brokering](doc/idp-integrations.md#setup-keycloak-as-identity-provider-on-a-keycloak)
-  - [External IdP Group Mappers](doc/idp-integrations.md#allow-group-from-external-identity-provider-to-mapper-with-local-keycloak)
-- [3. Kubernetes Client & Cluster Integration](doc/kubernetes-integration.md)
-  - [Install Krew & oidc-login](doc/kubernetes-integration.md#prerequisites-krew--oidc-login)
-  - [Setup Kubernetes Client in Keycloak](doc/kubernetes-integration.md#setup-the-kubernetes-client-in-keycloak)
-  - [Setup Client Side (kubectl oidc-login & kubeconfig)](doc/kubernetes-integration.md#setup-the-client-side-kubectl-oidc-login--kubeconfig)
-  - [Keycloak Group-based Cluster RBAC](doc/kubernetes-integration.md#create-keycloak-group-based-cluster-rbac-authorization)
-- [4. Realm, User & Authentication Management](doc/realm-user-management.md)
-  - [Basic Keycloak Setup](doc/realm-user-management.md#basic-keycloak-setup)
-  - [User Administration](doc/realm-user-management.md#user-administration)
-  - [Default IdP Login Redirector](doc/realm-user-management.md#make-logins-easier-for-the-user)
-  - [Client Specific Authentication Flow](doc/realm-user-management.md#set-a-specific-client-to-a-specific-authentication-flow)
-  - [Enabling & Forcing YubiKey (WebAuthn) 2FA](doc/realm-user-management.md#enabling-and-forcing-yubikey-webauthn-authentication)
-  - [SMTP Email Configuration](doc/realm-user-management.md#configure-keycloak-to-send-email)
-- [5. Customization & Extensions](doc/customization-plugins.md)
-  - [Custom Login Page Theme](doc/customization-plugins.md#keycloak-custom-login-page)
-  - [Webhook Event Plugin](doc/customization-plugins.md#adding-a-webhook-event-plugin-to-keycloak)
-- [6. Operations, Disaster Recovery & Maintenance](doc/operations-maintenance.md)
-  - [Keycloak Upgrade Guide](doc/keycloak.md)
-  - [Disaster Recovery](doc/operations-maintenance.md#disaster-recovery)
-  - [Migrating Zalando PGSQL to CNPG Postgres](doc/operations-maintenance.md#migrating-keycloak-from-zalando-to-cnpg)
-  - [Troubleshooting](doc/operations-maintenance.md#troubleshooting)
-  - [Good Reads & References](doc/operations-maintenance.md#good-reads--references)
-- [7. Admin API clients need the `kc-admin-api` scope](#7-admin-api-clients-need-the-kc-admin-api-scope)
+ClusterAid installs Keycloak on the clusters that need it. By hand, follow the [general steps](../Readme.md) with
+namespace `keycloakx`. The CloudNativePG operator must be in the cluster.
 
----
+Create the administrator password first, [seal it](../sealed-secrets/README.md) and commit it:
 
-## 1. Quick Start: Admin Password Generation
-
-Generate Keycloak admin password (fallback user).
-
-> **NOTE:** Do not set the admin password from the WebUI; pass it via environment variable `KEYCLOAK_PASSWORD`.
-
-```bash
-openssl rand -base64 14 > ./keycloak_password
-
-# Sealed Secret approach
-kubectl create secret generic keycloak-admin -n keycloak --dry-run=client --from-file=KEYCLOAK_PASSWORD=./keycloak_password -o json > mysecret.json
-kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets < mysecret.json > keycloak-admin.json
+```sh
+kubectl create secret generic keycloak-admin -n keycloakx --dry-run=client -o yaml \
+  --from-literal=KEYCLOAK_PASSWORD="$(openssl rand -base64 24)" |
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+    --format yaml > keycloak-admin.yaml
 ```
 
----
+Keycloak reads it only on the first start, when it creates the `master` realm. A later change of the Secret has no
+effect. Use this account to create [a personal administrator](doc/realm-user-management.md#first-login), and keep it
+for emergencies.
 
-## 7. Admin API clients need the `kc-admin-api` scope
+## Configuration
 
-Since Keycloak 26.8.2 the Admin REST API accepts a token only when it carries the built-in client scope
-`kc-admin-api`. The release closes CVE-2026-19688. Keycloak assigns the scope only to its own clients,
-`admin-cli` and `security-admin-console`. Any other client that calls the Admin API gets `401 Unauthorized`,
-whatever `realm-management` roles it holds.
+```yaml
+keycloakx:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+    tls:
+      - hosts: [keycloak.example.com]
+        secretName: keycloak-tls
+    rules:
+      - host: keycloak.example.com
+        paths:
+          - path: /
+            pathType: Prefix
 
-Add `kc-admin-api` as a default client scope to each client that calls the Admin API (**Clients** > the client >
-**Client scopes** > **Add client scope** > **Default**). Two clients in the stack need it:
+global:
+  postgresql:
+    backups:
+      enabled: true
+      schedule: "0 0 2 * * *"           # six fields, the first one is seconds
+      retentionPolicy: 30d
+      provider: aws
+      destinationPath: s3://my-backups/cnpg/keycloakx/keycloak
+      aws:
+        enableKube2IAMIntegration: true
+    logicalbackup:
+      enabled: true
+      schedule: "0 3 * * *"
+      usePgDump: true                   # without it the dump needs a superuser and fails
+      pgversion: "18"                   # the PostgreSQL major of the cluster
+      provider: s3
+      s3bucket: my-backups
+      s3region: eu-west-1
+```
 
-- `netbird-backend`, which NetBird uses to list the realm's users. Without the scope the NetBird dashboard keeps
-  loading after a successful login. The `KeycloakIntegration` composition in
+> [!WARNING]
+> Both backups are on in the chart, but without a bucket, so they fail until you set one. CloudNativePG explains
+> the credentials for [physical](../cloudnative-pg/readme.md#physical-backups-with-kubeaid-addons) and
+> [logical](../cloudnative-pg/readme.md#logical-backups) backups. To run without backups, set both
+> `enabled` to `false`.
+
+Keycloak answers under `/auth`, for example `https://keycloak.example.com/auth/admin/`.
+
+### Create a realm from Git
+
+`realmImports` takes realm files in JSON and puts them in the ConfigMap `<release>-realm-imports`. The comment in
+[values.yaml](values.yaml) explains how to mount it. An import only creates: Keycloak skips a realm that exists already,
+so later changes to the file do nothing.
+
+## Clients that use the Admin API
+
+Since 26.8.2, the Admin REST API accepts a token only if it has the client scope `kc-admin-api`. The release closes
+CVE-2026-19688. Keycloak gives the scope only to its own clients, `admin-cli` and `security-admin-console`. Every other
+client gets `401 Unauthorized`, whatever `realm-management` roles it has.
+
+Add the scope to each client that calls the Admin API: **Clients** > the client >
+**Client scopes > Add client scope** > `kc-admin-api` > **Default**. In KubeAid that is:
+
+- `netbird-backend`, with which NetBird lists the users. Without the scope, the NetBird dashboard keeps loading after a
+  successful login. The `KeycloakIntegration` composition in
   [crossplane-compositions](../crossplane-compositions/README.md#netbird) sets it for you.
-- The client the Crossplane Keycloak provider logs in with. Without the scope the provider fails every reconcile
-  with `GET /admin/serverinfo: 401`.
+- the client of the Crossplane Keycloak provider. Without the scope, every reconcile fails with
+  `GET /admin/serverinfo: 401`.
 
----
+## Check it works
 
-## Documentation Modules Overview
+```sh
+kubectl -n keycloakx get pods
+kubectl -n keycloakx get clusters.postgresql.cnpg.io
+curl -s https://keycloak.example.com/auth/realms/master/.well-known/openid-configuration
+```
 
-Detailed step-by-step guides are organized into focused topics under the [`doc/`](doc/) directory:
-
-| Section | Topic | Description |
-| :--- | :--- | :--- |
-| 🔐 **IdP Integrations** | [`doc/idp-integrations.md`](doc/idp-integrations.md) | Integrating Google, Azure AD, and Keycloak-to-Keycloak identity brokering. |
-| ☸️ **Kubernetes Integration** | [`doc/kubernetes-integration.md`](doc/kubernetes-integration.md) | `oidc-login` setup, `kubeconfig` configuration, and group-based Cluster RBAC. |
-| 👥 **Realm & User Management** | [`doc/realm-user-management.md`](doc/realm-user-management.md) | Realm creation, user administration, YubiKey (WebAuthn) 2FA, and SMTP email setup. |
-| 🎨 **Customization & Plugins** | [`doc/customization-plugins.md`](doc/customization-plugins.md) | Custom UI login theme and Webhook event plugin configuration. |
-| 🛠️ **Operations & Recovery** | [`doc/operations-maintenance.md`](doc/operations-maintenance.md) | Upgrade guide, realm export/import DR, Zalando-to-CNPG DB migration, & troubleshooting. |
+The last command returns JSON, and `issuer` in it is the public address.
