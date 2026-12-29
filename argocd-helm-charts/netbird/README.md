@@ -24,16 +24,19 @@ To install the chart yourself you need:
 Then:
 
 1. Set up the Keycloak realm.
-2. Create the [`netbird` Secret](#create-the-netbird-secret).
-3. Add an Argo CD Application in the `netbird` namespace, as described in [adding an application](../Readme.md). Start its
-   values file from [examples/values.yaml](./examples/values.yaml), and replace the hosts and the realm name.
-4. Sync the Application.
+2. Write the values file. Start from [examples/values.yaml](./examples/values.yaml) and replace the hosts and the realm
+   name. Then set the [class of the Ingresses](#set-up-the-ingresses) and a
+   [bucket for the database dumps](#back-up-the-database).
+3. Add an Argo CD Application in the `netbird` namespace, as described in [adding an application](../Readme.md), and
+   sync it. This creates the database. The NetBird and coturn Pods stay in `CreateContainerConfigError`, because the
+   next step is still missing.
+4. Create the [`netbird` Secret](#create-the-netbird-secret), and sync it. The Pods then start on their own.
 
 ### Keycloak realm prerequisites
 
 ClusterAid creates everything in this section in managed mode. Do it by hand when you use `mode: external`, or don't use
-ClusterAid. NetBird's [Keycloak guide](https://docs.netbird.io/selfhosted/identity-providers#keycloak) shows where the
-settings are in the Keycloak UI.
+ClusterAid. The settings are shown in the Keycloak UI in
+[NetBird's guide](https://docs.netbird.io/selfhosted/identity-providers/keycloak#standalone-setup-advanced).
 
 Only NetBird uses this realm. No kube-apiserver trusts Keycloak, so you don't need a client for Kubernetes. ClusterAid
 still creates one, `kubernetes-<cluster-name>`, but nothing uses it since kubelogin was dropped.
@@ -69,8 +72,8 @@ external mode, put it in `secrets.yaml` as `keycloak.netBirdBackendClientSecret`
 | Add to | ID token, access token | ID token, access token, userinfo |
 | Default scope of | `netbird-client`, `netbird-backend` | `netbird-client` |
 
-Leave **Included Custom Audience** empty on the `api` mapper. Management accepts a token only if its audience is the client
-ID, `netbird-client`.
+Leave **Included Custom Audience** empty on the `api` mapper. Management accepts a token only if its audience is the
+client ID, `netbird-client`.
 
 The `groups` scope is for JWT group sync, which copies Keycloak groups to NetBird. Turn that on in the NetBird
 dashboard, under **Settings > Groups**.
@@ -85,22 +88,35 @@ NetBird looks up users through Keycloak's admin API. Give it access:
 
 ### Create the `netbird` Secret
 
-All values come from one Secret named `netbird` in the `netbird` namespace. ClusterAid creates it. If you don't use
-ClusterAid, create it with [Sealed Secrets](../sealed-secrets/README.md):
+The server and coturn read all their secrets from one Secret, `netbird`, in the `netbird` namespace. ClusterAid creates
+it. If you don't use ClusterAid, create it with [Sealed Secrets](../sealed-secrets/README.md), after the first sync:
 
-| Key | Value |
-|---|---|
-| `idpClientID` | `netbird-client` |
-| `idpClientMgmtID` | `netbird-backend` |
-| `idpClientMgmtSecret` | Client secret of `netbird-backend` |
-| `datastoreEncryptionKey` | 32 random bytes in base64: `openssl rand -base64 32` |
-| `relayPassword` | A random password |
-| `stunServer` | `stun:stun.vpn.example.com:3478` |
-| `turnServer` | `turn:turn.vpn.example.com:3478` |
-| `turnServerUser`, `turnServerPassword` | A username and a random password for coturn |
-| `postgresDSN` | Connection string of the `netbird-pgsql` database. CloudNativePG generates the password on the first sync and stores it in the Secret `netbird-pgsql-app`, key `uri` |
+```sh
+kubectl create secret generic netbird -n netbird --dry-run=client -o yaml \
+  --from-literal=idpClientID=netbird-client \
+  --from-literal=idpClientMgmtID=netbird-backend \
+  --from-literal=idpClientMgmtSecret='<client-secret>' \
+  --from-literal=datastoreEncryptionKey="$(openssl rand -base64 32)" \
+  --from-literal=relayPassword="$(openssl rand -hex 32)" \
+  --from-literal=stunServer=stun:stun.vpn.example.com:3478 \
+  --from-literal=turnServer=turn:turn.vpn.example.com:3478 \
+  --from-literal=turnServerUser=netbird \
+  --from-literal=turnServerPassword="$(openssl rand -hex 24)" \
+  --from-literal=postgresDSN="$(kubectl get secret netbird-pgsql-app -n netbird -o jsonpath='{.data.uri}' | base64 -d)" \
+  | kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets -o yaml > netbird.yaml
+```
 
-Keep a copy of `datastoreEncryptionKey`. NetBird can't read the encrypted fields in its database without it.
+- `<client-secret>` is the client secret of `netbird-backend` in Keycloak.
+- `postgresDSN` is the connection string of the database. CloudNativePG generates its password on the first sync and
+  stores it in the Secret `netbird-pgsql-app`.
+
+> [!CAUTION]
+> Run this once. NetBird can't read the encrypted fields in its database with another `datastoreEncryptionKey`. Keep a
+> copy of the key outside the cluster:
+>
+> ```sh
+> kubectl get secret netbird -n netbird -o jsonpath='{.data.datastoreEncryptionKey}' | base64 -d
+> ```
 
 ## Configuration
 
@@ -159,8 +175,11 @@ Peers get names under `management.server.dnsDomain`, `netbird.selfhosted` by def
 ### Set up the Ingresses
 
 Management and signal use gRPC, so Traefik needs the `h2c` annotation on their gRPC Services. The chart sets it. A
-cluster sets its own class, TLS and hosts. The default class is `traefik-cert-manager`; the class of KubeAid's Traefik
-is `traefik`.
+cluster sets its own class, TLS and hosts.
+
+Set `className` and the issuer on all five Ingresses. The default class, `traefik-cert-manager`, doesn't exist on a new
+cluster, where the class of KubeAid's Traefik is `traefik`. With the default, NetBird gets no traffic and no
+certificate:
 
 ```yaml
 netbird:
@@ -183,7 +202,7 @@ netbird:
                     pathType: ImplementationSpecific
 ```
 
-Set the same keys on:
+The other four need the same keys, with their own path:
 
 | Key | Path |
 |---|---|
@@ -227,20 +246,28 @@ For it to work:
 
 ### Back up the database
 
-The nightly dump, `global.postgresql.logicalbackup`, is on by default but has no bucket. Give it one, or turn it off
-with `enabled: false`:
+The nightly dump, `global.postgresql.logicalbackup`, is on by default but has no bucket, so it fails. Give it one, or
+turn it off with `enabled: false`:
 
 ```yaml
 global:
   postgresql:
     logicalbackup:
+      pgversion: "19"      # the major version of your database
       s3bucket: <bucket>
       s3endpoint: https://s3.example.com
       s3region: <region>
 ```
 
-It reads `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from the Secret `netbird-postgres-pod-env`. Continuous
-backups, `global.postgresql.backups`, are off by default. Both are described in
+`pgversion` is `16` by default, and that version refuses to dump a newer database. A new database gets PostgreSQL 19.
+For an existing one, see which version you have:
+
+```sh
+kubectl get clusters.postgresql.cnpg.io netbird-pgsql -n netbird -o jsonpath='{.status.image}'
+```
+
+The dump job reads `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from the Secret `netbird-postgres-pod-env`.
+Continuous backups, `global.postgresql.backups`, are off by default. Both are described in
 [kubeaid-addons](../kubeaid-addons/README.md).
 
 ## Upgrade from chart 1.x
@@ -276,15 +303,20 @@ Update your own routes, if you have any.
 
 ## Connect a client
 
-[Install the NetBird client](https://docs.netbird.io/how-to/installation), then:
+[Install the NetBird client](https://docs.netbird.io/get-started/install), then:
 
 ```sh
 netbird up --management-url https://vpn.example.com
 ```
 
 The client opens a browser, where you log in with your Keycloak user. On a machine without a browser it prints a URL
-and a code to enter on another machine. For machines that join on their own, create a setup key in the dashboard and use
-`netbird up --setup-key <key>`.
+and a code to enter on another machine. For machines that join on their own, create a setup key in the dashboard:
+
+```sh
+netbird up --management-url https://vpn.example.com --setup-key <key>
+```
+
+Always give the URL the first time. Without it the client connects to NetBird's own cloud.
 
 Keep the client and the server on the same version, to avoid incompatibilities.
 

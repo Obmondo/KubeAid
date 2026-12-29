@@ -117,7 +117,8 @@ You need another way in if the mesh is down, such as SSH to a control plane node
    kubectl auth can-i --list --as=test --as-group=<netbird-group>
    ```
 
-   The bindings come from `clusterProxy.rbac` in the values. ClusterAid fills it from `cluster.netbird.clusterProxy.rbac`.
+   The bindings come from `clusterProxy.rbac` in the values. ClusterAid fills it from
+   `cluster.netbird.clusterProxy.rbac`.
 
 ## Cross-cluster requests get a 404
 
@@ -152,4 +153,4 @@ Run the `nslookup` again. Once it returns the internal IP, fluent-bit sends its 
 
 Zones only resolve for peers in their distribution groups, see
 [Custom Zones](https://docs.netbird.io/manage/dns/custom-zones). How a NetworkRouter creates its network is in
-[Routing Peer](https://docs.netbird.io/manage/integrations/kubernetes/routing-peer).
+[Routing Peer](https://docs.netbird.io/use-cases/kubernetes/routing-peer).
