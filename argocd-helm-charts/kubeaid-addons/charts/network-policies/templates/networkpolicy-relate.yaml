@@ -61,6 +61,16 @@ spec:
               protocol: TCP
     {{- end }}
 
+    # RabbitMQ, the message broker the relate chart deploys in the same namespace.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            app.kubernetes.io/name: rabbitmq
+      toPorts:
+        - ports:
+            - port: "5672"
+              protocol: TCP
+
     {{- $fqdns := concat (((.Values.global).relate).egressFQDNs | default list) (((.Values.global).relate).extraEgressFQDNs | default list) }}
     {{- if $fqdns }}
     # External FQDNs (pypi, git remotes, keycloak, etc.)
@@ -74,7 +84,7 @@ spec:
               protocol: TCP
     {{- end }}
 
-    {{- if ((.Values.global.relate).smtp).enabled }}
+    {{- if and ((.Values.global.relate).smtp).enabled .Values.global.relate.smtp.fqdns }}
     # SMTP — outbound mail relay
     - toFQDNs:
         {{- range .Values.global.relate.smtp.fqdns }}
@@ -85,5 +95,113 @@ spec:
             - port: {{ .Values.global.relate.smtp.port | default "587" | quote }}
               protocol: TCP
     {{- end }}
+
+    # Additional egress per cluster, from values. Empty by default.
+    # global.relate.egress.endpoints: pods inside the cluster, for example a
+    # mail server running in this cluster.
+    {{- range ((.Values.global.relate).egress).endpoints }}
+    - toEndpoints:
+        - matchLabels:
+            {{- range $key, $value := .labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            {{- range .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
+
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: relate-rabbitmq-networkpolicy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/component: cilium-networkpolicy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: rabbitmq
+
+  ingress:
+    # relate -> RabbitMQ (AMQP)
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            app.kubernetes.io/name: relate
+      toPorts:
+        - ports:
+            - port: "5672"
+              protocol: TCP
+    # RabbitMQ <-> RabbitMQ (clustering: epmd and inter-node)
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            app.kubernetes.io/name: rabbitmq
+      toPorts:
+        - ports:
+            - port: "4369"
+              protocol: TCP
+            - port: "25672"
+              protocol: TCP
+    # RabbitMQ operators, in whichever namespace they run -> management API
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: rabbitmq-cluster-operator
+          matchExpressions:
+            - key: k8s:io.kubernetes.pod.namespace
+              operator: Exists
+      toPorts:
+        - ports:
+            - port: "15672"
+              protocol: TCP
+    # Prometheus -> RabbitMQ metrics
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.global.netpol.prometheus.namespace | quote }}
+            {{- range $key, $value := .Values.global.netpol.prometheus.labels }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            - port: "15692"
+              protocol: TCP
+
+  egress:
+    # DNS
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    # Kubernetes API (peer discovery)
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
+    # RabbitMQ <-> RabbitMQ (clustering: epmd and inter-node)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            app.kubernetes.io/name: rabbitmq
+      toPorts:
+        - ports:
+            - port: "4369"
+              protocol: TCP
+            - port: "25672"
+              protocol: TCP
 
 {{- end }}

@@ -104,6 +104,18 @@ spec:
     {{- end }}
     {{- end }}
 
+    {{- if ((.Values.global.postgresql).logicalbackup).enabled }}
+    # logical backup job
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            app: {{ .Values.global.postgresql.instanceName }}-logical-backup
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    {{- end }}
+
     {{- if .Values.global.postgresql.cnpg.enabled }}
     # CNPG operator
     - fromEndpoints:
