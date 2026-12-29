@@ -33,6 +33,8 @@ top-level value `namespace`. Leave them off on a cluster with Cilium.
        pod_environment_configmap: <operator-namespace>/postgres-pod-env
    ```
 
+   The region is always `eu-west-1`. If your storage refuses that, set `AWS_REGION` next to the secret key in step 4.
+
 3. Put the secret key in a Secret in the namespace of the database:
 
    ```sh
@@ -93,29 +95,27 @@ written for a CloudNativePG cluster of Mattermost, so change the names.
 `pg_dumpall` writes the roles and all databases into one file. You usually want one database out of it.
 
 > [!CAUTION]
-> The dump writes into whatever database it finds. Stop the app first, and restore into an empty database or a new
-> cluster, not over data that you still need.
+> Don't load the whole file into a running cluster. It writes into every database that it finds there, and gives all
+> roles their old passwords. Take out one database as shown here, and stop the app first.
 
 1. Download the dump from the bucket. The name is a timestamp, `<timestamp>.sql.gz`.
 
-2. Take out the database you need. Each one starts with a `\connect` line:
+2. Take out the database you need. `grep` lists all of them:
 
    ```shell
    gunzip <timestamp>.sql.gz
-   grep -n '^\\connect' <timestamp>.sql
-   sed -n '/^\\connect mydb$/,/^\\connect /p' <timestamp>.sql | grep -v '^\\connect' > mydb.sql
+   grep '^-- Database "' <timestamp>.sql
+   sed -n '/^-- Database "mydb" dump$/,/^-- PostgreSQL database dump complete$/p' <timestamp>.sql > mydb.sql
    ```
 
-3. Create an empty `mydb` from `template0`. The operator's own template already has objects that are in the dump, and the
-   import would stop at them. If `mydb` exists, rename it first, so you still have it:
+3. `mydb.sql` creates the database itself. If `mydb` exists, rename it first, so you still have it:
 
    ```shell
    kubectl exec -it -n <namespace> <cluster>-0 -- su postgres -c psql
    ```
 
    ```sql
-   ALTER DATABASE mydb RENAME TO mydb_old;   -- only if it exists
-   CREATE DATABASE mydb OWNER <owner> TEMPLATE template0;
+   ALTER DATABASE mydb RENAME TO mydb_old;
    ```
 
 4. Load the dump. `kubectl cp` can cut a file short without an error, so compare the checksums first:
@@ -125,12 +125,15 @@ written for a CloudNativePG cluster of Mattermost, so change the names.
    kubectl cp mydb.sql <namespace>/<cluster>-0:/home/postgres/pgdata/mydb.sql
    kubectl exec -n <namespace> <cluster>-0 -- sha256sum /home/postgres/pgdata/mydb.sql
    kubectl exec -it -n <namespace> <cluster>-0 -- su postgres -c \
-     'psql -v ON_ERROR_STOP=1 -d mydb -f /home/postgres/pgdata/mydb.sql'
+     'psql -v ON_ERROR_STOP=1 -f /home/postgres/pgdata/mydb.sql'
    ```
 
-   The roles that own the tables must exist. The operator creates the ones in `spec.users`.
+   If `mydb` exists, `psql` stops before it changes anything. The operator creates the databases in `spec.databases`
+   again when they are missing. If that happened, drop the empty `mydb` and load the dump again.
 
-5. Check the data, start the app, and delete `mydb.sql` from the pod.
+   The roles in the dump must exist. The operator creates the ones in `spec.users`.
+
+5. Check the data, start the app, and delete `mydb.sql` from the pod. Drop `mydb_old` when you no longer need it.
 
 ## Restore Postgres DB using WALG from s3
 
@@ -146,7 +149,19 @@ This starts a cluster from the WAL archive, at a point in time that you choose.
    envdir "/run/etc/wal-e.d/env" wal-g backup-list
    ```
 
-   If the cluster is gone, start an empty one with the same settings to run this command, and delete it again.
+   If the cluster is gone, list the bucket. Every complete backup has a file that ends in `_backup_stop_sentinel.json`,
+   with the time it finished:
+
+   ```shell
+   aws s3 ls --endpoint-url https://s3.example.com \
+     s3://my-postgres-backups/spilo/keycloakx-pgsql/wal/16/basebackups_005/
+   ```
+
+   Don't start an empty cluster under the old name to look. Within a minute it writes its own backup into the same
+   folder, which a restore can then pick, and it overwrites WAL files of the old cluster.
+
+   The path is for a bucket from the `s3` values. If you set the operator's `wal_s3_bucket` instead, the UID of the old
+   `postgresql` resource comes after the cluster name, and the restore needs it as `clone.uid`.
 
 2. Keep the old volumes, then delete the old cluster:
 
@@ -210,7 +225,7 @@ This starts a cluster from the WAL archive, at a point in time that you choose.
          value: keycloakx-pgsql
        - name: CLONE_WAL_S3_BUCKET
          value: my-postgres-backups
-       - name: CLONE_WALG_BUCKET_SCOPE_SUFFIX
+       - name: CLONE_WAL_BUCKET_SCOPE_SUFFIX
          value: ""
        - name: CLONE_TARGET_TIME
          value: "2026-02-07T10:02:12+00:00"
@@ -300,12 +315,12 @@ PostgreSQL on the copy, and makes a dump.
      -c ssl=on -c ssl_cert_file=/var/lib/postgresql/data/server.crt \
      -c ssl_key_file=/var/lib/postgresql/data/server.key
    docker logs postgres
-   docker exec postgres pg_dump -U mattermost mattermost > backup.sql
+   docker exec postgres pg_dump --create -U mattermost mattermost > backup.sql
    ```
 
-7. Look into `backup.sql` before you go on. The last lines must be `PostgreSQL database dump complete`.
+7. Look into `backup.sql` before you go on. The last comment in it must be `PostgreSQL database dump complete`.
 
-8. Stop the app. Then load the dump into an empty database, as in
+8. Stop the app. Then rename the old database and load the dump, as in
    [steps 3 to 5 of the logical restore](#restore-logical-dump-made-by-postgres-operator).
 
 ## Troubleshooting

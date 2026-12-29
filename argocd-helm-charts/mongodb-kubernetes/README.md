@@ -17,8 +17,8 @@ mongodb-kubernetes:
 Without `watchNamespace`, the operator only looks at its own namespace and ignores the databases of your apps.
 
 > [!CAUTION]
-> The CRDs belong to this app in Argo CD. If you delete the app with cascade, the CRDs go, and every MongoDB in the
-> cluster with them. Always delete it with the non-cascading option.
+> Never delete the CRDs. Kubernetes then deletes every MongoDB on the cluster. Argo CD doesn't delete them: they stay
+> when you delete the app or sync with prune.
 
 All other values are in the [upstream chart](./charts/mongodb-kubernetes/values.yaml).
 

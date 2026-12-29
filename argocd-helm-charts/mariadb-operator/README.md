@@ -6,22 +6,21 @@ uses MariaDB. This chart installs only the operator, no database.
 
 ## Install
 
-[Add the Argo CD app](../Readme.md). Then decide where the CRDs come from. The chart leaves them out by default, and the
-operator can't start without them.
+[Add the Argo CD app](../Readme.md). The chart leaves out the CRDs by default, and the operator can't start without
+them. Let the chart install them:
+
+```yaml
+mariadb-operator:
+  crds:
+    enabled: true
+```
+
+Keep it on, so that a chart upgrade also updates the CRDs. You can also install the upstream `mariadb-operator-crds`
+chart as an Argo CD app of its own, in the same version, and leave `crds.enabled` off.
 
 > [!CAUTION]
-> When this chart installs the CRDs, deleting the Argo CD app deletes them, and with them every MariaDB on the cluster.
-
-- Simple: let this chart install them.
-
-  ```yaml
-  mariadb-operator:
-    crds:
-      enabled: true
-  ```
-
-- Safer: install the upstream `mariadb-operator-crds` chart as an Argo CD app of its own, in the same version, and
-  leave `crds.enabled` off.
+> Never delete the CRDs, and never remove this chart with `helm uninstall`. Kubernetes then deletes every MariaDB on the
+> cluster. Argo CD doesn't delete them: they stay when you delete the app or sync with prune.
 
 Sync with `ServerSideApply=true`: the `MariaDB` CRD is close to the size limit of a normal apply.
 

@@ -85,7 +85,7 @@ Two kinds of backup exist, and they complement each other:
 |---|---|---|
 | What | Base backups plus every WAL file, by the Barman Cloud plugin | A dump of the database, by a CronJob |
 | Restores to | Any point in time in the retention window | The moment of the dump |
-| Restores into | A new `Cluster` of the same PostgreSQL major version | An existing database |
+| Restores into | A new `Cluster` of the same PostgreSQL major version | A running `Cluster` |
 | Turn on with | `global.postgresql.backups` | `global.postgresql.logicalbackup` |
 
 > [!WARNING]
@@ -366,7 +366,6 @@ global:
     logicalbackup:
       enabled: true
       schedule: "30 0 * * *"        # a CronJob schedule: five fields
-      usePgDump: true
       pgversion: "18"               # the PostgreSQL major of the cluster
       provider: s3                  # or az
       s3bucket: my-bucket
@@ -375,17 +374,21 @@ global:
       retention: "30 days"
 ```
 
-- `usePgDump: true` runs `pg_dump` for `database`, as `owner`. The app's chart sets both, and `instanceName`. Don't change
-  them: the `Cluster` was created with these names. The default, `pg_dumpall`, dumps every database and the roles, and
-  needs a superuser. CNPG gives the application user no superuser rights.
-- Set `pgversion`. It defaults to 16, and `pg_dump` refuses to dump a server newer than itself.
+- The job runs `pg_dump` for `database`, as `owner`. The app's chart sets both, and `instanceName`. Don't change them:
+  the `Cluster` was created with these names.
+- To dump every database and the roles with `pg_dumpall`, the job needs a superuser. Set
+  `global.postgresql.enableSuperuserAccess: true`, and under `logicalbackup` set `user: postgres` and
+  `secretName: <instanceName>-pgsql-superuser`. Leave `usePgDump` out: `true` brings back `pg_dump`.
+- Always set `pgversion`. It defaults to 16, and `pg_dump` refuses to dump a server newer than itself. Without it, every
+  dump of a newer cluster fails, for example on PostgreSQL 19, the operator's default.
 - For `s3`, put `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the Secret `<instanceName>-postgres-pod-env`, or set
   `enableKube2IAMIntegration: true` and give the role in `podAnnotations`.
 - For `az`, put `LOGICAL_BACKUP_AZURE_STORAGE_ACCOUNT_KEY` in the same Secret and set `storeageaccount` (the key is
   spelled that way) and `azurecontainer`. `retention` only works for S3.
 - The dumps go to `<bucket>/cnpg/<namespace>/<instanceName>/logical_backups/`. Leave `s3bucketscopesuffix` out: it
   changes that folder. If your values still set it, see
-  [how to move to the new folders](../kubeaid-addons/README.md#upgrading-from-a-chart-older-than-190).
+  [how to move to the new folders](../kubeaid-addons/README.md#upgrading-from-a-chart-older-than-190). On Azure the blob
+  name starts with the container name too: `<container>/cnpg/...` inside `<container>`.
 
 Run one now:
 
@@ -400,50 +403,65 @@ the [FAQ](./FAQ.md).
 ### Restore a logical backup
 
 > [!WARNING]
-> A restore runs against the database you name, straight away. Rows that already exist can fail or be duplicated. Scale
-> the application down first and restore into an empty database.
+> Scale the application down first. What it writes during the restore is lost, and the database can't be renamed while
+> the application is connected.
 
-Forward the database port to your machine and get the password:
+Here the database and its owner are both called `my-app`, and `instanceName` is `my-app`.
 
-```bash
-kubectl -n <namespace> port-forward svc/my-app-pgsql-rw 5432   # leave it running
-kubectl -n <namespace> get secret my-app-pgsql-app -o jsonpath='{.data.password}' | base64 -d
-```
+1. Download the dump. The number in the file name is the time of the dump, `date -d @<timestamp>` makes it readable:
 
-A file that ends in `.dump.gz` was made with `usePgDump: true`. Download it, then:
+   ```bash
+   FOLDER=s3://my-bucket/cnpg/<namespace>/my-app/logical_backups
+   aws s3 ls --endpoint-url https://s3.example.com "$FOLDER/"
+   aws s3 cp --endpoint-url https://s3.example.com "$FOLDER/<timestamp>.dump.gz" .
+   ```
 
-```bash
-gunzip <timestamp>.dump.gz
-pg_restore --no-owner -h localhost -U my-app -d my-app <timestamp>.dump
-```
+2. Find the primary pod, and rename the current database. You keep it until the restore is checked:
 
-A file that ends in `.sql.gz` was made by `pg_dumpall`. [`bin/restore.sh`](./bin/restore.sh) downloads it and pipes it
-into `psql`. It needs `psql`, `gunzip`, and `aws` for S3 or `az` for Azure. A `pg_dumpall` file also creates the roles
-and the databases, so it restores all of them, whatever `DB_NAME` you connect to.
+   ```bash
+   kubectl -n <namespace> get clusters.postgresql.cnpg.io my-app-pgsql -o jsonpath='{.status.currentPrimary}{"\n"}'
+   kubectl -n <namespace> exec <primary-pod> -c postgres -- \
+     psql -U postgres -c 'ALTER DATABASE "my-app" RENAME TO "my-app-old"'
+   ```
 
-Started without variables, the script asks for everything. To run it without questions:
+3. Load the dump, as `postgres` inside the pod. That user is a superuser and needs no password there. The `cat` in these
+   commands keeps `kubectl` from hanging after an error.
 
-```bash
-RESTORE_MODE=non-interactive \
-STORAGE_PROVIDER=s3 \
-AWS_ACCESS_KEY_ID=<access-key> \
-AWS_SECRET_ACCESS_KEY=<secret-key> \
-LOGICAL_BACKUP_S3_BUCKET=my-bucket \
-LOGICAL_BACKUP_S3_ENDPOINT=https://s3.example.com \
-BACKUP_FILE_PATH=cnpg/<namespace>/my-app/logical_backups/<timestamp>.sql.gz \
-DB_HOST=localhost \
-DB_PORT=5432 \
-DB_NAME=my-app \
-DB_USER=my-app \
-DB_PASS=<password> \
-./bin/restore.sh
-```
+   A file that ends in `.dump.gz` was made by `pg_dump`:
 
-For Azure, set `STORAGE_PROVIDER=azure` and replace the storage variables with `AZURE_STORAGE_ACCOUNT_NAME`,
-`AZURE_STORAGE_ACCOUNT_KEY`, `AZURE_STORAGE_CONTAINER_NAME` and `AZURE_STORAGE_BACKUP_PATH`.
+   ```bash
+   gunzip -c <timestamp>.dump.gz > backup.dump
+   kubectl -n <namespace> exec <primary-pod> -c postgres -- \
+     psql -U postgres -c 'CREATE DATABASE "my-app" OWNER "my-app" TEMPLATE template0'
+   kubectl -n <namespace> exec -i <primary-pod> -c postgres -- \
+     sh -c 'pg_restore -U postgres -d my-app || { cat > /dev/null; exit 1; }' < backup.dump
+   ```
 
-Read the output to the end. The script doesn't stop at the first SQL error, and its exit code is 0 even when statements
-or the download failed. Compare row counts before you start the application.
+   A file that ends in `.sql.gz` was made by `pg_dumpall`. Take only your database out of it. That part creates the
+   database itself:
+
+   ```bash
+   gunzip -c <timestamp>.sql.gz > backup.sql
+   sed -n '/^-- Database "my-app" dump$/,/^-- PostgreSQL database dump complete$/p' backup.sql > my-app.sql
+   echo "SELECT 'restore complete';" >> my-app.sql
+   kubectl -n <namespace> exec -i <primary-pod> -c postgres -- \
+     sh -c 'psql -U postgres -v ON_ERROR_STOP=1 || { cat > /dev/null; exit 1; }' < my-app.sql
+   ```
+
+   The output must end with `restore complete`. If it stops with `role "<role>" does not exist`, create that role, drop
+   the new `my-app` database and load the file again. All roles are at the top of `backup.sql`.
+
+4. Check the data, for example the row counts against `my-app-old`, and start the application. Drop `my-app-old` when
+   you no longer need it.
+
+> [!CAUTION]
+> Don't load a whole `pg_dumpall` file into a new cluster. It sets every role back to its old password, `postgres` and
+> the application's user too, so they no longer match the Secrets.
+
+[`bin/restore.sh`](./bin/restore.sh) loads the whole file over the network. After it has set the old password for
+`postgres`, it has to log in again, so it only works in the cluster that the dump came from. Use it after step 2, with
+`enableSuperuserAccess: true`, `postgres` as the database and the user, and the password from the Secret
+`my-app-pgsql-superuser`. Read its output to the end: the exit code can be 0 when statements or the download failed.
 
 ## Backup alerts
 

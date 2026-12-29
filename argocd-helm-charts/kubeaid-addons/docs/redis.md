@@ -16,6 +16,9 @@ global:
       maxmemory-policy: volatile-lru
 ```
 
+Keep `instanceName` as it is once this runs. Another name creates a second, empty Redis, and a sync with prune
+deletes the first one.
+
 Clients connect through the Services that the operator creates:
 
 | Service | Port | Use |

@@ -110,8 +110,8 @@ See what is dropped with `cilium-dbg monitor --type drop` in the Cilium pod on t
 
 ### 2. As a subchart dependency (component netpols + infra)
 
-Many charts already include `kubeaid-addons`: look for `kubeaid-addons` in their `Chart.yaml`. For those, skip to the
-values below.
+Many charts already include `kubeaid-addons`: look for `kubeaid-addons` in their `Chart.yaml`. Their own `values.yaml`
+sets `instanceName`. In your kubeaid-config, add only what you want to change, under `global`, and leave the name alone.
 
 To add it to another chart in this repository, put it in the chart's `Chart.yaml`:
 
@@ -139,8 +139,14 @@ git add argocd-helm-charts/my-app/charts/kubeaid-addons
 Argo CD follows the symlink, so changes in `kubeaid-addons` need no repackaging. Without it, Argo CD builds the
 dependency from `Chart.lock`, which holds an exact version.
 
-In your kubeaid-config, set the values at the top level of the application's values file. Helm passes everything under
-`global` to the subchart:
+Then turn on what the application needs, at the top level of the new chart's `values.yaml`. Helm passes everything under
+`global` to the subchart.
+
+> [!CAUTION]
+> Choose `instanceName`, `database` and `owner` before the first sync, and never change them after it. With
+> `instanceName: my-app` the `Cluster` is called `my-app-pgsql`. Another name creates a second, empty database, and a
+> sync with prune deletes the real one. MariaDB, MongoDB, RabbitMQ and Redis are named after `instanceName` too.
+> Don't copy this example into the values of an application that already has a database.
 
 ```yaml
 global:

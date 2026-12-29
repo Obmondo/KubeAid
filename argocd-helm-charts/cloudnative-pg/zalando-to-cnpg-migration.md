@@ -75,8 +75,12 @@ global:
         enableKube2IAMIntegration: true
 ```
 
+`instanceName`, `database` and `owner` are the ones from the chart's own `values.yaml`. For another application, take
+them from its chart, and leave out what it doesn't set. Don't change them later: another `instanceName` creates a second
+`Cluster`, and a sync with prune deletes the real one.
+
 Always set `imageName`. Without it the operator picks its newest PostgreSQL, which the application may not support yet.
-When this guide was written, SonarQube did not support PostgreSQL 18.
+SonarQube 26.12 supports 15 to 18, and the operator picks 19.
 
 These are the old and new connection settings, for the way back:
 
@@ -264,4 +268,4 @@ The pipe in step 3 stays inside the cluster. If you must copy a file, compare ch
 
 - [CNPG backups](https://cloudnative-pg.io/docs/current/backup/)
 - [`pg_dump`](https://www.postgresql.org/docs/current/app-pgdump.html)
-- [SonarQube database requirements](https://docs.sonarsource.com/sonarqube-server/latest/setup-and-upgrade/install-the-server/installing-the-database/)
+- [SonarQube database requirements](https://docs.sonarsource.com/sonarqube-community-build/server-installation/installing-the-database)

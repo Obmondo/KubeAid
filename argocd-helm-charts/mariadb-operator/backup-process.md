@@ -29,13 +29,19 @@ Bucket, region, endpoint and folder go in the `Backup`, not in the Secret.
 
 ### With kubeaid-addons
 
-For applications whose chart includes [`kubeaid-addons`](../kubeaid-addons/README.md):
+For applications whose chart includes [`kubeaid-addons`](../kubeaid-addons/README.md).
+
+> [!CAUTION]
+> If the MariaDB exists already, add only the `backup` part to its values, and keep `instanceName` as it is. Another
+> name creates a second, empty MariaDB, and a sync with prune deletes the real one.
 
 ```yaml
 global:
   mariadb:
     enabled: true                 # false if this chart doesn't create the MariaDB
     instanceName: example-mariadb
+    storage:
+      size: 10Gi                  # needed when enabled is true
     backup:
       enabled: true
       schedule: "30 1 * * *"
