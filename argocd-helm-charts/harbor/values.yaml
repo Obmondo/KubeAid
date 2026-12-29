@@ -183,3 +183,32 @@ redis:
   #     maxmemory 200mb
   #     maxmemory-policy noeviction
   config: ""
+
+# Opt-in CronJob that applies a tag retention policy to the listed projects and a garbage
+# collection schedule to Harbor, which stores both in its database. See "Automatic cleanup"
+# in README.md before enabling it.
+cleanup:
+  enabled: false
+  # Harbor only logs what it would delete. Set to false to delete for real.
+  dryRun: true
+  # Source: https://github.com/Obmondo/dockerfiles/tree/main/harbor-cleanup
+  image:
+    repository: ghcr.io/obmondo/harbor-cleanup
+    tag: v1.0.0
+  # When the CronJob applies the settings (5 fields).
+  schedule: "45 0 * * *"
+  projects: []
+  # An image is deleted only when none of the keep* rules match it.
+  retention:
+    # When Harbor runs retention (6 fields, the first is seconds and must be 0, UTC). Not used with dryRun.
+    schedule: "0 0 1 * * *"
+    keepTags: "{latest,main,*v[0-9]*.[0-9]*,[0-9]*.[0-9]*}"
+    # Days since the last push or pull.
+    keepTaggedDays: 30
+    # Per repository, regardless of age.
+    keepNewestTagged: 10
+    # Days since the push.
+    keepUntaggedDays: 7
+  garbageCollection:
+    # When Harbor frees the disk space (6 fields, the first is seconds and must be 0, UTC).
+    schedule: "0 0 3 * * 0"
