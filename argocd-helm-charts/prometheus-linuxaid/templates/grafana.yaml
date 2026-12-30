@@ -34,11 +34,25 @@ spec:
       admin_password: "secretroot"
   deployment:
     spec:
+      # grafana-pvc is ReadWriteOnce; a rolling update would hang on multi-attach.
+      strategy:
+        type: Recreate
       template:
         spec:
+          securityContext:
+            # Grafana runs as uid/gid 472 and must be able to write the PVC.
+            fsGroup: 472
+            seccompProfile:
+              type: RuntimeDefault
           containers:
             - name: grafana
               image: grafana/grafana:{{ .Values.grafana.version }}
+          volumes:
+            # The operator creates grafana-pvc from spec.persistentVolumeClaim but
+            # does not mount it; override the default emptyDir data volume.
+            - name: grafana-data
+              persistentVolumeClaim:
+                claimName: grafana-pvc
   persistentVolumeClaim:
     spec:
       accessModes:
