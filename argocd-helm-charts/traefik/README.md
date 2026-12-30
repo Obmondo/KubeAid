@@ -110,8 +110,7 @@ traefik:
       reportNodeInternalIPs: true
 ```
 
-- Only one replica fits on a host, because two can't use the same port. On several hosts, use `kind: DaemonSet` instead
-  of `replicas: 1`.
+- Only one replica fits on a host, because two can't use the same port.
 - The empty `additionalArguments` turns the PROXY protocol off. Without a load balancer in front, anyone could use it to
   fake their IP address.
 - `reportNodeInternalIPs` writes the host's address to each Ingress, so Argo CD doesn't show them as `Progressing`.
