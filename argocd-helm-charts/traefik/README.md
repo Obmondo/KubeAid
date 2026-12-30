@@ -87,6 +87,38 @@ Traefik accepts the PROXY protocol from any address. If clients can reach it wit
 list the load balancer's addresses in `--entrypoints.websecure.proxyprotocol.trustedips` under `additionalArguments`,
 in place of the `insecure` arguments.
 
+## Without a load balancer
+
+On a single host, such as a local k0s cluster, nothing gives the Service an address: it stays `<pending>` and ports 80
+and 443 never open. Let Traefik take them on the host instead:
+
+```yaml
+traefik:
+  deployment:
+    replicas: 1
+  ports:
+    web:
+      hostPort: 80
+    websecure:
+      hostPort: 443
+  service:
+    spec:
+      type: ClusterIP
+  additionalArguments: []
+  providers:
+    kubernetesIngress:
+      reportNodeInternalIPs: true
+```
+
+- Only one replica fits on a host, because two can't use the same port. On several hosts, use `kind: DaemonSet` instead
+  of `replicas: 1`.
+- The empty `additionalArguments` turns the PROXY protocol off. Without a load balancer in front, anyone could use it to
+  fake their IP address.
+- `reportNodeInternalIPs` writes the host's address to each Ingress, so Argo CD doesn't show them as `Progressing`.
+
+Nothing else on the host may use ports 80 and 443, and its firewall has to allow them. To keep a `LoadBalancer` Service,
+use [MetalLB](../metallb/README.md).
+
 ## Wildcard certificates
 
 ```yaml
