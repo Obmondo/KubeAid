@@ -21,6 +21,10 @@ provider's firewall or security groups.
 An empty list adds no rule. So with an empty `apiserverSourceCIDRs`, port 6443 is closed for everything outside the
 cluster.
 
+The policy doesn't cover NodePort Services. Cilium sends their traffic to the pods
+[before the host firewall sees it](https://github.com/cilium/cilium/issues/12781), so a NodePort stays open to everyone
+who can reach the node. For anything that shouldn't be public, use a ClusterIP Service behind Traefik.
+
 ## On a ClusterAid cluster
 
 `clusteraid cluster bootstrap` offers this as its last step on Hetzner bare metal and hybrid clusters. `cluster.lockdown`
@@ -37,11 +41,11 @@ On bare metal it does two things:
    If the servers use the vSwitch, also set [`privateCIDRs`](#nodes-on-a-private-l2-vswitch) in the pull request.
 2. It opens a branch `enable-host-firewall-<cluster>` in kubeaid-config that sets `hostNetworkPolicy.enabled: true`.
 
-Merge that pull request before the next sync of the `cilium` application. Until then Git still says "off", and a sync
-removes the policy.
+Merge that pull request, so that Argo CD manages the policy from then on.
 
-A later `clusteraid cluster bootstrap` writes `values-cilium.yaml` again from `general.yaml`. In its pull request, keep
-your values under `hostNetworkPolicy`.
+A later `clusteraid cluster bootstrap` writes `values-cilium.yaml` again from `general.yaml`, with the policy off, and
+offers the lockdown again at its end. Accept it, add your values under `hostNetworkPolicy` to its pull request, and merge
+that. While Git says `enabled: false`, a sync with **Prune** on deletes the policy.
 
 ClusterAid's page on the
 [network surface of a bare-metal cluster](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-bare-metal-network-surface.md)
