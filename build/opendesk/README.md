@@ -19,7 +19,7 @@ manifests in your kubeaid-config repository and Argo CD applies those.
   chart in the cluster. To use another class, set `openproject.tmpVolumesStorageClassName`.
 - All other volumes use the default StorageClass, unless you set `persistence.storageClassNames.RWO` and `RWX`.
 - Calls need a TURN server, and openDesk only works with an external one. Install
-  [`opendesk-coturn`](../../argocd-helm-charts/opendesk-coturn/README.md).
+  [`opendesk-coturn`](../../argocd-helm-charts/opendesk-coturn/README.md) with the [values below](#turn-server).
 - openDesk signs outgoing mail with DKIM. Create a 4096-bit RSA key pair with the selector `default`. Publish the public
   key as a TXT record on `default._domainkey.<mail domain>`, and put the private key under the key `dkim.key` in a
   Secret named `opendesk-dkimpy-milter` in the namespace `opendesk`. Webmail can't send without this Secret. If you
@@ -65,6 +65,31 @@ spec:
 
 Users can't register themselves. An administrator creates them.
 
+### TURN server
+
+These are the values for the `opendesk-coturn` chart:
+
+```yaml
+coturn:
+  image:
+    registry: docker.io
+  certificate:
+    request:
+      enabled: false
+  coturn:
+    externalIP: 192.0.2.10        # the IP of its load balancer, known after the first sync
+    realm: turn.example.com       # a DNS name that points to this IP
+    authentication:
+      secret: <long random text>
+    tls:
+      enabled: false
+    minPort: 49152
+    maxPort: 49252                # the default range is too large for Argo CD
+```
+
+The load balancer gets one UDP port for each relay port. Hetzner Cloud load balancers only forward TCP, so there you
+need a TURN server outside the cluster. On other clouds, check that the load balancer allows about 100 ports.
+
 ## Install
 
 1. Copy [`examples/values.yaml`](examples/values.yaml) to `k8s/<cluster>/argocd-apps/values-opendesk.yaml` in your
@@ -79,7 +104,7 @@ Users can't register themselves. An administrator creates them.
      issuerRef:
        name: letsencrypt-nginx
    turn:
-     credentials: <coturn.authentication.secret of opendesk-coturn>
+     credentials: <coturn.coturn.authentication.secret of opendesk-coturn>
      server:
        host: turn.example.com
    jitsi:
@@ -274,6 +299,9 @@ ClusterAid wrote the file, another `clusteraid cluster bootstrap` writes it agai
 ```yaml
 velero:
   deployNodeAgent: true
+  nodeAgent:                      # only on Azure: lets the node agent log in to the storage
+    podLabels:
+      azure.workload.identity/use: "true"
 ```
 
 Check that a pod runs on every node with `kubectl get daemonset node-agent -n velero`. Then set the annotation in

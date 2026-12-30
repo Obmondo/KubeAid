@@ -144,6 +144,9 @@ These values make Velero copy the data of each snapshot to the bucket:
 ```yaml
 velero:
   deployNodeAgent: true
+  nodeAgent:                      # only on Azure with workload identity
+    podLabels:
+      azure.workload.identity/use: "true"
   configuration:
     defaultSnapshotMoveData: true
 ```
