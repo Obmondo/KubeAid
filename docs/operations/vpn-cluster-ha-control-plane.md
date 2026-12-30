@@ -45,8 +45,9 @@ Everything except STUN/TURN works over the private network:
 
 - Web and relay: Traefik's load balancer reaches the nodes over the private network.
 - API and kubectl: the private API load balancer, plus kubectl over the NetBird mesh.
-- A node fails: Cluster API replaces it. The replacement comes up without the control-plane taint; see
-  [Taints](#6-taints).
+- A node fails: Cluster API replaces it. If the API's name has the load balancer's public address, turn that on until
+  the new node is `Ready`, as in [step 5](#5-roll-the-control-plane), because the node joins through that name. It
+  comes up without the control-plane taint; see [Taints](#6-taints).
 
 STUN/TURN is the only thing that needs a public IP. The nodes get a public network as well, and STUN/TURN moves to a
 Floating IP that hcloud-fip-controller keeps on a healthy node; see [step 2](#2-get-everything-into-git) and
@@ -273,8 +274,9 @@ Once the new nodes are healthy:
       kubectl -n netbird rollout restart daemonset netbird-coturn
       ```
 
-   A later `clusteraid cluster bootstrap` writes `values-netbird.yaml` again. In its pull request, keep `listeningIP`,
-   and leave out `extraTurnserverConfiguration`: it would replace the chart's list of networks that TURN may not reach.
+   A later `clusteraid cluster bootstrap` writes `values-netbird.yaml` again. After it, put `listeningIP` back and
+   remove `extraTurnserverConfiguration`, which replaces the chart's list of networks that TURN may not reach. Then
+   merge, sync `netbird` and restart Coturn again.
 2. If you turned on the load balancer's public interface, turn it off:
 
    ```sh

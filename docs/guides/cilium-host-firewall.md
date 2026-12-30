@@ -44,8 +44,9 @@ On bare metal it does two things:
 Merge that pull request, so that Argo CD manages the policy from then on.
 
 A later `clusteraid cluster bootstrap` writes `values-cilium.yaml` again from `general.yaml`, with the policy off, and
-offers the lockdown again at its end. Accept it, add your values under `hostNetworkPolicy` to its pull request, and merge
-that. While Git says `enabled: false`, a sync with **Prune** on deletes the policy.
+offers the lockdown again at its end. Accept it, add your values under `hostNetworkPolicy` to its pull request, merge
+that, and sync `cilium`. Until then the policy runs without your values, such as `privateCIDRs`. While Git says
+`enabled: false`, a sync with **Prune** on deletes the policy.
 
 ClusterAid's page on the
 [network surface of a bare-metal cluster](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-bare-metal-network-surface.md)
