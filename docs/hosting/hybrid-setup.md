@@ -1,91 +1,63 @@
-# Hybrid Setup
+# Hybrid setup
 
-Connect multiple Kubernetes clusters across different cloud providers using
-**Cilium Cluster Mesh** for seamless cross-cluster workload communication.
+"Hybrid" can mean two things here:
 
-## Cilium Cluster Mesh
+- One cluster with both HCloud and dedicated Hetzner servers. That is Hetzner's
+  [hybrid mode](./cloud-providers.md#hybrid-mode), and `clusteraid` sets it up.
+- Several clusters, on one provider or many, whose services can call each other. That is
+  [Cilium Cluster Mesh](https://docs.cilium.io/en/stable/network/clustermesh/), and the rest of this page is about it.
 
-[Cilium Cluster Mesh](https://cilium.io/use-cases/cluster-mesh/) provides:
+## What Cluster Mesh gives you
 
-- Cross-cluster service discovery
-- Shared service load balancing
-- Network policy enforcement across clusters
-- Transparent encryption
+It helps when you want the same service on two providers in case one fails, clusters close to users in different
+regions, extra capacity at a cheaper provider, a link between your own servers and a cloud, or a gradual move from one
+cluster to another.
 
-## Use Cases
+- A Service with the same name and namespace in two clusters can send traffic to pods in both.
+- Network policies can name pods in another cluster.
+- Traffic between the clusters is not encrypted unless you turn on Cilium's
+  [transparent encryption](https://docs.cilium.io/en/stable/security/network/encryption/).
 
-| Use Case | Description |
-| ---------- | ------------- |
-| Multi-cloud resilience | Run workloads across Hetzner + Azure for redundancy |
-| Geographic distribution | Place clusters close to users in different regions |
-| Cost optimization | Use cheaper providers for burst capacity |
-| Hybrid cloud | Connect on-premises with cloud providers |
-| Migration | Gradually move workloads between clusters |
+## Check first
 
-## Example: Hetzner + Azure
+> [!WARNING]
+> Clusters in a mesh must have different pod networks. ClusterAid gives every cluster the pod network `10.244.0.0/16`
+> and has no setting to change it, so two clusters it created can't be meshed as they are.
 
-```text
-┌─────────────────┐         ┌─────────────────┐
-│  Hetzner Cluster │◄──────►│  Azure Cluster  │
-│                 │ Cilium  │                 │
-│  Control Plane  │ Cluster │  Control Plane  │
-│  Worker Nodes   │  Mesh   │  Worker Nodes   │
-└─────────────────┘         └─────────────────┘
-```
-
-### Prerequisites
-
-1. Multiple KubeAid clusters deployed (see [Cloud Providers](./cloud-providers.md))
-2. Network connectivity between clusters (routable IPs or VPN)
-3. Cilium installed on all clusters (included by default)
-4. Compatible Cilium versions across clusters
-5. Unique cluster names in the mesh
-
-### Setup Steps
-
-1. **Enable Cluster Mesh:**
+Check yours:
 
 ```bash
-cilium clustermesh enable --context <cluster1-context>
-cilium clustermesh enable --context <cluster2-context>
+kubectl get nodes -o jsonpath='{.items[*].spec.podCIDRs}'; echo
 ```
 
-1. **Connect clusters:**
+You also need:
+
+- nodes that can reach each other's internal addresses between the clusters, over a VPN or private link
+- a different Cilium cluster name and ID (1 to 255) for each cluster
+- the same Cilium CA in both clusters
+- Cilium versions that are at most one minor apart
+
+## Turn it on
+
+`cilium clustermesh enable` changes the cluster directly, and Argo CD would show it as drift and undo it on the next
+sync. Set the values in Git instead, in `k8s/<cluster>/argocd-apps/values-cilium.yaml` of each cluster:
+
+```yaml
+cilium:
+  cluster:
+    name: cluster-one      # different in each cluster
+    id: 1                  # different in each cluster
+  clustermesh:
+    useAPIServer: true
+```
+
+> [!CAUTION]
+> If the cluster already runs workloads, you have to restart all of them after you change the ID. Do it on a new
+> cluster, or in a service window.
+
+Sync the `cilium` app in each cluster. How to share the CA and connect the clusters with Helm values is in
+[Cilium's documentation](https://docs.cilium.io/en/stable/network/clustermesh/setup/). When it's done:
 
 ```bash
-cilium clustermesh connect \
-  --context <cluster1-context> \
-  --destination-context <cluster2-context>
+cilium clustermesh status --namespace cilium --context <cluster-one-context>
 ```
-
-1. **Verify connectivity:**
-
-```bash
-cilium clustermesh status --context <cluster1-context>
-```
-
-For detailed configuration, see the [Cilium Cluster Mesh documentation](https://docs.cilium.io/en/stable/network/clustermesh/).
-
-## Hetzner Hybrid Mode
-
-> **Note:** This is different from Cilium Cluster Mesh. Hybrid mode creates a **single cluster**
-> with mixed node types, not a mesh of separate clusters.
-
-Hetzner's built-in hybrid mode runs:
-
-- Control plane in HCloud (VMs)
-- Worker nodes in HCloud and/or Bare Metal (Hetzner Robot)
-
-Hybrid clusters require **two Cloud Controller Manager (CCM) instances** - `ccm-hcloud` for networking
-and InternalIP assignment on HCloud nodes, and `ccm-hetzner` for bare-metal node lifecycle with
-`hrobot://` provider IDs. The Hetzner CCM cannot run its route controller and Robot support
-simultaneously, so they are split. Cilium uses **VXLAN tunnel mode** so pod networking works without
-routes programmed in the HCloud network.
-
-See [Cloud Providers - Hetzner Hybrid](./cloud-providers.md#hybrid-mode) for full architecture details
-and setup instructions.
-
-## See Also
-
-- [Cloud Providers](./cloud-providers.md) - Individual cloud provider setup
-- [Bare Metal](./bare-metal.md) - On-premises clusters

@@ -1,85 +1,76 @@
-# Bare Metal (On-Premises)
+# Bare metal
 
-The bare-metal provider provisions a KubeAid-managed Kubernetes cluster across your own Linux servers using **SSH-based
-access**. There is no cloud API host management-you manage the server lifecycle yourself.
+How to run KubeAid on servers you already have, in your own rack or rented, when nothing but SSH can reach them. For
+Hetzner dedicated servers use [Hetzner bare metal](./cloud-providers.md#bare-metal-mode) instead, where ClusterAid
+also installs the operating system.
 
-> Uses [Kubermatic KubeOne](https://github.com/kubermatic/kubeone) under the hood for SSH-only access platforms without
-  API host management support.
+ClusterAid has two ways to do it:
 
-This page covers generic SSH-only bare metal. Hetzner Bare Metal is provisioned differently, via
-[ClusterAPI/CAPH](./cloud-providers.md#bare-metal-mode) instead of KubeOne - see [Cloud Providers](./cloud-providers.md).
+| | KubeOne | BYOH |
+| --- | --- | --- |
+| Status | Deprecated, still works | Experimental |
+| How it installs | [KubeOne](https://github.com/kubermatic/kubeone) over SSH | An agent on each server, and Cluster API |
+| Kubernetes | v1.35 and v1.36 | Versions Platform9 has a bundle for |
+| Operating system | Linux with SSH as `root` | Ubuntu 22.04, 24.04 or 26.04 on amd64 |
+| `cloud` section | `cloud.bare-metal` | `cloud.byoh` |
 
-## Features
+New features go to BYOH. Read
+[BYOH provisioning](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/byoh-provisioning.md) before you
+choose it, and don't use it for production yet. The rest of this page is about KubeOne.
 
-- [Cilium](https://cilium.io) CNI in [kube-proxyless mode](https://cilium.io/use-cases/kube-proxy/)
-- Node-groups with labels and taints propagation
-- GitOps with [ArgoCD](https://argoproj.github.io/cd/) and [Sealed
-  Secrets](https://github.com/bitnami-labs/sealed-secrets)
-- Monitoring with [KubePrometheus](https://prometheus-operator.dev)
+Neither gives you more servers by itself: there is no autoscaling.
 
-## Prerequisites
+## Server requirements
 
-### Common Requirements
+- SSH access as `root`, with a key.
+- cgroup v2.
+- A hostname in lowercase. If you change it with `hostnamectl`, change it in `/etc/hosts` as well.
+- `socat`, `conntrack` and `pigz` installed.
+- No Docker. Also remove Docker's APT source and key (`docker.sources` or `docker.list`, and `docker.asc`): KubeOne adds
+  its own, and `apt` stops when the two disagree.
+- A private address each node can reach the others on.
+- One or three control-plane nodes. etcd needs an odd number.
 
-- Fork the [KubeAid Config](https://github.com/Obmondo/kubeaid-config) repository
-- Git provider credentials (e.g., [GitHub
-  PAT](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
-  with write access)
-- [Docker](https://www.docker.com/products/docker-desktop/) running locally
+## Create the cluster
 
-### Server Requirements
-
-Each server must meet these prerequisites:
-
-| Requirement | Details |
-| ------------- | --------- |
-| **SSH Access** | ClusterAid must SSH as `root` user |
-| **Hostname** | Must be lowercase (no uppercase letters in `/etc/hostname`) |
-| **No Docker** | Docker must not be installed; remove Docker's APT source and keyring |
-| **Packages** | `socat`, `conntrack`, `pigz` must be installed |
-
-> **Important:** If you fixed an uppercase hostname with `hostnamectl`, also update `/etc/hosts` mappings for 127.0.0.1
-  and the server's public/private IPs.
-
-## Install ClusterAid
+Prepare your machine as in [Prerequisites](../getting-started/prerequisites.md), then:
 
 ```bash
-CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
-OS=$([ "$(uname -s)" = "Linux" ] && echo "linux" || echo "darwin")
-CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
+clusteraid config generate      # choose bare metal
+clusteraid config check
+clusteraid cluster bootstrap
 
-wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE}"
-sudo mv clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/clusteraid
-sudo chmod +x /usr/local/bin/clusteraid
-```
-
-## Setup
-
-```bash
-# Generate configuration (interactive prompt; select bare-metal when asked for a provider)
-clusteraid config generate
-
-# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
-
-# Bootstrap the cluster
-clusteraid cluster bootstrap --cluster-name <cluster>
-
-# Access the cluster
 export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
-kubectl cluster-info
+kubectl get nodes
 ```
 
-Logs are saved in `~/.config/clusteraid/<cluster>/logs`. Access the ArgoCD and Grafana dashboards.
+Then follow [Post-configuration](../getting-started/post-configuration.md). The cluster has one
+StorageClass, `openebs-hostpath`. It isn't the default, so set `storageClassName: openebs-hostpath` in your claims. Each
+volume is a directory on one server, and is lost with that server. For other storage, add
+[zfs-localpv](../../argocd-helm-charts/zfs-localpv/) or [rook-ceph](../../argocd-helm-charts/rook-ceph/).
 
-## Cleanup
+## Change it
+
+| To | Do this |
+| --- | --- |
+| Add a worker | Add it to a node group in `general.yaml`, then `clusteraid cluster sync` |
+| Change kubelet settings or labels | Edit `general.yaml`, then `clusteraid cluster sync` |
+| Upgrade Kubernetes | Set `cluster.k8sVersion`, then `clusteraid cluster upgrade` |
+
+[Upgrading a bare-metal cluster](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/upgrade-bare-metal.md)
+has the checks each command makes, and what to watch for on a single-node cluster.
+
+## Delete
+
+`clusteraid cluster delete main` refuses KubeOne clusters and deletes nothing. Reset each server yourself:
+
+> [!CAUTION]
+> This removes Kubernetes and all etcd data from the server you run it on.
 
 ```bash
-clusteraid cluster delete main --cluster-name <cluster>
-clusteraid cluster delete management --cluster-name <cluster>
+kubeadm reset -f
+rm -rf /etc/kubernetes /var/lib/kubelet /var/lib/etcd /etc/cni/net.d
+reboot
 ```
 
-## See Also
-
-- [Cloud Providers](./cloud-providers.md) - API-managed cloud infrastructure
-- [Single Host K8s](./single-host-k8s.md) - Local K3D for development
-- [Hybrid Setup](./hybrid-setup.md) - Cilium Cluster Mesh for multi-cloud
+The reboot clears the network rules Cilium loaded.

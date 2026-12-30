@@ -1,308 +1,183 @@
-# Cloud Providers
+# Cloud providers
 
-KubeAid provisions Kubernetes clusters on cloud providers using **API-managed hosts**. The cloud APIs automatically
-create, configure, and manage your infrastructure lifecycle.
+What ClusterAid builds on AWS, Azure and Hetzner, and what to know about each before you start. The steps are in
+[Getting started](../getting-started/README.md), and every field is in the
+[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md).
 
-## Common Prerequisites
+On all three, Cluster API creates and replaces the machines, and Cilium is the network, without kube-proxy. Hetzner
+HCloud, AWS and Azure clusters add and remove workers by themselves, between the `minSize` and `maxSize` you set.
 
-All cloud providers require:
-
-- Fork the [KubeAid Config](https://github.com/Obmondo/kubeaid-config) repository
-- Git provider credentials (e.g., [GitHub
-  PAT](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
-  with write access)
-- [Docker](https://www.docker.com/products/docker-desktop/) running locally
-
-## Install ClusterAid
-
-```bash
-CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
-OS=$([ "$(uname -s)" = "Linux" ] && echo "linux" || echo "darwin")
-CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
-
-wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE}"
-sudo mv clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/clusteraid
-sudo chmod +x /usr/local/bin/clusteraid
-```
-
----
+What stays behind after you delete a cluster, some of it billed, is in
+[Delete a cluster](../getting-started/basic-operations.md#delete-a-cluster).
 
 ## AWS
 
-Provisions a KubeAid-managed Kubernetes cluster in AWS with:
+`config generate` sets up a cluster in its own VPC (`10.14.0.0/22`). With the defaults you pay for:
 
-- [Cilium](https://cilium.io) CNI in [kube-proxyless mode](https://cilium.io/use-cases/kube-proxy/)
-- [Kube2IAM](https://github.com/jtblin/kube2iam) for dynamic IAM credentials
-- Autoscalable node-groups (scale to/from 0)
-- GitOps with [ArgoCD](https://argoproj.github.io/cd/), [Sealed
-  Secrets](https://github.com/bitnami-labs/sealed-secrets), [ClusterAPI](https://cluster-api.sigs.k8s.io)
-- Monitoring with [KubePrometheus](https://prometheus-operator.dev)
-- Disaster Recovery with [Velero](https://velero.io)
+- three `t4g.medium` control-plane nodes and three `c6i.xlarge` workers, growing to six
+- a network load balancer for the Kubernetes API
+- a NAT gateway with an Elastic IP in up to three availability zones
+- a bastion host
 
-### AWS Prerequisites
+A new AWS account may not have the vCPU or Elastic IP quota for that. Check Service Quotas first.
 
-- [Create an AWS SSH KeyPair](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/create-key-pairs.html) in your target
-  region:
+### AWS storage
 
-```bash
-aws ec2 create-key-pair \
-  --key-name kubeaid-demo \
-  --query 'KeyMaterial' --output text --region <aws-region> > ./<cluster-name>.pem
-```
+A self-managed cluster has no StorageClass. Add the [aws-ebs-csi-driver](../../argocd-helm-charts/aws-ebs-csi-driver/)
+chart before you run anything with a PersistentVolumeClaim.
 
-### AWS Setup
+### AWS EKS
 
-```bash
-# Generate configuration (interactive prompt; select aws when asked for a provider)
-clusteraid config generate
+Set `cloud.aws.eks: true` and AWS runs the control plane. The
+[config example](../getting-started/pre-configuration.md#aws-eks-managed-control-plane) shows the fields.
 
-# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
-
-# Bootstrap the cluster
-clusteraid cluster bootstrap --cluster-name <cluster>
-
-# Access the cluster
-export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
-kubectl cluster-info
-```
-
-### AWS EKS (managed control plane)
-
-Set `cloud.aws.eks: true` to get an AWS-managed (EKS) control plane instead of the self-managed
-CAPA one. `cluster bootstrap` and `cluster delete` work as above; `cluster upgrade` refuses on EKS
-clusters - bump `global.kubernetes.version` in the kubeaid-config repo's `values-capi-cluster.yaml`
-instead and let ArgoCD/CAPA roll the control plane and node-groups. `cluster recover` isn't
-supported yet for EKS. See [Pre-Configuration](../getting-started/pre-configuration.md#aws-eks-managed-control-plane)
-for the full field list.
-
-### AWS Cleanup
+EKS clusters come with the EBS driver and a `gp3` StorageClass, but the nodes may not create volumes until you allow it.
+Do this once per AWS account, after the first bootstrap:
 
 ```bash
-clusteraid cluster delete main --cluster-name <cluster>
-clusteraid cluster delete management --cluster-name <cluster>
+aws iam attach-role-policy \
+  --role-name nodes.cluster-api-provider-aws.sigs.k8s.io \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy
 ```
 
----
+Until then, volumes stay `Pending`.
+
+The AWS credentials from bootstrap stay in an EKS cluster, because Cluster API keeps using them. Don't use credentials
+that expire, such as an SSO session.
+
+### AWS backups
+
+With a `cloud.disasterRecovery` section, bootstrap creates two S3 buckets and installs Velero. kube2iam gives Velero its
+IAM role, so no AWS key is stored in the cluster for it.
+
+The backup of the Sealed Secrets key needs its own access key, in `disasterRecovery.sealedSecretsBackups` in
+`secrets.yaml`, and a ClusterAid release newer than v0.35.0. Without them it is off. Check for the CronJob:
+
+```bash
+kubectl get cronjobs -n sealed-secrets
+```
+
+To back up the data in your volumes too, add a `VolumeSnapshotClass`, as in the
+[ClusterAid guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#disaster-recovery).
+
+EKS clusters get the same backups.
 
 ## Azure
 
-Provisions a KubeAid-managed Kubernetes cluster in Azure with:
+Everything goes in one resource group, named after the cluster. Bootstrap uses [Crossplane](https://www.crossplane.io)
+to create the resource group, a storage account and a managed identity, then Cluster API creates the network, load
+balancer and virtual machines.
 
-- [Cilium](https://cilium.io) CNI in [kube-proxyless mode](https://cilium.io/use-cases/kube-proxy/)
-- [Azure Workload Identity](https://azure.github.io/azure-workload-identity/docs/)
-- Autoscalable node-groups (scale to/from 0)
-- GitOps with [ArgoCD](https://argoproj.github.io/cd/), [Sealed
-  Secrets](https://github.com/bitnami-labs/sealed-secrets), [ClusterAPI](https://cluster-api.sigs.k8s.io),
-  [CrossPlane](https://www.crossplane.io)
-- Monitoring with [KubePrometheus](https://prometheus-operator.dev)
-- Disaster Recovery with [Velero](https://velero.io)
+- The storage account name must be unique in all of Azure.
+- One Azure tenant can hold one self-managed KubeAid cluster, because the IDs of its role assignments are fixed.
+- The storage account has a public container with the cluster's token signing keys. They are public keys: Azure reads
+  them to check tokens from the cluster.
+- An Azure Bastion host is created and billed by the hour. No setting turns it off.
 
-### Azure Prerequisites
+### Azure AKS
 
-- Linux or MacOS with at least 16GB RAM (8GB may cause OOM issues)
-- [Register a Service Principal in Microsoft Entra
-  ID](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
-- OpenSSH keypair for VM access:
+Set `cloud.azure.aks: true` and Azure runs the control plane. The
+[config example](../getting-started/pre-configuration.md#azure-aks-managed-control-plane) shows the fields, and
+[Prerequisites](../getting-started/prerequisites.md#azure) has the preview feature you have to turn on first. AKS
+clusters need no storage account, SSH key or signing key.
 
-  ```bash
-  ssh-keygen -t rsa -b 4096 -f azure-ssh-key
-  ```
+### Azure backups
 
-- RSA key pair in PEM format for Azure Workload Identity:
-
-  ```bash
-  openssl genrsa -out jwt-signing-key.pem 2048
-  openssl rsa -in jwt-signing-key.pem -pubout -out jwt-signing-pub.pem
-  ```
-
-### Azure Setup
-
-```bash
-# Generate configuration (interactive prompt; select azure when asked for a provider)
-clusteraid config generate
-
-# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
-
-# Bootstrap the cluster
-clusteraid cluster bootstrap --cluster-name <cluster>
-
-# Access the cluster
-export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
-kubectl cluster-info
-```
-
-### Azure AKS (managed control plane)
-
-Set `cloud.azure.aks: true` to get an Azure-managed (AKS) control plane instead of the self-managed
-CAPZ one. `cluster bootstrap` and `cluster delete` work as above; `cluster upgrade` refuses on AKS
-clusters - bump `global.kubernetes.version` in the kubeaid-config repo's `values-capi-cluster.yaml`
-instead and let ArgoCD/CAPZ roll the control plane and agent pools. `cluster recover` isn't
-supported yet for AKS. See [Pre-Configuration](../getting-started/pre-configuration.md#azure-aks-managed-control-plane)
-for the full field list.
-
-### Azure Upgrade
-
-There are no `--new-k8s-version` / `--new-image-offer` flags. Edit `cluster.k8sVersion` (and the
-machine image fields) in `general.yaml`, then run:
-
-```bash
-clusteraid cluster upgrade --cluster-name <cluster>
-# --skip-pr-workflow pushes changes directly instead of opening a PR
-```
-
-### Azure Cleanup
-
-```bash
-clusteraid cluster delete main --cluster-name <cluster>
-clusteraid cluster delete management --cluster-name <cluster>
-```
-
----
+With a `cloud.disasterRecovery` section on a self-managed cluster, bootstrap creates the storage and installs Velero.
+Keep the names `velero-backups` and `sealed-secrets-backups`: the containers are always created with those names.
+To back up the data in your volumes too, add a `VolumeSnapshotClass`, as in the
+[ClusterAid guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/azure.md#disaster-recovery).
 
 ## Hetzner
 
-Hetzner supports three deployment modes:
+| Mode | Control plane | Workers | Adds workers by itself |
+| --- | --- | --- | --- |
+| `hcloud` | HCloud servers | HCloud servers | Yes |
+| `bare-metal` | Dedicated servers | Dedicated servers | No |
+| `hybrid` | HCloud servers | Dedicated servers, and HCloud groups if you want | Only the HCloud groups |
 
-| Mode | Control Plane | Workers | Autoscaling |
-| ------ | -------------- | --------- | ------------- |
-| **HCloud** | HCloud VMs | HCloud VMs | ✅ Scale to/from 0 |
-| **Bare Metal** | Bare Metal | Bare Metal | ❌ |
-| **Hybrid** | HCloud VMs | HCloud + Bare Metal | ✅ (HCloud only) |
+Pods reach each other over VXLAN in all three, so nothing has to be routed in Hetzner's network.
 
-All modes include:
+Not sure what to order? See the [server buying guide](../guides/hetzner/hetzner-server-buy-guides.md).
 
-- [Cilium](https://cilium.io) CNI in [kube-proxyless mode](https://cilium.io/use-cases/kube-proxy/) with **VXLAN tunnel
-  routing** (pod traffic is encapsulated over the node network - no routes programmed in HCloud)
-- [CAPH](https://github.com/syself/cluster-api-provider-hetzner) **v1.1.14** with default OS image **Ubuntu 26.04**
-- GitOps with [ArgoCD](https://argoproj.github.io/cd/), [Sealed
-  Secrets](https://github.com/bitnami-labs/sealed-secrets), [ClusterAPI](https://cluster-api.sigs.k8s.io)
-- Monitoring with [KubePrometheus](https://prometheus-operator.dev)
+### HCloud mode
 
-### HCloud Mode
+Choose a worker type that is sold in your region before you bootstrap. See
+[Pre-configuration](../getting-started/pre-configuration.md#hetzner). The defaults are `cax21` control-plane servers in
+`hel1` and three to six workers. A NAT gateway server and a load
+balancer for the Kubernetes API come on top.
 
-#### HCloud Prerequisites
+An HCloud server can have at most
+[16 volumes](https://docs.hetzner.com/cloud/volumes/faq/). A node with many small databases can run out of volumes while
+it has CPU and memory left, and new pods then stay `Pending`.
 
-- [Create an HCloud SSH KeyPair](https://www.youtube.com/watch?v=mxN6fyMuQRI)
-  > No 2 HCloud SSH KeyPairs can have the same public key
+#### VPN clusters
 
-#### HCloud Setup
+An HCloud cluster can run NetBird and Keycloak, so that people and other clusters reach your Kubernetes APIs through a
+VPN. Choose a new VPN cluster in `config generate`. With three control-plane nodes, bootstrap turns off the
+public address of the API once you enter the NetBird API key. With one node, the API stays on the node's public IP.
+See the
+[VPN cluster architecture](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-hcloud-vpn-cluster.md),
+and [HA control plane](../operations/vpn-cluster-ha-control-plane.md) to grow one from one control-plane node to three.
 
-```bash
-# Interactive prompt; select hetzner, then hcloud, when asked
-clusteraid config generate
-# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
-clusteraid cluster bootstrap --cluster-name <cluster>
-```
+### Bare metal mode
 
----
+> [!CAUTION]
+> The servers are reinstalled. Everything on the disks in your config is lost.
 
-### Bare Metal Mode
+Every server needs at least two disks. ClusterAid scans them, shows a plan and waits for `yes` before it writes:
 
-#### Bare Metal Prerequisites
+| Use | Disks | Size |
+| --- | --- | --- |
+| Operating system, mirrored | The two fastest | 80 GB each |
+| ZFS pool for containerd, logs and local volumes, mirrored | Two, often the same ones | 220 GB each |
+| Ceph | What is left on every disk | |
 
-- Create SSH KeyPair at <https://robot.hetzner.com/key/index>
-  > No 2 Hetzner Bare Metal SSH KeyPairs can have the same public key
-- If setting `cloud.hetzner.bareMetal.wipeDisks: True`, remove pre-existing RAID:
+On a server with a 5 Gbit/s network card or faster, ZFS goes on the slowest two disks, so that Ceph gets the fast ones.
+[Bare-metal provisioning](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/bare-metal-provisioning.md)
+has the full rules.
 
-  ```bash
-  wipefs -fa <partition-name>  # For each partition
-  ```
+Rook Ceph is only installed with three or more dedicated workers. With fewer there is no StorageClass until you add a
+storage driver.
 
-#### Bare Metal Disk Layout
+A disk that holds an LVM volume or an old RAID stops the install. From the rescue system, `wipefs -fa <partition>`
+removes the signatures from one partition. `cloud.hetzner.bareMetal.wipeDisks: true` erases every disk on every server
+of the cluster instead. Set it back to `false` after the first install: a later reinstall would erase the Ceph and ZFS
+data.
 
-For each server:
+Some used servers fail the disk check. [Hardware failures](../guides/hetzner/hetzner-hardware-failures.md) explains what
+to do.
 
-- **Level 1 SWRAID** across specified disk WWNs
-- **25G LVG** named `vg0` with 10G root volume
+For a control plane that survives a lost server you need three servers and a Hetzner
+[Failover IP](https://docs.hetzner.com/robot/dedicated-server/ip/failover/) for the API.
 
-Configure further via `installImage.vg0.{size,rootVolumeSize}` and `wipeDisks`. Recommendations:
+### Hybrid mode
 
-- Allocate HDDs/SSDs to **Ceph**
-- Allocate NVMes to a **ZPool** (mirror mode) for ContainerD, logs, and OpenEBS ZFS LocalPV
+One cluster with an HCloud control plane and dedicated servers as workers. A vSwitch connects the two networks.
 
-> **Provider IDs:** Bare-metal nodes use the canonical `hrobot://<server-id>` provider-ID format (enabled
-> via the `capi.syself.com/use-hrobot-provider-id-for-baremetal` annotation on the HetznerCluster). This
-> aligns CAPH's Machine providerID with the upstream Hetzner CCM robot provider.
+Hybrid clusters run Hetzner's cloud controller manager twice, because it can't manage HCloud routes and dedicated
+servers in one process:
 
-#### Bare Metal Setup
+| Deployment | Does |
+| --- | --- |
+| `ccm-hcloud` | Load balancers, the HCloud network and the internal addresses of HCloud nodes |
+| `ccm-hetzner` | Node objects of the dedicated servers, with provider IDs like `hrobot://1234567` |
 
-```bash
-# Interactive prompt; select hetzner, then bare-metal, when asked
-clusteraid config generate
-# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
-clusteraid cluster bootstrap --cluster-name <cluster>
-```
+`ccm-hetzner` runs only the `cloud-node` and `cloud-node-lifecycle` controllers, so the two don't both manage load
+balancers. Without `ccm-hcloud` the control-plane nodes have no internal address, and adding a second control-plane node
+gets stuck waiting for etcd. An `hcloud` cluster runs only `ccm-hcloud`, and a `bare-metal` cluster only `ccm-hetzner`.
 
----
+This is one cluster. To connect several clusters, see [Cluster mesh](./hybrid-setup.md).
 
-### Hybrid Mode
+### Floating IPs
 
-Combines HCloud control plane with mixed HCloud + Bare Metal workers.
+An HCloud Floating IP can give the control plane or an egress gateway a fixed address. The
+[hcloud-fip-controller](../../argocd-helm-charts/hcloud-fip-controller/README.md) chart moves it to another node when
+one fails. The nodes must be set up to accept the address, with netplan or cloud-init; the chart doesn't do that.
 
-#### Hybrid Cloud Controller Manager (CCM) Architecture
+## Provider guides
 
-Hybrid clusters run **two CCM instances** from the same upstream chart, because the Hetzner CCM cannot
-enable its route controller (networking) and Robot bare-metal support at the same time:
-
-| CCM Instance | Purpose | Scope |
-| ------------ | ------- | ----- |
-| `ccm-hcloud` | Networking (`HCLOUD_NETWORK`), InternalIP assignment, LoadBalancers, routes | HCloud nodes only |
-| `ccm-hetzner` | Robot provider-ID (`hrobot://`), node lifecycle | Bare-metal nodes only (controllers: `cloud-node`, `cloud-node-lifecycle`) |
-
-The HCloud CCM provides the `InternalIP` for the private-only control-plane nodes - without it, the
-apiserver cannot reach the kubelet and control-plane scale-up stalls on etcd health checks. The robot
-CCM is scoped to `cloud-node` + `cloud-node-lifecycle` only so it does not fight `ccm-hcloud` over
-LoadBalancers.
-
-> **Pure HCloud or pure Bare Metal clusters** use a single CCM instance.
-
-#### Floating IPs on Control-Plane Nodes
-
-Control-plane nodes can bind HCloud **Floating IPs** via netplan for a stable public endpoint. The
-[hcloud-fip-controller](../../argocd-helm-charts/hcloud-fip-controller/README.md) chart handles IP
-failover across nodes (leader-elected, ~15 s failover). The node-side IP binding (cloud-init/netplan)
-is the operator's responsibility.
-
-#### Hybrid Prerequisites
-
-- Both HCloud and Bare Metal SSH KeyPairs (see above)
-- Same disk wipe requirements as Bare Metal mode
-
-#### Hybrid Setup
-
-```bash
-# Interactive prompt; select hetzner, then hybrid, when asked
-clusteraid config generate
-# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
-clusteraid cluster bootstrap --cluster-name <cluster>
-```
-
----
-
-### Hetzner Cleanup
-
-All modes:
-
-```bash
-clusteraid cluster delete main --cluster-name <cluster>
-clusteraid cluster delete management --cluster-name <cluster>
-```
-
----
-
-## Common Operations
-
-### Access Cluster
-
-```bash
-export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
-kubectl cluster-info
-```
-
-Logs are saved in `~/.config/clusteraid/<cluster>/logs`. Access the ArgoCD and Grafana dashboards for monitoring.
-
-## See Also
-
-- [Bare Metal (On-Prem)](./bare-metal.md) - SSH-based multi-node without cloud APIs
-- [Single Host K8s](./single-host-k8s.md) - Local K3D for development
-- [Hybrid Setup](./hybrid-setup.md) - Cilium Cluster Mesh for multi-cloud connectivity
+- [Kubernetes version support](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/kubernetes-version-support.md)
+- [Add a bare-metal worker](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/add-bare-metal-worker.md)
+- [Rotate Hetzner credentials](../guides/hetzner/rotate-cloud-credentials.md)
+- [ClusterAid troubleshooting](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/troubleshooting.md)
