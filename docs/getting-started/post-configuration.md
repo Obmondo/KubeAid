@@ -1,214 +1,239 @@
-# Post-Configuration
+# Post-configuration
 
-After your cluster is bootstrapped, this guide covers verification, accessing services, and initial configuration.
-These steps are **the same for all providers**.
+What to do in the first hour with a new cluster. The commands assume `KUBECONFIG` points at it, as in
+[Access the cluster](./installation.md#access-the-cluster).
 
-## Step 1: Verify Cluster Health
-
-### Check Cluster Status
+## Step 1: Check the cluster
 
 ```bash
-export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
+clusteraid cluster status
+```
 
-# Verify cluster info
-kubectl cluster-info
+It lists the nodes, the Argo CD apps with the unhealthy ones first, the certificates, and the kubeconfig path. With
+`kubectl`:
 
-# Check all nodes are ready
+```bash
 kubectl get nodes
-
-# Check all system pods are running
-kubectl get pods -A
+kubectl -n argocd get applications
+kubectl get pods -A | grep -vE '([0-9]+)/\1 +Running|Completed'
 ```
 
-### Expected Output
+You want every node `Ready`, every application `Synced` and `Healthy`, and only the header line from the last command.
 
-All nodes should show `Ready` status and all pods should be `Running` or `Completed`.
-
-## Step 2: Access Dashboards
-
-KubeAid deploys several web interfaces for managing and monitoring your cluster.
-
-> **VPN-type clusters** (`cluster.type: vpn`, with NetBird/Keycloak): the public kube-apiserver load balancer is
-> disabled after bootstrap and cluster access moves to the NetBird mesh. Follow the
-> [post-bootstrap operator guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md)
-> instead of the generic kubeconfig flow on this page.
-
-### ArgoCD Dashboard
-
-ArgoCD provides GitOps-based application management.
+On a cloud cluster, check Cilium too:
 
 ```bash
-# Get ArgoCD URL
-kubectl get ingress -n argocd
-
-# Get admin password
-kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+kubectl -n cilium get pods -l k8s-app=cilium
+kubectl -n cilium exec ds/cilium -- cilium-dbg status --brief
 ```
 
-**Default credentials:**
+If you set up backups, check them with `clusteraid backup status`. The
+[backup status guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/backup-status.md) explains the
+output.
 
-- Username: `admin`
-- Password: retrieved from the `argocd-initial-admin-secret` Kubernetes secret, as shown above
+## Step 2: Open the dashboards
 
-### Grafana Dashboard
+Nothing is published outside the cluster by default. Use a port-forward.
 
-Grafana provides monitoring dashboards powered by Prometheus.
+### Argo CD
 
 ```bash
-# Get Grafana URL
-kubectl get ingress -n monitoring
+# Password for the user "admin"
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 
-# Get admin password
-kubectl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath="{.data.admin-password}" | base64 -d
+kubectl -n argocd port-forward svc/argocd-server 8080:443
 ```
+
+Open <https://localhost:8080>. The browser warns about the self-signed certificate; that is expected here.
+
+The `argocd` command can use your kubeconfig instead of a password:
+
+```bash
+kubectl config set-context --current --namespace=argocd
+argocd app list --core
+```
+
+### Grafana
+
+```bash
+kubectl -n monitoring port-forward svc/grafana 3000
+```
+
+Open <http://localhost:3000>. The first login is user `admin`, password `admin`. A password you change in the browser is
+lost when the pod restarts, because Grafana has no persistent storage. [Publish Grafana](#publish-grafana) shows how to
+set one that stays.
 
 ### Prometheus
 
-Access Prometheus directly for metrics and alerting configuration:
-
 ```bash
-kubectl get ingress -n monitoring
+kubectl -n monitoring port-forward svc/prometheus-k8s 9090
 ```
 
-## Step 3: Verify Core Components
+Open <http://localhost:9090>. It has no login of its own, so don't publish it without one in front.
 
-### Check ArgoCD Applications
+## Step 3: Check storage
+
+Not every platform has storage for PersistentVolumeClaims from the start:
 
 ```bash
-kubectl get applications -n argocd
+kubectl get storageclass
 ```
 
-All applications should show `Healthy` and `Synced` status.
+| Platform | Storage |
+| --- | --- |
+| AWS | None. Add the [aws-ebs-csi-driver](../../argocd-helm-charts/aws-ebs-csi-driver/) chart |
+| AWS EKS | `gp3`, once the nodes may use EBS. See [Cloud providers](../hosting/cloud-providers.md#aws-eks) |
+| Azure | The Azure disk driver, but no StorageClass. [Create one](../../argocd-helm-charts/azuredisk-csi-driver/README.md) |
+| Azure AKS | The StorageClasses that AKS brings |
+| Hetzner HCloud and hybrid | HCloud volumes, at most 16 on one server |
+| Hetzner bare metal | Rook Ceph, with three or more workers. With fewer, none |
+| Your own servers (KubeOne and BYOH) | `openebs-hostpath`, on the disk of one server. Not the default class |
+| Local K3D | `local-path`, from K3s. Lost with the cluster |
+| Local k0s | `openebs-hostpath`, on the machine's disk |
 
-### Check Cilium CNI
+If no class is marked `(default)`, name one in each claim with `storageClassName`. Do the same on a hybrid cluster with
+Rook Ceph: `rook-ceph-block` and `hcloud-volumes` are both marked as default there, and `hcloud-volumes` only works on
+HCloud servers.
 
-```bash
-kubectl -n kube-system get pods -l k8s-app=cilium
-kubectl -n kube-system exec -it ds/cilium -- cilium status
+To pick one, see [Choose your storage](../guides/choose-storage.md).
+
+## Step 4: Publish services on your domain
+
+You need three things: an ingress controller, a certificate issuer, and DNS records.
+
+1. Traefik. VPN clusters already have it. On other clusters, [add](./basic-operations.md#add-an-app) the
+   [traefik](../../argocd-helm-charts/traefik/) chart.
+2. The issuer `letsencrypt-prod`. Bootstrap creates it when `cluster.acmeEmail` is set in `general.yaml`. Check with
+   `kubectl get clusterissuer`. If it's missing, set `cluster.acmeEmail`, add the `issuer:` block from
+   [this example](../../argocd-helm-charts/Readme.md#2-add-the-values-file) to `values-cert-manager.yaml` with your own
+   address, merge it and sync `cert-manager`.
+3. A DNS record for each name, pointing at the address of the Traefik load balancer:
+
+   ```bash
+   kubectl -n traefik get svc
+   ```
+
+   On your own servers, `EXTERNAL-IP` stays `<pending>` until something in the cluster hands out addresses. Use
+   [Cilium](../../argocd-helm-charts/cilium/README.md#load-balancer-addresses) if the cluster runs it, or
+   [MetalLB](../../argocd-helm-charts/metallb/README.md).
+
+The two sections below change files that ClusterAid wrote. Another `clusteraid cluster bootstrap` writes them again, so
+put your changes back after it.
+
+### Publish Argo CD
+
+Set this in `k8s/<cluster>/argocd-apps/values-argocd.yaml`. If the file already has an `argo-cd:` block, for example with
+the SSH host key of your Git server, put the lines into that block. With two blocks, Helm ignores the first one.
+
+```yaml
+argo-cd:
+  global:
+    domain: argocd.example.com
+  server:
+    service:
+      annotations:
+        traefik.ingress.kubernetes.io/service.serverstransport: argocd-argocd-server@kubernetescrd
+    ingress:
+      enabled: true
+      ingressClassName: traefik
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt-prod
+      tls: true
+  extraObjects:
+    - apiVersion: traefik.io/v1alpha1
+      kind: ServersTransport
+      metadata:
+        name: argocd-server
+        namespace: argocd
+      spec:
+        insecureSkipVerify: true   # Argo CD's own certificate is self-signed
 ```
 
-### Check Sealed Secrets Controller
+Merge it and sync the `argocd` app.
 
-```bash
-kubectl get pods -n sealed-secrets -l app.kubernetes.io/name=sealed-secrets
+For `clusteraid cluster upgrade` and every `cluster bootstrap`, ClusterAid logs in to Argo CD over TLS, as the user
+`admin` with the password in the Secret `argocd-initial-admin-secret`. So:
+
+- Don't set `server.insecure` to `true`.
+- If you change the admin password under **User Info**, write the new one to that Secret too:
+
+  ```bash
+  kubectl -n argocd patch secret argocd-initial-admin-secret -p '{"stringData":{"password":"<new-password>"}}'
+  ```
+
+- If you set up [single sign-on](../../argocd-helm-charts/argo-cd/README.md#log-in-with-keycloak) and turn the admin
+  user off, turn it on again before you run one of these commands.
+
+### Publish Grafana
+
+> [!WARNING]
+> With `grafana_ingress_host` alone, anyone can log in to Grafana as `admin` with the password `admin`. Set a password
+> or Keycloak login in the same change.
+
+Create a sealed secret named `grafana-admin` in the `monitoring` namespace with the key `password`, as in
+[Step 5](#step-5-secret-management). Then set this in `k8s/<cluster>/<cluster>-vars.jsonnet`. The file already has a
+line with `grafana_root_url`, so change that one, and add the others next to it:
+
+```jsonnet
+grafana_ingress_host: 'grafana.example.com',
+grafana_root_url: 'https://grafana.example.com',
+grafana_ingress_annotations: {
+  'cert-manager.io/cluster-issuer': 'letsencrypt-prod',
+},
+grafana_external_env_vars: [{
+  name: 'GF_SECURITY_ADMIN_PASSWORD',
+  valueFrom: { secretKeyRef: { name: 'grafana-admin', key: 'password' } },
+}],
 ```
 
-### Check Backup Health
+Build the manifests as in [Prometheus configuration](../kubeaid/prometheus-configuration.md), merge them and sync the
+`kube-prometheus` app. For Keycloak login, see the
+[kube-prometheus notes](../../build/kube-prometheus/NOTES.md#integrate-keycloak-with-grafana).
 
-If disaster recovery is configured, verify backup health (CNPG and Velero) as reported by backup-exporter:
+## Step 5: Secret management
 
-```bash
-clusteraid backup status
-```
-
-See the [backup status guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/backup-status.md) for details.
-
-## Step 4: Configure DNS (If Applicable)
-
-If you're using custom domains for your cluster services, configure DNS records to point to your ingress load balancer:
+Secrets go into Git encrypted. `kubeseal` encrypts them with the cluster's public key, and only the controller in that
+cluster can decrypt them. In your `kubeaid-config` checkout:
 
 ```bash
-# Get the external IP/hostname of your ingress (KubeAid deploys Traefik by default)
-kubectl get svc -n traefik
-```
+mkdir -p k8s/<cluster>/sealed-secrets/my-app
 
-Create DNS records (A or CNAME) for:
-
-- `argocd.your-domain.com`
-- `grafana.your-domain.com`
-- `prometheus.your-domain.com`
-
-## Step 5: Secret Management
-
-KubeAid uses Sealed Secrets for secure secret management. Secrets are encrypted client-side and stored in Git.
-
-### Create a Sealed Secret
-
-```bash
-# Create a regular secret
 kubectl create secret generic my-secret --namespace my-app \
   --from-literal=username=myuser \
   --from-literal=password=mypassword \
-  --dry-run=client -o yaml > my-secret.yaml
-
-# Seal it into your kubeaid-config repository
-mkdir -p k8s/<cluster-name>/sealed-secrets/my-app
-kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
-  --format yaml < my-secret.yaml > k8s/<cluster-name>/sealed-secrets/my-app/my-secret.yaml
-rm my-secret.yaml
-
-# Commit and push; the secrets ArgoCD app applies it
+  --dry-run=client -o yaml |
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+    --format yaml > k8s/<cluster>/sealed-secrets/my-app/my-secret.yaml
 ```
 
-### Where Secrets Are Stored
+Merge the file. The `secrets` app applies it by itself; it is the only app that syncs automatically. The path is always
+`k8s/<cluster>/sealed-secrets/<namespace>/<secret-name>.yaml`.
 
-Sealed secrets should be committed to your `kubeaid-config` repository:
+The `secrets` app doesn't create namespaces. For a new app, sync the app first, or the secret can't be applied.
 
-```text
-k8s/<cluster-name>/sealed-secrets/<namespace>/<secret-name>.yaml
-```
+The name and namespace are part of the encryption. To move a secret to another namespace, seal it again.
 
-## Step 6: Configure Updates
+> [!CAUTION]
+> Back up the controller's keys now. Without them, a rebuilt cluster can't decrypt anything you sealed. See
+> [Backup and restore](../../argocd-helm-charts/sealed-secrets/README.md#how-to-backup-and-restore-sealed-secrets).
 
-Obmondo publishes KubeAid feature and security updates as
-[release tags](https://github.com/Obmondo/KubeAid/releases). How they reach you depends on which repository your
-ArgoCD Applications point at:
+## Step 6: Configure updates
 
-- **The Obmondo repository directly** (the default): nothing to configure - new release tags are available as soon
-  as they are published.
-- **Your own fork**: pull upstream releases into it yourself:
+KubeAid updates are published as [release tags](https://github.com/Obmondo/KubeAid/releases). Your apps are pinned to
+one tag, so a new release changes nothing until you move them to it. [Update
+KubeAid](./basic-operations.md#update-kubeaid) has the steps.
 
-  ```bash
-  cd /path/to/your/kubeaid-fork
-  git remote add upstream https://github.com/Obmondo/KubeAid.git
-  git fetch upstream --tags
-  git merge upstream/master
-  git push origin master --tags
-  ```
-
-Either way, a new release tag changes nothing on the cluster by itself - your ArgoCD Applications pin the KubeAid
-repository to a release tag. To roll an update out, bump that pinned tag; see
-[Update KubeAid ArgoCD Apps](../operations/update-kubeaid-argocd-apps.md).
-
-## Provider-Specific Notes
-
-### Hetzner HCloud
-
-> **Storage Limitation:** HCloud storage only allows a maximum of 16 buckets (PersistentVolumes) per physical node.
-> Monitor PV usage to avoid exhausting storage before node resources.
-
-### Azure
-
-If using Azure Workload Identity, verify the webhook is functioning:
+If you run your own mirror, bring new releases into it first:
 
 ```bash
-kubectl get pods -n azure-workload-identity-system
+git remote add upstream https://github.com/Obmondo/KubeAid.git   # only once
+git fetch upstream --tags
+git checkout master
+git merge upstream/master
+git push origin master --tags
 ```
 
-### AWS
+## Next
 
-Verify Kube2IAM is properly configured for pod IAM credentials:
-
-```bash
-kubectl get pods -n kube-system -l app=kube2iam
-```
-
-## Troubleshooting
-
-### Common Issues
-
-| Issue | Solution |
-| ------- | ---------- |
-| Nodes not ready | Check kubelet logs: `kubectl describe node <node-name>` |
-| Pods stuck in Pending | Check for resource constraints: `kubectl describe pod <pod-name>` |
-| ArgoCD apps not syncing | Check ArgoCD logs: `kubectl logs -n argocd deployment/argocd-application-controller` |
-| Network issues | Check Cilium status: `kubectl -n kube-system exec -it ds/cilium -- cilium status` |
-
-### Log Locations
-
-Everything the CLI produces lives in the cluster's directory under `~/.config/clusteraid/<cluster>/`
-(on macOS: `~/Library/Application Support/clusteraid/<cluster>/`):
-
-- **Bootstrap logs:** `<cluster>/logs/` (one timestamped file per run)
-- **Kubeconfig:** `<cluster>/kubeconfigs/main.yaml`
-- **Configuration files:** `<cluster>/configs/`
+Add your first app with [Basic operations](./basic-operations.md#add-an-app). If something looks wrong, see
+[Troubleshooting](../troubleshooting.md).

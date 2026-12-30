@@ -1,32 +1,107 @@
 # CISO Assistant
 
-CISO Assistant is an open source GRC (Governance, Risk, Compliance) platform. 
+[CISO Assistant](https://github.com/intuitem/ciso-assistant-community) is an open source tool for governance, risk and
+compliance work. For what you do with it once it runs, see the [guide](../../docs/guides/ciso-assistant.md).
 
-## Creating a superuser
+## What KubeAid adds
 
-Find your backend pod, then run `createsuperuser` inside it directly with `kubectl exec`:
+A PostgreSQL cluster (`ciso-assistant-pgsql`) run by [CloudNativePG](../cloudnative-pg/readme.md), and a database dump
+CronJob that you can turn on.
 
-```bash
-kubectl exec -it <backend-pod-name> -n <namespace> -- poetry run python manage.py createsuperuser
+## Install
+
+Follow the [general steps](../Readme.md) with namespace `ciso-assistant`. The CloudNativePG operator must be in the
+cluster.
+
+> [!CAUTION]
+> Set the values below before the first sync. Without `databaseType: externalPgsql` under the `ciso-assistant` key, the
+> app keeps its data in SQLite in a temporary directory, and everything is gone when the pod restarts.
+
+Create the key that Django signs sessions with, and [seal it](../sealed-secrets/README.md):
+
+```sh
+kubectl create secret generic ciso-assistant-django -n ciso-assistant \
+  --from-literal=django-secret-key="$(openssl rand -hex 32)" --dry-run=client -o yaml
 ```
 
-It'll prompt you for email and password.
+## Configuration
 
-If you ever lose the password later, run `changepassword` the same way:
+```yaml
+ciso-assistant:
+  global:
+    domain: ciso.example.com
+    tls: true
+  backend:
+    config:
+      emailAdmin: admin@example.com
+      databaseType: externalPgsql
+      djangoExistingSecretKey: ciso-assistant-django
+    persistence:
+      sqlite:
+        enabled: true          # the task queue needs it, also with PostgreSQL
+      localStorage:
+        enabled: true          # uploaded evidence files
+  externalPgsql:
+    host: ciso-assistant-pgsql-rw
+    user: ciso-assistant
+    database: ciso-assistant
+    existingSecret: ciso-assistant-pgsql-app
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+    tls:
+      enabled: true
+      existingSecret: ciso-assistant-tls
 
-```bash
-kubectl exec -it <backend-pod-name> -n <namespace> -- poetry run python manage.py changepassword <email>
+global:
+  postgresql:
+    database: ciso-assistant
+    owner: ciso-assistant
 ```
 
-## Checking if a superuser already exists
+### Email
 
-Useful if you're not sure whether someone already set one up, or you're debugging why login isn't working. Open a Django shell the same way, via `kubectl exec`:
+CISO Assistant sends invitations and password resets by email. The default server is `smtp.server.local:25`, which
+doesn't exist, so without this setting the emails are lost without an error in the UI:
 
-```bash
-kubectl exec -it <backend-pod-name> -n <namespace> -- poetry run python manage.py shell
+```yaml
+ciso-assistant:
+  backend:
+    config:
+      smtp:
+        host: mail.system        # the mail chart in the namespace system, or your own server
+        port: 587
+        useTls: false            # true if the server wants STARTTLS
+        defaultFrom: no-reply@example.com
+        # username: ciso-assistant
+        # existingSecret: ciso-assistant-smtp    # key: email-primary-password
 ```
 
-Then:
+To test it, [add a user](../../docs/guides/ciso-assistant.md#add-people) and look for the email. Errors are in the log:
+
+```sh
+kubectl logs -n ciso-assistant deploy/ciso-assistant-backend -c backend | grep -iE 'mail|smtp'
+```
+
+## Create the first administrator
+
+At the first start, the app creates an administrator with the address in `emailAdmin`, without a password. Set one:
+
+```sh
+kubectl exec -it -n ciso-assistant deploy/ciso-assistant-backend -c backend -- \
+  poetry run python manage.py changepassword admin@example.com
+```
+
+To create an administrator with another address, use `createsuperuser` in place of `changepassword <address>`. It asks
+for the address and a password.
+
+## Troubleshooting
+
+If an administrator lost the password, set a new one with `changepassword` as above.
+
+To see which administrators exist, open a Django shell with `poetry run python manage.py shell` in the same container:
 
 ```python
 from iam.models import User
@@ -34,57 +109,10 @@ for u in User.objects.filter(is_superuser=True):
     print(u.email, u.is_active, u.date_joined)
 ```
 
-This prints out every superuser account, whether it's active, and when it was created.
+## Backup
 
-## Email validation
+Backups are off by default. Turn on `global.postgresql.logicalbackup` or `global.postgresql.backups` for the database,
+as described for [CloudNativePG](../cloudnative-pg/readme.md). For `backups`, set `schedule` too. It has six fields, the
+first is seconds, so `0 0 2 * * *` is 02:00. The chart's own value runs every hour.
 
-CISO Assistant sends emails for user invitations and password resets. Without SMTP configured, the app defaults to `smtp.server.local:25` which won't resolve in most clusters, causing invitation emails to silently fail.
-
-To enable email, add the following under the `ciso-assistant:` key in your values file:
-
-```yaml
-ciso-assistant:
-  backend:
-    config:
-      smtp:
-        host: <smtp-host>       # e.g. mail.system for an in-cluster relay
-        port: 587
-        useTls: false           # set to true if your relay requires STARTTLS
-        defaultFrom: no-reply@your-domain.com
-        # Optional — only needed if your relay requires authentication:
-        # username: myuser
-        # password: mypassword
-        # existingSecret: my-smtp-secret   # alternative: pull creds from a K8s secret
-```
-
-If you're running the `mail` chart in the same cluster as a postfix relay, the host is typically `mail.<namespace>` (e.g. `mail.system`), port `587`, with no authentication required.
-
-To verify email is working after applying the config, add a user via the UI (**Organization → Users → Add user**) and confirm the invitation email arrives. You can also check backend pod logs for SMTP errors:
-
-```bash
-kubectl logs -n <namespace> <backend-pod-name> | grep -i smtp
-```
-
-## Adding users
-
-Once you're logged in as admin, you don't need the CLI for this - there's a normal UI flow.
-
-In the app: **Organization → Users → Add user**. Enter their email, assign a role (regular user, admin, etc., depending on what's configured under access control), and save.
-
-The admin "add user" form doesn't ask you to set a password. It creates the account and fires off an invitation email with a link for the user to set their own password.
-
-## Adding admin users
-
-Same flow as adding a normal user, just assign the admin role/group when creating them (or edit an existing user and change their group afterward: Organization → Users → select user → update their role).
-
-## Storing evidence
-
-Evidence in CISO Assistant is what justifies a compliance requirement's status, or proves a control was actually applied. It's attached at the requirement level inside a compliance assessment/audit.
-
-Each piece of evidence supports:
-
-- A **description** - what it shows
-- A **file** - upload something directly
-- A **link** - point to wherever the actual artifact already lives
-
-If your controls already live somewhere else - a git repo, a wiki, a ticketing system - you don't need to duplicate that content into CISO Assistant. You just link to it and add a short description of what it proves. Keeps a single source of truth instead of two copies that can drift out of sync.
+The uploaded files are on the backend's volume, which only a volume backup such as [Velero](../velero/README.md) covers.

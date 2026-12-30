@@ -1,26 +1,37 @@
 # Grafana
 
-## Adding Custom Dashboards via GitOps
+How to log in, and all Grafana settings, are in
+[Prometheus configuration](../../../docs/kubeaid/prometheus-configuration.md#grafana). For single sign-on see
+[Grafana login with Keycloak](../NOTES.md).
 
-- Open **Dashboard settings** in Grafana for the dashboard you want to add.
-- Click **JSON Model** and copy the JSON into a file in your kubeaid-config repo.
-- Reference it in your cluster vars file:
+Two related tasks are on that page as well:
+[resetting the Grafana password](../../../docs/kubeaid/prometheus-configuration.md#reset-the-grafana-password) and
+[the Alertmanager Secret](../../../docs/kubeaid/prometheus-configuration.md#send-alerts-somewhere) for Slack and other
+receivers.
 
-  ```jsonnet
-  grafana_dashboards: {
-    'Custom Grafana Folder': {
-      'custom-dashboard.json': (import '../path/to/custom-dashboard.json'),
-    },
-  },
-  ```
+## Adding custom dashboards via GitOps
 
-- Run the build script, push to your kubeaid-config repo, and sync the `kube-prometheus` ArgoCD app. The Grafana pod will restart and reflect the new dashboard.
+Grafana has no persistent volume, so a dashboard that exists only in the UI is gone after a restart.
 
-### Persisting dashboard changes
+1. Build the dashboard in Grafana, then export its JSON model and save it in your kubeaid-config repository, for example
+   as `k8s/<cluster-name>/dashboards/my-app.json`.
+2. Import it in the cluster's vars file. The path is relative to that file, and the first key is the Grafana folder:
 
-- Save the changes in Grafana, copy the updated JSON model from **Dashboard Settings**.
-- Overwrite `custom-dashboard.json` in your kubeaid-config repo.
-- Run the build script, merge, and sync in ArgoCD (expect ConfigMap changes).
+   ```jsonnet
+   grafana_dashboards: {
+     'My team': {
+       'my-app.json': (import 'dashboards/my-app.json'),
+     },
+   },
+   ```
+
+3. [Build the manifests](../../../docs/kubeaid/prometheus-configuration.md#build-the-manifests), merge them and sync the
+   `kube-prometheus` app. Adding a dashboard restarts Grafana.
+
+To change it later, edit it in Grafana, export the JSON again, overwrite the file and repeat step 3. Changes you only save
+in Grafana are lost.
+
+To ship a dashboard to every cluster, put it in a [mixin](mixins.md#add-dashboards).
 
 ## Loki data sources
 
@@ -69,142 +80,8 @@ grafana_resources: {
 },
 ```
 
-Run the build script, push to your kubeaid-config repo, and sync the `kube-prometheus` ArgoCD app.
+## Plugins without internet access
 
-## Adding the Alertmanager Secret
-
-Use the [example config](../examples/alertmanager-config/alertmanager-main-slack.yaml) to create your `alertmanager-main` secret.
-
-Seal it with your Slack URL:
-
-```sh
-kubectl create secret generic alertmanager-main \
-  --dry-run=client --namespace monitoring \
-  --from-literal=slack-url='https://your-slack-channel-url' -o yaml | \
-  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
-  --namespace monitoring -o yaml --merge-into alertmanager-main.yaml
-```
-
-Or generate an empty sealed secret:
-
-```sh
-kubectl create secret generic alertmanager-main --dry-run=client -o yaml | \
-  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
-  --format yaml --merge-into alertmanager-main.yaml
-```
-
-## Integrating Keycloak with Grafana
-
-See [NOTES.md](../NOTES.md#integrate-keycloak-with-grafana).
-
-## Resetting the Grafana Admin Password
-
-```sh
-GrafanaPod=$(kubectl get pods -n monitoring | grep grafana | awk '{print $1}')
-kubectl exec -it $GrafanaPod -n monitoring -- grafana-cli admin reset-admin-password <new-password>
-```
-
-If that doesn't work, restart the pod:
-
-```sh
-kubectl delete pod $GrafanaPod -n monitoring
-```
-
-## Air-Gapped Deployment (Grafana Oncall Plugin)
-
-By default Grafana downloads the `grafana-oncall-app` plugin from `grafana.com` at startup. In an air-gapped cluster this fails on every restart. The steps below serve the plugin from Harbor instead.
-
-### Step 1 — Push the plugin to Harbor as an OCI artifact
-
-Copy the plugin from the Grafana pod or download it:
-
-```sh
-kubectl cp <GRAFANA_POD>:/var/lib/grafana/plugins/grafana-oncall-app ./grafana-oncall-app
-zip -r grafana-oncall-app.zip grafana-oncall-app/
-oras push <HARBOR_URL>/<PROJECT>/grafana-oncall-app-plugin:<VERSION> \
-  grafana-oncall-app.zip:application/zip
-```
-
-### Step 2 — Mirror the `oras` image to Harbor
-
-```sh
-docker pull ghcr.io/oras-project/oras:<VERSION>
-docker tag  ghcr.io/oras-project/oras:<VERSION> <HARBOR_URL>/<PROJECT>/oras:<VERSION>
-docker push <HARBOR_URL>/<PROJECT>/oras:<VERSION>
-```
-
-### Step 3 — Create Kubernetes secrets
-
-```sh
-# imagePullSecret for the oras init container
-kubectl create secret docker-registry harbor-pull-secret \
-  --docker-server=<HARBOR_URL> \
-  --docker-username=<robot-account> \
-  --docker-password=<robot-token> \
-  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > harbor-pull-secret-sealed.yaml
-
-# Registry credentials for oras pull inside the init container
-kubectl create secret generic harbor-registry-credentials \
-  --from-literal=username=<robot-account> \
-  --from-literal=password=<robot-token> \
-  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > harbor-registry-credentials-sealed.yaml
-```
-
-Commit both sealed secret files to your kubeaid-config repo.
-
-### Step 4 — Configure kubeaid-config values
-
-```yaml
-oncall:
-  grafanaPluginInstall:
-    enabled: true
-  grafana:
-    plugins: []
-    grafana.ini:
-      plugins:
-        preinstall_sync_enabled: false
-    env:
-      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: grafana-oncall-app
-    image:
-      pullSecrets:
-        - harbor-pull-secret
-    extraInitContainers:
-      - name: install-oncall-plugin
-        image: <HARBOR_URL>/<PROJECT>/oras:<VERSION>
-        command: [sh, /scripts/install-plugin.sh]
-        env:
-          - name: HARBOR_USER
-            valueFrom:
-              secretKeyRef:
-                name: harbor-registry-credentials
-                key: username
-          - name: HARBOR_PASSWORD
-            valueFrom:
-              secretKeyRef:
-                name: harbor-registry-credentials
-                key: password
-          - name: HARBOR_PLUGIN_REF
-            valueFrom:
-              secretKeyRef:
-                name: harbor-registry-credentials
-                key: plugin
-        volumeMounts:
-          - name: storage
-            mountPath: /var/lib/grafana
-          - name: plugin-install-script
-            mountPath: /scripts
-    extraVolumes:
-      - name: plugin-install-script
-        configMap:
-          name: oncall-grafana-plugin-install
-          defaultMode: 0755
-      - name: provisioning
-        configMap:
-          name: helm-testing-grafana-plugin-provisioning
-```
-
-> **NOTE:** `extraInitContainers` and `extraVolumes` replace (not merge) subchart defaults — include the `provisioning` volume explicitly.
-
-### Step 5 — Block egress to grafana.com
-
-Enable `CiliumNetworkPolicy` to enforce that the Grafana pod cannot reach `grafana.com`.
+`grafana_plugins` makes Grafana download the plugins from grafana.com at every start. In a cluster without internet access
+that fails, and the plugins are missing. The build has no setting for another plugin source, so leave `grafana_plugins`
+empty there.

@@ -1,50 +1,73 @@
 # Upgrading
 
-## Upgrading to a new kube-prometheus version
+To move one cluster to another kube-prometheus version, see
+[Prometheus configuration](../../../docs/kubeaid/prometheus-configuration.md#upgrade-kube-prometheus). This page is about
+the versions KubeAid ships.
 
-Change the `kube_prometheus_version` field in your cluster vars file (e.g. `k8s/<cluster-name>/<cluster-name>-vars.jsonnet`) and run the build script again:
+Run the commands from the root of the repository. They need
+[`jb`](https://github.com/jsonnet-bundler/jsonnet-bundler):
 
 ```sh
-./build/kube-prometheus/build.sh ../<your-kubeaid-config>/k8s/<cluster-name>
+go install github.com/jsonnet-bundler/jsonnet-bundler/cmd/jb@latest
 ```
 
-The version directory must already exist under `build/kube-prometheus/libraries/`. If not, run `setup-version.sh` first.
+## Add a kube-prometheus version
 
-If `kube_prometheus_version` is not set in the vars file, it defaults to `v0.17.0`.
+1. Download the libraries:
 
-## Updating a single mixin
+   ```sh
+   ./build/kube-prometheus/setup-version.sh <version-tag>
+   ```
 
-To update a specific mixin to its latest upstream version (defaults to the latest release):
+   This creates `libraries/<version-tag>/` with kube-prometheus and every upstream mixin. The exact commits are in its
+   `jsonnetfile.lock.json`.
+
+2. Copy a directory in `e2e/vars/` to `e2e/vars/<version-tag>/` and change `kube_prometheus_version` in each file. The
+   version in the file decides what is built, not the directory name.
+3. Add the version to the compatibility table in `build.sh` and in the [README](../README.md#compatibility).
+4. Run the [tests](debugging.md#run-the-tests).
+5. To make it the default, change `kube_prometheus_version` in `lib/default_vars.libsonnet`. Every cluster that doesn't
+   set a version gets it with its next build.
+
+Check the [kube-prometheus changelog](https://github.com/prometheus-operator/kube-prometheus/blob/main/CHANGELOG.md) for
+breaking changes before you change the default.
+
+## Update an upstream mixin
 
 ```sh
-# Update a single mixin in the default version (v0.17.0)
+# Names you can use
+./build/kube-prometheus/update-mixin.sh --list
+
+# One mixin, in the default kube-prometheus version
 ./build/kube-prometheus/update-mixin.sh ceph-mixin
 
-# Update a single mixin in a specific version
-./build/kube-prometheus/update-mixin.sh ceph-mixin v0.13.0
+# One mixin in another version
+./build/kube-prometheus/update-mixin.sh ceph-mixin v0.18.0
 
-# Update all direct dependencies
+# Everything
 ./build/kube-prometheus/update-mixin.sh --all
-
-# List available mixin names
-./build/kube-prometheus/update-mixin.sh --list
 ```
 
-## Adding a new version
+Without a version the script updates only the default one, so repeat it for the others.
 
-If a kube-prometheus version isn't already present in KubeAid, run:
+It stays on the branch or tag in the version's `jsonnetfile.json`. Mixins on a branch move to its latest commit. The Loki
+and Mimir mixins and kube-prometheus are pinned to a tag or commit: to move those, change the version in `setup-version.sh`
+and in each `jsonnetfile.json` first.
+
+## Reinstall a broken version
+
+`setup-version.sh` refuses to touch a version that exists, so remove it first:
 
 ```sh
-./build/kube-prometheus/setup-version.sh <version-tag>
+rm -rf ./build/kube-prometheus/libraries/v0.19.0/
+./build/kube-prometheus/setup-version.sh v0.19.0
 ```
 
-## Cleaning up broken vendor directories
+This downloads the mixins that follow a branch at their latest commit, not at the commit you had. To get back what is in
+Git, run `git checkout -- build/kube-prometheus/libraries/v0.19.0` instead.
 
-If you encounter broken version dependencies, delete the version directory and re-run setup:
+## Older versions
 
-```sh
-rm -rf ./build/kube-prometheus/libraries/v0.16.0/
-./build/kube-prometheus/setup-version.sh v0.16.0
-```
-
-> **NOTE:** v0.16.0 is a special release. The upstream kube-prometheus v0.16.0 had an issue which was resolved by pointing to this patch commit: [prometheus-operator/kube-prometheus#2733](https://github.com/prometheus-operator/kube-prometheus/pull/2733)
+The v0.16.0 tag of kube-prometheus had a bug. KubeAid releases that contain v0.16.0 use the commit that fixed it,
+[prometheus-operator/kube-prometheus#2733](https://github.com/prometheus-operator/kube-prometheus/pull/2733), and not the
+tag.

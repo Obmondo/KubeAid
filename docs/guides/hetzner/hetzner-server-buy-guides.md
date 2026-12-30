@@ -1,114 +1,86 @@
+# Choosing Hetzner servers
 
-# Hetzner Bare Metal & HCloud Server Purchasing Guide
+What to order for a KubeAid cluster on Hetzner. Prices change, so check
+[Hetzner Cloud](https://www.hetzner.com/cloud/), [dedicated servers](https://www.hetzner.com/dedicated-rootserver/) and
+the [server auction](https://www.hetzner.com/sb/) for them.
 
-This document provides guidance for purchasing Hetzner servers for Kubernetes deployments, including recommended hardware,
-cluster layouts, and best practices.
+## Choose a layout
 
----
+| Layout | Choose it when |
+| --- | --- |
+| HCloud only | The load changes, or you want to start small. Workers are added and removed by themselves |
+| Hybrid | You need a lot of CPU, memory or disk for the money, all the time. The usual choice for production |
+| Bare metal only | You want no cloud servers in the cluster. You add and remove servers yourself |
 
-## 1. Supported Cluster Layouts
+In a hybrid cluster the control plane runs on small HCloud servers and the workload on dedicated ones. That way you
+don't pay for a dedicated server that does little.
 
-We support three types of cluster layouts:
+| Layout | Control plane | Workers |
+| --- | --- | --- |
+| HCloud, test | 1 HCloud server | 1 or more HCloud servers |
+| HCloud, production | 3 HCloud servers | 3 or more HCloud servers |
+| Hybrid, production | 3 HCloud servers | 3 or more dedicated servers |
+| Bare metal, test | 1 dedicated server | 1 dedicated server |
+| Bare metal, production | 3 dedicated servers | 3 or more dedicated servers |
 
-| Layout             | Description                                                             |
-| ------------------ | ----------------------------------------------------------------------- |
-| **All HCloud**     | Control plane and worker nodes fully deployed on HCloud servers.        |
-| **All Bare Metal** | Control plane and worker nodes fully deployed on bare metal servers.    |
-| **Hybrid**         | Control plane on HCloud servers and worker nodes on bare metal servers. |
+The control plane needs an odd number. With three, the cluster survives the loss of one. With one, the Kubernetes API is
+down while that server is down.
 
----
+Order at least three dedicated workers if your apps need storage: Rook Ceph is only installed from three up.
 
-## 2. Bare Metal Server Recommendations
+## HCloud servers
 
-**Note:** Bare metal clusters have no limits on volume creation but do not support automatic node scaling.
+- Control plane: `cax21` (Arm, 4 vCPU, 8 GB) is ClusterAid's default.
+- Workers: anything that fits your apps. `cax41` (Arm, 16 vCPU, 32 GB) is a good size for general use. Check that your
+  own container images are built for arm64, or choose an x86 type.
+- Not every type is sold in every location, and the Arm types (`cax`) can be sold out everywhere. Before you bootstrap,
+  check the control-plane type and
+  [set the worker type](../../getting-started/pre-configuration.md#hetzner). If `cax21` isn't available, use an x86 type
+  such as `cpx32` for the control plane too, in `cloud.hetzner.controlPlane.hcloud.machineType`.
 
-For **bare metal clusters**, we recommend:
+`hcloud server-type list` shows every type. `hcloud server-type describe <type>` shows for each location if it is
+`Available` now.
 
-* **Single server setup**: One node (suitable for testing or small deployments).
-* **High-availability setup**: 3 control plane nodes + 3 worker nodes for redundancy.
-(we recommend running the control plane on VMs to save on resources and cost).
+An HCloud server can have at most 16 volumes. If you run many small databases, choose more small workers over a few
+large ones. A volume can only be attached to a server in the same location. Storage on dedicated servers, from Ceph or
+local disks, doesn't have the limit of 16.
 
-### Best Practices
+## Dedicated servers
 
-* Purchase servers via **Hetzner auctions** to reduce costs.
-* Ensure control plane nodes are located **in the same country but across different datacenters** to maintain redundancy.
-* Include separate backup servers for critical data.
-* We recommend control planes to be VMs (HCloud node) to save resources and cost.
+Every server needs at least two disks of 512 GB or more. KubeAid mirrors the operating system (80 GB) and a ZFS pool
+(220 GB) over the two fastest, and gives the rest to Ceph.
+With a 5 Gbit/s network card or faster, ZFS goes on the two slowest instead. From the start, Ceph uses at most two NVMe
+and two SATA disks of a server. See [how disks are used](../../hosting/cloud-providers.md#bare-metal-mode).
 
-### Hardware Recommendations
+| Role | Memory | Disks |
+| --- | --- | --- |
+| Worker | 64 GB | 2 x 1 TB NVMe |
+| Control plane | 8 GB or more | 2 x 512 GB |
+| Backup server, outside the cluster | 32 GB | 4 x 10 TB enterprise HDD |
 
-#### Backup Server
+- Buy from the auction to save money. The disks there are used, and some fail the check before the install. See
+  [hardware failures](./hetzner-hardware-failures.md).
+- Choose ECC memory for servers that hold data.
+- Put servers with the same role in the same country but in different datacenters, so that one datacenter failure
+  doesn't take all of them.
+- Keep backups on a server that isn't part of the cluster.
+- Don't run public services on control-plane nodes. If you have to run some apps there, give the servers the memory and
+  disks of a worker.
 
-* Storage: 4 × 10 TB SATA Enterprise HDD
-* RAM: 4 × 8192 MB DDR3 ECC
-* Network: 1 Gb NIC
+### Network
 
-#### Control Plane Node
+A 1 Gbit/s card is enough for most clusters. If you use Ceph a lot, a 10 Gbit/s card in each worker makes copying data
+between them faster. You don't need a 10 Gbit/s uplink for that. The uplink is a separate product, and only matters for
+traffic to the internet.
 
-* Storage: 40 GB SSD
-* RAM: 4 GB
-* Notes: Control plane nodes will not run many workloads.
-* If you need to schedule workloads on control plane nodes, you can use the worker node configuration below;
-  however, this is **not recommended for security reasons**. The pods running on the control plane node should not run public
-  ingress services.
+## Before you bootstrap
 
-#### Single-Host Cluster / Worker Node
+- Dedicated servers show as ready in [Robot](https://robot.hetzner.com).
+- They boot in UEFI mode. Newer models do. On one from before 2021, start the rescue system and check that
+  `/sys/firmware/efi` exists.
+- There is nothing on their disks you want. They are erased.
+- You have the ID of each server, and a private IP address picked for it.
+- For three dedicated control-plane servers, you ordered a
+  [Failover IP](https://docs.hetzner.com/robot/dedicated-server/ip/failover/).
 
-* Storage: 2 × 1 TB SSD M.2 NVMe
-* RAM: 4 × 16384 MB DDR4
-
-### Optional Networking Enhancement
-
-* Add a **10 Gb NIC** to bare metal nodes to boost internal connectivity (cost: ~5€ per NIC per node).
-* Only required for internal node traffic; a 10 Gb uplink is **not necessary**. A 10 Gb uplink can cost 43+€
-  and is only required if high-speed internet connectivity is needed.
-
----
-
-## 3. HCloud Server Recommendations
-
-* **Control Plane Node**: CAX11 (2 vCPU, 4 GB RAM, 40 GB storage, ~4€/month)
-* **Worker Node**: CAX41 (16 vCPU, 32 GB RAM, 320 GB storage, ~23€/month)
-
-### Important Notes
-
-* HCloud nodes have a **limit of 16 volumes per node**.
-* Volume attachment is subject to **location limitations per country**, so plan accordingly.
-
----
-
-## 4. Hybrid Cluster  (Recommended setup)
-
-* **Control Plane**: CAX11 HCloud server (~4€/month)
-* **Worker Node**: Bare Metal
-
-  * RAM: 4 × 16384 MB DDR4
-  * Storage: 2 × 1 TB SSD M.2 NVMe
-
-### Optional Networking
-
-* Add a 10 Gb NIC to bare metal worker nodes to improve internal connectivity (~5€ per NIC).
-
----
-
-## 5. Cluster Configurations Chart
-
-| Layout            | Nodes                                               | Storage       | RAM           | Notes                               |
-| ----------------- | --------------------------------------------------- | ------------- | ------------- | ----------------------------------- |
-| Single Bare Metal | 1 node                                              | 2 × 1 TB NVMe | 4 × 16 GB     | Small/test cluster                  |
-| HA Bare Metal     | 3 control + 3 worker                                | 2 × 10 TB HDD | 4 × 16 GB     | Production with redundancy          |
-| All HCloud        | 3 control (CAX11) + 3 worker (CAX41)                | CAX41 default | CAX41 default | Cloud cluster with scaling          |
-| Hybrid            | 1 or 3 control (CAX11) + 1 or 3 worker (bare metal) | 2 × 1 TB NVMe | 4 × 16 GB     | Internal high-performance workloads |
-
----
-
-## 6. Summary of Best Practices
-
-* Always **distribute control plane nodes across datacenters**.
-* Use **Hetzner auctions** for bare metal servers to reduce costs.
-* Match node specifications to their role:
-
-  * Control plane: moderate RAM + SSD
-  * Worker nodes: large storage + ECC RAM
-* For hybrid setups, HCloud provides flexibility and easy scaling, while bare metal delivers high performance.
-* Consider optional **10 Gb NICs** to improve intra-cluster communication on bare metal nodes.
+Then continue with [Prerequisites](../../getting-started/prerequisites.md#hetzner).

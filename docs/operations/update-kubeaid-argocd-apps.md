@@ -1,34 +1,92 @@
-# Update kubeaid apps managed via argocd
+# Update the KubeAid release of a cluster
 
-* This Script changes all application tags - to the target KubeAid release(tag)
-* You can get the release tags from here https://github.com/Obmondo/KubeAid/releases
-* This scripts need to be run manually during the service or a day before and raise the PR and get it to merged.
-![alt text](../images/argocd-app-update.png)
-* Make sure the same tag is used for the entire service window cycle **DO NOT: use latest/recent tag in the middle of
-  service window cycle**
+Every Argo CD Application that comes from KubeAid pins a KubeAid release in `targetRevision`. To upgrade the
+applications, you change that tag in your kubeaid-config repository, merge, and sync. Nothing changes in the cluster
+until you sync. For how to plan and run the sync, see [Upgrade KubeAid apps in a service window](./argocd-apps-service-window.md).
 
-If a customer chooses to deploy the Helm chart using different application names—such as **traefik-external** or
-**traefik-internal**—we must manually add each of these names to:
+Pick a tag from the [KubeAid releases](https://github.com/Obmondo/KubeAid/releases) and read the notes of every
+release you skip.
 
-```text
-k8s/<cluster-name>/kube-prometheus/argocd-application-prometheus-rulesprometheusRuleExample.yaml
-```
+If your Applications point to your own fork or mirror of KubeAid, make sure it has the new tag first.
 
-This has to be done manually because a single Helm chart can be reused to deploy multiple applications under different
-names.
-For example, in Obmondo, *traefik* is deployed as **external**, **private**, etc., each requiring its own entry.
+## Change the tag
 
-## Update the tags for a cluster
-
-* should be run at this folder level `/kubeaid-config/k8s/`
-
-The Docker image below (`harbor.obmondo.com/...`) is Obmondo-internal tooling, hosted on Obmondo's private registry;
-if you're not an Obmondo operator, run `bin/update-kubeaid-argocd-app.sh` directly instead.
+You need [yq](https://github.com/mikefarah/yq) version 4. Work on a branch, and run this from the `k8s/` folder of
+kubeaid-config:
 
 ```sh
-docker run -it  -v $(pwd):/workspace -v ../../KubeAid:/KubeAid harbor.obmondo.com/obmondo/kubeaid-update-apps:1.0.0 /KubeAid/bin/update-kubeaid-argocd-app.sh -c <cluster-name> -r <tag-for-the-current-window-cycle>
+export CLUSTER=<cluster-name>
+export TAG=<kubeaid-release>
+
+for file in $(grep -l 'path: argocd-helm-charts/' "$CLUSTER"/argocd-apps/templates/*.yaml); do
+  yq -i '(.. | select(tag == "!!map") | select(.path == "argocd-helm-charts/*") | .targetRevision) = strenv(TAG)' "$file"
+  yq -i '.metadata.labels."kubeaid.io/version" = strenv(TAG)' "$file"
+done
+
+git diff
 ```
 
-> **if you're using Obmondo(https://obmondo.com), we will handle your service windows end-to-end — including
-  notifications and coordination with stakeholders or technical contacts. If not, you will need to manage service window
-  planning and communication on your own.**
+The diff should change only `targetRevision` on the KubeAid source and the `kubeaid.io/version` label. The second
+source of each Application, your kubeaid-config, stays on `HEAD`.
+
+The loop leaves out `kube-prometheus`, which is a build and not a chart, and the version in `values-capi-cluster.yaml`.
+[Update KubeAid](../getting-started/basic-operations.md#update-kubeaid) has the steps for both.
+
+> [!CAUTION]
+> A new version in `values-capi-cluster.yaml` always replaces every control-plane machine when you sync `capi-cluster`.
+> On Hetzner bare metal it reinstalls those servers, so prepare them as in
+> [Upgrade Kubernetes on Hetzner bare metal](./hetzner-bare-metal-k8s-upgrade.md#before-the-upgrade) first.
+
+Open a pull request with the change. After it's merged, sync `root`, then the applications, and `capi-cluster` last.
+
+ClusterAid users: set `forkURLs.kubeaid.version` in `general.yaml` to the same tag, so that ClusterAid works with the
+version the cluster runs.
+
+## Update from a list of applications
+
+`bin/update-kubeaid-argocd-app.sh` in the KubeAid repository does the same for the applications in a list. It also
+moves each of them to the Argo CD project `kubeaid` and sets the labels `kubeaid.io/managed-by` and
+`kubeaid.io/priority`. It needs Bash 4 or newer and yq 4. Run it from the `k8s/` folder too:
+
+```sh
+<path-to-KubeAid>/bin/update-kubeaid-argocd-app.sh -c <cluster-name> -r <kubeaid-release>
+```
+
+It reads the names from this file, and stops if the file doesn't exist:
+
+```text
+<cluster-name>/kube-prometheus/argocd-application-prometheus-rulesprometheusRuleExample.yaml
+```
+
+The current kube-prometheus build doesn't write that file. If your cluster has none, use the loop above. The script
+only needs the names, in this shape:
+
+```yaml
+spec:
+  groups:
+    - rules:
+        - labels:
+            name: <app>
+        - labels:
+            name: <another-app>
+```
+
+- Each name must match a file in `<cluster-name>/argocd-apps/templates/`, without `.yaml`. A chart that is installed
+  more than once under different names needs one entry per Application.
+- It changes `targetRevision` only when the source's `repoURL` ends in `KubeAid.git` or `kubeaid.git`. For a URL
+  without `.git` it still changes the labels and reports success, so check the diff.
+
+## Check
+
+After the sync, the version each application runs is in Argo CD under **Details > Manifest**:
+
+![An Application manifest in Argo CD, with targetRevision highlighted](../images/argocd-app-update.png)
+
+Or list them all:
+
+```sh
+kubectl get applications -n argocd -L kubeaid.io/version
+```
+
+To go back, revert the commit and sync again. Read [Go back](./argocd-apps-service-window.md#go-back) first: an old
+version may not start on a database that the new one has already migrated.

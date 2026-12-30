@@ -1,63 +1,31 @@
 # CISO Assistant
 
-[CISO Assistant](https://github.com/intuitem/ciso-assistant-community) is an open-source **GRC
-(Governance, Risk, Compliance)** platform included in KubeAid. It helps teams manage compliance
-frameworks, risk assessments, and audit evidence in one place.
+[CISO Assistant](https://github.com/intuitem/ciso-assistant-community) is an open source tool for governance, risk and
+compliance work. Use it when you have to show an auditor how you meet a framework such as ISO 27001, SOC 2 or NIST. It
+maps controls to the framework's requirements, keeps your risk assessments and treatment plans, and stores the evidence
+for each requirement.
 
-## What It Does
+To install it, set up email or create the first administrator, see the
+[chart README](../../argocd-helm-charts/ciso-assistant/README.md).
 
-- Maps controls to compliance frameworks (ISO 27001, SOC 2, NIST, etc.)
-- Tracks risk assessments and treatment plans
-- Stores audit evidence with descriptions, file uploads, or links to external sources
-- Manages user roles and access control for compliance workflows
+## Add people
 
-## Deployment
+1. Go to **Organization > Users > Add user**.
+2. Enter the email address and save. The user gets an email with a link to set a password.
+3. A new user has no rights yet. Open the user, click **Edit** and choose the **User groups**, for example
+   `Global - Administrator` for an administrator.
 
-CISO Assistant is deployed via the `ciso-assistant` Helm chart in ArgoCD. See the
-[chart README](../../argocd-helm-charts/ciso-assistant/README.md) for full setup instructions,
-including:
+If the email doesn't arrive, [email isn't set up](../../argocd-helm-charts/ciso-assistant/README.md#email). You can also
+set a temporary password on the user's edit page. To change a user's rights later, change the groups there.
 
-- **Superuser creation** - `kubectl exec` into the backend pod to run `createsuperuser`
-- **Email / SMTP configuration** - required for user invitations and password resets
-- **User management** - add users and assign roles via the web UI
-- **Evidence storage** - attach descriptions, files, or links at the requirement level
+## Add evidence
 
-## Quick Start
+Evidence shows why a requirement counts as met. You add it to the requirement inside an audit (compliance assessment).
+It can have:
 
-After the chart is deployed and synced via ArgoCD:
+- a description of what it proves
+- a file
+- a link to where the proof already is
 
-1. **Create a superuser:**
-
-   ```bash
-   kubectl exec -it <backend-pod-name> -n <namespace> -- \
-     poetry run python manage.py createsuperuser
-   ```
-
-2. **Access the UI** via the configured ingress and log in with the superuser credentials.
-
-3. **Configure email** (optional but recommended for invitations):
-
-   ```yaml
-   ciso-assistant-next:
-     backend:
-       config:
-         smtp:
-           host: mail.system        # In-cluster relay, or your SMTP host
-           port: 587
-           defaultFrom: no-reply@your-domain.com
-   ```
-
-4. **Add users** via **Organisation → Users → Add user** in the web UI.
-
-## Evidence Approach
-
-Evidence in CISO Assistant justifies a compliance requirement's status. Each piece of evidence
-supports a **description**, a **file upload**, or a **link** to an external source. If your controls
-already live in a Git repository, wiki, or ticketing system, link to them rather than duplicating
-content.
-
-## See Also
-
-- [Chart README](../../argocd-helm-charts/ciso-assistant/README.md) - full deployment and
-  configuration reference
-- [Cilium Host-Firewall](./cilium-host-firewall.md) - network-level security hardening
+If your controls are in a Git repository, a wiki or a ticket system, link to them. A copy in CISO Assistant gets out of
+date.

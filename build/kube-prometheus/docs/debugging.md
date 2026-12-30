@@ -1,66 +1,67 @@
-# Debugging & Testing
+# Debugging and testing
 
 ## Jsonnet debugging
 
-Dump an object to stderr using [`std.trace`](https://jsonnet.org/ref/stdlib.html#trace):
+Print a value to stderr while building with [`std.trace`](https://jsonnet.org/ref/stdlib.html#std-trace). The first
+argument is printed, the second is returned:
 
 ```jsonnet
-dashboards+: std.trace(std.toString(CephMixin), CephMixin.grafanaDashboards),
+dashboards+: std.trace(std.toString(vars.addMixins), {}),
 ```
 
-Output an object to a file by adding a line at the bottom of the return value in `common-template.jsonnet`:
+Or write an object to its own file. Add this at the end of `common-template.jsonnet` and look for `debug.yaml` in the
+output:
 
 ```jsonnet
 + { debug: mixins }
 ```
 
-## Running the tests
+Build with `--kubeaid-repo .`, or your change isn't used. See [Try a change](../README.md#try-a-change).
 
-### Lint — static vars access check
+## Run the tests
 
-Checks that every `vars.field` access in `common-template.jsonnet` is either defaulted, guarded, or validated. Silent on success, prints errors on failure.
+CI runs these on every pull request that changes this directory, in
+[`promtool.yml`](../../../.github/workflows/promtool.yml). To run them yourself, start in `build/kube-prometheus`.
+
+### Settings check
 
 ```sh
-cd build/kube-prometheus
 bash tests/lint_vars_access.sh
 ```
 
+It fails when `common-template.jsonnet` reads a `vars.<name>` that has no default, no guard (`std.get` or
+`std.objectHas`) and no check in `validate.libsonnet`. It prints nothing when all is well.
+
 ### Unit tests
 
-Run against all available library versions:
-
 ```sh
-cd build/kube-prometheus
 for version in libraries/*/; do
-  echo "Testing against ${version}vendor"
   jsonnet -J "${version}vendor" tests/addmixin_test.jsonnet
   jsonnet -J "${version}vendor" tests/validate_vars_test.jsonnet
 done
 ```
 
-### E2E compilation tests
-
-Runs `build.sh` against every fixture in `e2e/vars/<version>/` and reports pass/fail:
+### Build tests
 
 ```sh
-cd build/kube-prometheus
 bash e2e/run.sh
 ```
 
-Fixtures are organised by kube-prometheus version:
+It builds every vars file in `e2e/vars/` with your working tree. To test a new setting, add a file there that uses it.
 
+If one fails with `No such file or directory` under `/tmp`, run it again: `build.sh` sometimes reads a file before
+`jsonnet` has written it.
+
+### Alert rules
+
+See [Test the rules](mixins.md#test-the-rules).
+
+### Formatting
+
+From the root of the repository:
+
+```sh
+./bin/lint-jsonnetfmt.sh
 ```
-e2e/vars/
-  v0.13.0/  kubeadm-minimal
-  v0.16.0/  aks-minimal, kubeadm-minimal, kubeadm-with-keycloak, kops-minimal, kops-with-opensearch
-  v0.17.0/  aks-minimal, kubeadm-minimal, kubeadm-with-keycloak, kops-minimal, kops-with-opensearch
-```
 
-## CI
-
-All tests run automatically on every PR via `.gitea/workflows/promtool.yaml`:
-
-1. `promtool test rules` — Prometheus rule unit tests
-2. `mixtool lint` — mixin linting
-3. Jsonnet unit tests (lint + addmixin + validate, against all library versions)
-4. E2E compilation tests
+GitHub doesn't check this, so run it before you open a pull request. `jsonnetfmt -i <file>` fixes a file.

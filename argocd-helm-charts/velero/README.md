@@ -16,17 +16,19 @@ For what else needs a backup, such as databases and the Sealed Secrets keys, see
 ClusterAid installs Velero on AWS and Azure if you set `cloud.disasterRecovery`.
 
 > [!WARNING]
-> ClusterAid doesn't create a `VolumeSnapshotClass`. Until you add one, a backup that finds a volume ends as
-> `PartiallyFailed`, and the data of the volume isn't in it. Set `volumeSnapshotClasses` in `values-velero.yaml`, as
-> [below](#configuration).
+> Then add a `VolumeSnapshotClass`, as in the ClusterAid guide for
+> [AWS](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#disaster-recovery) or
+> [Azure](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/azure.md#disaster-recovery). Without one, a backup that finds a
+> volume ends as `PartiallyFailed`, and the data of the volume isn't in it. Don't set it in `values-velero.yaml`:
+> bootstrap writes that file again.
 
 On other clusters, follow the [general steps](../Readme.md) with namespace `velero`. You need:
 
 - a bucket or blob container, and credentials that may read, write and delete in it
 - a CSI driver with snapshot support, and the [snapshot controller](../snapshot-controller/README.md)
-- a `VolumeSnapshotClass` for each CSI driver. The [rook-ceph](../rook-ceph/README.md) chart brings its own. For others,
-  set `volumeSnapshotClasses` here. Two entries currently render as one broken object, so give the chart one and add the
-  others yourself, with the label `velero.io/csi-volumesnapshot-class: "true"`.
+- a `VolumeSnapshotClass` for each CSI driver. The [rook-ceph](../rook-ceph/README.md) chart brings its own. For another
+  driver, set one class in `volumeSnapshotClasses` here. If you need more, add them yourself, with the label
+  `velero.io/csi-volumesnapshot-class: "true"`.
 
 ### Credentials on S3
 
@@ -142,6 +144,9 @@ These values make Velero copy the data of each snapshot to the bucket:
 ```yaml
 velero:
   deployNodeAgent: true
+  nodeAgent:                      # only on Azure with workload identity
+    podLabels:
+      azure.workload.identity/use: "true"
   configuration:
     defaultSnapshotMoveData: true
 ```

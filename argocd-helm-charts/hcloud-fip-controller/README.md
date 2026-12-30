@@ -5,7 +5,7 @@ node. Its pods elect a leader, and the leader assigns the address to its own nod
 takes the address over, after about 15 seconds by default.
 
 Use it for a service on the host network that needs a fixed public address and can't sit behind a load balancer. In
-KubeAid that is Coturn, which NetBird uses for STUN and TURN: UDP 3478 and 5349, and the relay ports 49152 to 65535.
+KubeAid that is Coturn, which NetBird uses for STUN and TURN: UDP 3478 and 5349, and the relay ports 61000 to 63000.
 
 ## Install
 
@@ -34,4 +34,4 @@ It runs three replicas, but nothing keeps them on different nodes. Add a pod ant
 the node that fails.
 
 ClusterAid runs Coturn on the control-plane nodes. If you have the choice, put it on a separate worker: a public UDP
-relay with 16,000 open ports is better kept away from etcd and the API server.
+relay with 2,000 open ports is better kept away from etcd and the API server.

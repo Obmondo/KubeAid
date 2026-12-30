@@ -1,177 +1,103 @@
 # Monitoring in KubeAid
 
-KubeAid monitoring has two layers:
+A KubeAid cluster has a metrics stack from the start: `kube-prometheus`, which is Prometheus, Alertmanager and Grafana.
+Logs are separate and optional. You pick one of the log stacks below and add it like any other app.
 
-1. **Metrics** - `kube-prometheus` (Prometheus, Alertmanager, Grafana)
-2. **Logs** - one of OpenObserve, Loki, Graylog, or OpenSearch + Kibana
+```mermaid
+flowchart LR
+  apps["Apps and nodes"]
+  shipper["Log shipper<br/>one per node"]
+  prom["Prometheus"]:::good
+  am["Alertmanager"]
+  logs["Log stack"]:::good
+  graf["Grafana"]
 
-Per-stack setup and operations are documented in each application's Helm chart README (linked below).
+  apps -->|"metrics"| prom
+  apps -->|"logs"| shipper
+  prom -->|"alerts"| am
+  prom -->|"queries"| graf
+  shipper --> logs
+  logs -->|"Loki only"| graf
+
+  classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:2px,color:#052e16
+  classDef default fill:#ffffff,stroke:#94a3b8,color:#0f172a
+```
 
 ## Metrics: kube-prometheus
 
-[kube-prometheus](https://github.com/prometheus-operator/kube-prometheus) is the default monitoring stack. It provides:
+[kube-prometheus](https://github.com/prometheus-operator/kube-prometheus) is configured per cluster in one Jsonnet file,
+`<cluster-name>-vars.jsonnet`, in your kubeaid-config repository. A build script turns that file into Kubernetes
+manifests, and Argo CD applies them.
 
-- **Prometheus** - scrapes metrics from ServiceMonitors, PodMonitors, and exporters across the cluster
-- **Alertmanager** - routes metric-based alerts to notification channels
-- **Grafana** - dashboards for metrics visualization
-
-Configuration is managed per cluster via Jsonnet (`<cluster-name>-vars.jsonnet`) and built into Kubernetes manifests.
-See [Prometheus Configuration](./kubeaid/prometheus-configuration.md) for details.
-
-```mermaid
-flowchart LR
-    subgraph Cluster["Kubernetes Cluster"]
-        Apps["Apps and System Components"]
-        Exporters["Prometheus Exporters / ServiceMonitors"]
-    end
-
-    subgraph Metrics["kube-prometheus"]
-        Prom["Prometheus"]
-        AM["Alertmanager"]
-        Graf["Grafana"]
-    end
-
-    Apps --> Exporters
-    Exporters --> Prom
-    Prom --> AM
-    Prom --> Graf
-```
+[Prometheus configuration](./kubeaid/prometheus-configuration.md) covers all of it: namespaces to scrape, retention and
+storage, alert receivers, Grafana logins, dashboards and scaling on custom metrics.
 
 ### Long-term metrics: Mimir
 
-When local Prometheus retention is not enough, or several clusters should be queried from one place, Prometheus
-can remote-write to Grafana Mimir. Prometheus keeps scraping and alerting; Grafana queries Mimir for the history.
+Prometheus keeps metrics for `prometheus.retention`, 30 days unless the cluster's vars file says otherwise. To keep them
+longer, or to query several clusters from one place, let Prometheus remote-write to Grafana Mimir. Prometheus still does
+the scraping and alerting, and Grafana reads the history from Mimir. See the
+[Mimir chart](../argocd-helm-charts/mimir/README.md).
 
-- [Mimir Helm chart](../argocd-helm-charts/mimir/README.md)
+## Logs
 
-## Log monitoring
+All four options run next to `kube-prometheus`. None of them replaces it.
 
-Log monitoring runs alongside `kube-prometheus`. Each option handles log ingestion, search, and log-based alerting on
-its own - none of them replace Prometheus for metrics.
+| Stack | Pick it when | Logs come from | Search in |
+| ----- | ------------ | -------------- | --------- |
+| [Loki](../argocd-helm-charts/loki/README.md) | You want logs in the Grafana you already have | Alloy, Fluent Bit, OpenTelemetry Collector, or anything that speaks the Loki push API | Grafana |
+| [OpenObserve](../argocd-helm-charts/openobserve/README.md) | You want one tool that takes logs and can also take metrics and alerts from Prometheus | OpenTelemetry Collector | OpenObserve |
+| [Graylog](../argocd-helm-charts/graylog/README.md) | You want log management with streams, pipelines and access rules | Fluent Bit, Fluentd, Beats, syslog, GELF | Graylog |
+| [OpenSearch](../argocd-helm-charts/opensearch/README.md) | You want an ELK-style stack without Graylog on top | Fluent Bit, Fluentd, OpenTelemetry Collector | [OpenSearch Dashboards](../argocd-helm-charts/opensearch-dashboards/README.md) |
 
-| Option | Scope | Log collection | Prometheus integration | Application docs |
-| ------ | ----- | -------------- | ---------------------- | ---------------- |
-| OpenObserve | Logs, metrics, and alerts | OpenTelemetry (`OTLP`) | Pulls metrics and alerts from Prometheus; alerts on logs | [openobserve](../argocd-helm-charts/openobserve/README.md) |
-| Loki | Logs only | Fluent Bit, OpenTelemetry Collector, Grafana Alloy, Promtail | Queried from the same Grafana as Prometheus; optional ServiceMonitor | [loki](../argocd-helm-charts/loki/README.md) |
-| Graylog | Logs only | Fluent Bit, Fluentd, Beats, Syslog, GELF, etc. | None (metrics stay in kube-prometheus) | [graylog](../argocd-helm-charts/graylog/README.md) |
-| OpenSearch + Kibana | Logs only (ELK-style) | Fluent Bit, Fluentd, OpenTelemetry Collector, etc. | None (metrics stay in kube-prometheus) | [opensearch](../argocd-helm-charts/opensearch/README.md), [opensearch-dashboards](../argocd-helm-charts/opensearch-dashboards/charts/opensearch-dashboards/README.md) |
+Loki indexes labels and not the log text, so it needs less storage and memory than a full-text index, but a search over
+the text of many streams is slower. The [Alloy chart](../argocd-helm-charts/alloy/README.md) ships pod logs to Loki; you
+write the pipeline yourself. For Loki data sources in Grafana, see
+[Loki data sources](../build/kube-prometheus/docs/grafana.md#loki-data-sources).
 
-### OpenObserve
+Graylog uses OpenSearch as its storage, so the two rows are also combined. Kibana is not packaged; use OpenSearch
+Dashboards.
 
-OpenObserve uses the **OpenTelemetry** standard for ingestion. It can ingest logs via OpenTelemetry Collector, pull
-metrics and alerts from Prometheus, and provide log-based search and alerting.
+## Alerts
 
-- [OpenObserve Helm chart](../argocd-helm-charts/openobserve/README.md)
-- [OpenObserve Collector reference](../argocd-helm-charts/openobserve/charts/openobserve-collector/docs/README.md)
+Prometheus evaluates the metric alerts and Alertmanager sends them out. Log alerts are evaluated by the log stack itself.
 
-### Loki
-
-Loki indexes labels rather than log content, which keeps it cheap to run, and it is queried with LogQL from the
-same Grafana that already serves your Prometheus dashboards. That shared query surface is the main reason to pick
-it. Logs are pushed to Loki by Fluent Bit, the OpenTelemetry Collector, Grafana Alloy, or any client that speaks
-the Loki push API.
-
-- [Loki Helm chart](../argocd-helm-charts/loki/README.md)
-- [Alloy Helm chart](../argocd-helm-charts/alloy/README.md) - ships pod logs to Loki, with the pipeline you supply
-
-### Graylog
-
-Graylog focuses on **log collection and management**. Logs are shipped using agents such as Fluent Bit or other
-supported inputs. Graylog does not integrate with Prometheus for metrics or alerting.
-
-- [Graylog Helm chart](../argocd-helm-charts/graylog/README.md)
-
-### OpenSearch and Kibana
-
-OpenSearch with Kibana (or OpenSearch Dashboards) is an alternative to Graylog: centralized log storage, search, and
-visualization without a Graylog management layer. KubeAid includes Helm charts for OpenSearch and OpenSearch
-Dashboards; Kibana itself is not packaged.
-
-- [OpenSearch Helm chart](../argocd-helm-charts/opensearch/README.md)
-- [OpenSearch Dashboards Helm chart](../argocd-helm-charts/opensearch-dashboards/charts/opensearch-dashboards/README.md)
-
-```mermaid
-flowchart LR
-    subgraph Sources["Log sources"]
-        Apps["Applications"]
-        Collectors["Fluent Bit / OTel Collector"]
-    end
-
-    subgraph Logs["Log stack (one of)"]
-        OO["OpenObserve"]
-        LK["Loki"]
-        GL["Graylog"]
-        OSD["OpenSearch + Dashboards"]
-    end
-
-    subgraph Metrics["kube-prometheus"]
-        Prom["Prometheus"]
-    end
-
-    Collectors --> OO
-    Collectors --> LK
-    Collectors --> GL
-    Collectors --> OSD
-    Apps --> Collectors
-    Prom -. metrics and alerts .-> OO
-    LK -. queried from .-> Graf["Grafana"]
-    Prom -. queried from .-> Graf
-```
-
-## Alerting strategy
-
-- **Metric alerts** - Prometheus rules evaluated by Prometheus, routed by Alertmanager
-- **Log alerts** - evaluated by the log stack (OpenObserve, Loki, Graylog, or OpenSearch)
-
-Metrics tell you that something is unhealthy; logs help explain why.
-
-## Additional monitoring capabilities
+Besides the kube-prometheus defaults, KubeAid ships extra alert sets, called mixins, that you switch on per cluster. The
+[list of mixins and their defaults](./kubeaid/prometheus-configuration.md#alerts) says what each covers,
+and the [alert reference](./operations/alert-reference.md) what to do when one fires.
 
 ### Orphan PVC detection
 
-<!-- markdownlint-disable MD013 -->
-The `orphan-pvc` kube-prometheus mixin (in `build/kube-prometheus/mixins/orphan-pvc/`) fires the
-`KubeDetectOrphanPvc` alert when one or more PersistentVolumeClaims are `Bound` but not mounted by
-any running Pod for over 1 hour. This helps catch orphaned volumes consuming storage unnecessarily.
-<!-- markdownlint-enable MD013 -->
+`KubeDetectOrphanPvc` fires when a PersistentVolumeClaim has been `Bound` for an hour without any pod mounting it. It
+only looks at namespaces that an Argo CD Application in the `kubeaid` project deploys to.
 
-Enable it in your cluster's Jsonnet vars:
+It is on by default. A vars file that sets `addMixins` without the `+` drops the defaults, so there you need to add it:
 
 ```jsonnet
-addMixins: {
+addMixins+: {
   'orphan-pvc': true,
 },
 ```
 
-### ZFS snapshot replication alerts
+### Backups
 
-<!-- markdownlint-disable MD013 -->
-The `prometheus-linuxaid` chart includes alerts for ZFS snapshot replication health on bare-metal
-nodes:
-<!-- markdownlint-enable MD013 -->
+The backup exporter in the [`kubeaid-agent`](../argocd-helm-charts/kubeaid-agent/README.md) chart alerts on late, failed
+and missing backups for Velero and the databases. See the [backup exporter guide](./guides/backup-exporter.md).
 
-| Alert | Fires When |
+### Linux hosts
+
+The [`prometheus-linuxaid`](../argocd-helm-charts/prometheus-linuxaid/README.md) chart is a second Prometheus, for servers
+managed with LinuxAid. Its ZFS rules include two for snapshot replication. Both are `critical` and wait 30 minutes:
+
+| Alert | Fires when |
 | ----- | ---------- |
-| `monitor::system::zfs::snapshot_missing_on_replica` | A snapshot exists on the source but is missing on the replica |
-| `monitor::system::zfs::replica_snapshot_stale` | The newest replicated snapshot for a dataset is older than 2 hours |
+| `monitor::system::zfs::snapshot_missing_on_replica` | A snapshot exists on the source but not on the replica |
+| `monitor::system::zfs::replica_snapshot_stale` | The newest replicated snapshot of a dataset is more than 2 hours old |
 
-Both alerts fire at `critical` severity after 30 minutes.
+`monitor::security::scan::failing` waits 24 hours, so one failed vulnerability scan doesn't alert.
 
-### Backup exporter
+## See also
 
-<!-- markdownlint-disable MD013 -->
-The backup exporter in the [`kubeaid-agent`](../argocd-helm-charts/kubeaid-agent/) chart monitors Velero
-and PostgreSQL backup health via dedicated Prometheus metrics and alerts. See the
-[Backup Exporter guide](./guides/backup-exporter.md) for details.
-<!-- markdownlint-enable MD013 -->
-
-### Security scan alert duration
-
-The `SecurityScanFailing` alert duration was changed from 1 hour to **24 hours** (commit `6e29177d2`)
-to reduce noise from transient scan failures. Adjust in your values if you need a different threshold.
-
-## Further reading
-
-- [Prometheus Configuration](./kubeaid/prometheus-configuration.md) - kube-prometheus setup and Jsonnet build,
-  including namespace scrape scope and pod autoscaling with custom metrics
-- [Backup Exporter](./guides/backup-exporter.md) - Velero and PostgreSQL backup monitoring
+- [Prometheus configuration](./kubeaid/prometheus-configuration.md)
+- [Backup exporter](./guides/backup-exporter.md)
+- [Building kube-prometheus](../build/kube-prometheus/README.md), for contributors

@@ -1,131 +1,110 @@
-# Frequently Asked Questions
+# Frequently asked questions
 
-Answers to common questions from engineers evaluating or operating KubeAid. For step-by-step setup, start with the
-[Getting Started guide](./getting-started/README.md); for symptom-driven fixes, see
-[Troubleshooting](./troubleshooting.md).
+Short answers for people who are looking at KubeAid or already run it. To build a cluster, start with
+[Getting started](./getting-started/README.md). When something is broken, see [Troubleshooting](./troubleshooting.md).
 
 ## What is the difference between KubeAid, ClusterAid, and kubeaid-config?
 
-Three pieces, three jobs. **KubeAid** (this repository) contains the curated Helm wrapper charts in
-[`argocd-helm-charts/`](../argocd-helm-charts/) and templates - the software catalogue your clusters deploy from.
-**kubeaid-config** is your own repository holding cluster-specific configuration: values files, ArgoCD Application
-manifests, and sealed secrets, laid out per cluster under `k8s/<cluster-name>/`. **ClusterAid** is the command-line
-tool that generates configuration and bootstraps, upgrades, and deletes clusters. See
-[Prerequisites](./getting-started/prerequisites.md#git-repositories) for how the repositories relate and the
-[Helm Umbrella Pattern](./kubeaid/helm-umbrella-pattern.md) for how they combine at runtime.
+- KubeAid, this repository, is the catalogue: Helm charts in [`argocd-helm-charts/`](../argocd-helm-charts/) and the
+  monitoring build. You don't change it.
+- kubeaid-config is your own private repository. It says which charts each cluster runs, at which release, with which
+  settings and secrets.
+- [ClusterAid](https://github.com/Obmondo/ClusterAid) is the command-line tool. It creates, upgrades and deletes the
+  clusters, and writes the first version of kubeaid-config.
 
-## Do I need to mirror the KubeAid repository?
-
-Not to get started - the only repository you must create is your own kubeaid-config (from the
-[sample template](https://github.com/Obmondo/kubeaid-config)); the platform repository is consumed from upstream by
-default. Mirroring KubeAid is recommended for production: your cluster's ArgoCD Applications then point at *your*
-mirror, so nothing lands on your cluster that you didn't pull into your own Git first, and updates only arrive when
-you update the mirror. Upstream charts are vendored into the
-repository, so what you deploy is exactly what was reviewed - a defence against supply-chain attacks. See
-[Prerequisites](./getting-started/prerequisites.md#git-repositories).
-
-## Why can't I commit to my mirror's master branch?
-
-The master/main branch of your KubeAid mirror is used to deliver updates from upstream - local commits there will
-conflict with incoming updates. All customization belongs in your kubeaid-config repository instead, which overrides
-chart values per cluster. See the warning in
-[Prerequisites](./getting-started/prerequisites.md#git-repositories) and the override mechanism in the
-[Helm Umbrella Pattern](./kubeaid/helm-umbrella-pattern.md#customizing-an-application).
-
-## How do updates reach my cluster?
-
-Obmondo updates the upstream KubeAid repository with new application versions and improvements, published as
-[release tags](https://github.com/Obmondo/KubeAid/releases). Your ArgoCD Applications consume KubeAid either
-directly from the [Obmondo repository](https://github.com/Obmondo/KubeAid) or from your own fork, which you keep in
-sync with `git fetch upstream --tags && git merge upstream/master`. Either way, a new release changes nothing on
-the cluster by itself: every Application pins the KubeAid repository to a specific release tag (`targetRevision`).
-To roll an update out, bump that pinned tag across all apps with
-`bin/update-kubeaid-argocd-app.sh -c <cluster-name> -r <tag>` and push the resulting kubeaid-config change - only
-then does ArgoCD mark the affected applications `OutOfSync`, and you can inspect the exact diff before syncing
-during a service window. See
-[Post-Configuration, Step 6](./getting-started/post-configuration.md#step-6-configure-updates) and
-[Update KubeAid ArgoCD Apps](./operations/update-kubeaid-argocd-apps.md).
-
-## Is auto-sync enabled - who actually applies changes?
-
-ArgoCD continuously *detects* drift between Git and the cluster, but detection and application are separate steps.
-An Application only applies changes automatically if its `syncPolicy.automated` (optionally with `selfHeal`) is set -
-and `selfHeal` should be enabled carefully, since it reverts any manual change. The documented operational practice
-for KubeAid app updates is human-driven: review the diff, then selectively sync only the out-of-sync resources
-during a service window. See [GitOps Drift Detection](./kubeaid/gitops-drift-detection.md) and the
-[service window guide](./operations/argocd-apps-service-window.md).
-
-## What clouds and managed control planes are supported?
-
-Self-managed clusters on AWS, Azure, and Hetzner (HCloud, bare metal, and hybrid) via ClusterAPI; managed control
-planes on **AWS EKS** (via CAPA) and **Azure AKS** (via CAPZ); SSH-only bare metal via KubeOne; and local K3D for
-development. Autoscaling (including scale to/from zero) is available on the API-managed clouds. See the provider
-table in the [Getting Started guide](./getting-started/README.md#choosing-your-platform) and the
-[hosting reference](./hosting/cloud-providers.md).
-
-## How do I upgrade Kubernetes - and why is EKS/AKS different?
-
-For self-managed clusters, edit `cluster.k8sVersion` in your `general.yaml` and run `clusteraid cluster upgrade`;
-the CLI upgrades the cluster to the declared Kubernetes version and machine images. On EKS and AKS, `cluster upgrade`
-refuses to run because the control plane is owned by the cloud provider - instead you bump
-`global.kubernetes.version` in `argocd-apps/values-capi-cluster.yaml` in your kubeaid-config repo and let ArgoCD
-sync, after which CAPA/CAPZ upgrade the control plane and roll the node groups. See
-[Basic Operations](./getting-started/basic-operations.md#cluster-upgrade).
-
-## How are secrets handled?
-
-With [sealed-secrets](../argocd-helm-charts/sealed-secrets/README.md): secrets are encrypted with the cluster
-controller's public key before being committed to your kubeaid-config repository, and only the controller running in
-the target cluster can decrypt them - so encrypted secrets are safe to store in Git. Note that the namespace is
-cryptographically bound at seal time, and you should back up the controller's keys so recreated clusters can decrypt
-existing sealed secrets. See
-[Post-Configuration, Step 5](./getting-started/post-configuration.md#step-5-secret-management) and the
-[backup/restore procedure](../argocd-helm-charts/sealed-secrets/README.md#how-to-backup-and-restore-sealed-secrets)
-in the sealed-secrets README.
-
-## What monitoring comes built in?
-
-Every KubeAid cluster ships with [kube-prometheus](./kubeaid/prometheus-configuration.md): Prometheus for metrics,
-Alertmanager for alert routing, and Grafana for dashboards, configured per cluster via a Jsonnet variables file. Log
-monitoring is a separate, optional layer - one of OpenObserve, Graylog, or OpenSearch + Dashboards - running
-alongside the metrics stack. See [Monitoring](./monitoring.md) for the full picture.
-
-## Can KubeAid run air-gapped?
-
-Partially, by design. The repository vendors everything needed to set up (or fully recover) a cluster - charts,
-templates, and configuration - and regular PVC backups are part of the model. For container images, the kyverno
-chart ships a `harbor-proxy-cache-mutate` ClusterPolicy that rewrites image references (docker.io, and optionally
-ghcr.io and registry.k8s.io) to your own [Harbor](./guides/harbor-registry.md) registry at admission time, so
-workloads pull through your registry instead of the upstream ones - no per-chart image overrides needed. A fully
-disconnected install (every image pre-mirrored, with no upstream access at all) is still on the
-[roadmap](../ROADMAP.md). See [Features Technical Details](./kubeaid/features-technical-details.md).
-
-## What is a VPN-type cluster?
-
-A cluster configured with `cluster.type: vpn`, which uses NetBird (with Keycloak) to put cluster access on a private
-mesh network. After bootstrap, the public kube-apiserver load balancer is disabled and API access moves to the
-NetBird mesh, so the generic kubeconfig flow doesn't apply - follow the
-[post-bootstrap operator guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md) instead.
-The related `keycloak`, `netbird`, and `acme` secrets are described in
-[Pre-Configuration](./getting-started/pre-configuration.md#keycloak--netbird--acme-vpn-type-clusters).
-
-## Do I need Terraform or other infrastructure tooling?
-
-No. ClusterAid bundles its tooling (K3D, Helm, clusterctl, KubeOne) as Go libraries, so you don't install
-Terraform, Terragrunt, or similar tools. Your workstation needs `kubectl`, `jq`, `yq`, Docker, and optionally
-`cilium-cli` (for `cluster test`) and WireGuard (for private cluster access). See
-[Prerequisites](./getting-started/prerequisites.md#common-dependencies).
+Argo CD in each cluster reads both repositories and installs the result. See
+[Git repositories](./getting-started/prerequisites.md#git-repositories).
 
 ## Can I try KubeAid without a cloud account?
 
-Yes - the local K3D deployment runs the whole stack in Docker on your machine at zero cost, using the same four-step
-flow as the cloud providers. It is for testing only: local K3D clusters don't support cluster upgrades or disaster
-recovery. See [Prerequisites](./getting-started/prerequisites.md#choose-your-deployment).
+Yes. A [local cluster](./hosting/single-host-k8s.md) runs on your own machine, and is free. The K3D kind runs in Docker
+and is for testing: you can't upgrade or recover it, only delete it and build it again.
+
+## What clouds and managed control planes are supported?
+
+AWS, Azure and Hetzner, with a control plane on your own machines; AWS EKS and Azure AKS; servers you reach over SSH;
+and local clusters. The [platform table](./getting-started/README.md#choosing-your-platform) says which ones scale and
+upgrade.
+
+## Do I need Terraform or other infrastructure tooling?
+
+No. `clusteraid` has Helm, K3D, clusterctl, KubeOne and k0sctl built in. You need Docker and `kubectl`. See
+[Common dependencies](./getting-started/prerequisites.md#common-dependencies).
+
+## Do I need to mirror the KubeAid repository?
+
+Not to start. Clusters read it from GitHub, pinned to a release tag.
+
+For production, consider a mirror on your own Git server. Your clusters then don't depend on GitHub, and you decide what
+gets in. The upstream charts are copied into the repository, so what you review is what gets installed. That also
+protects you if somebody tampers with an upstream chart repository.
+
+## Why can't I commit to my mirror's master branch?
+
+You can, but the next update from upstream may then conflict with your commits. Put your settings in kubeaid-config,
+which [overrides any chart value](./kubeaid/helm-umbrella-pattern.md#customizing-an-application) per cluster.
+
+## How do updates reach my cluster?
+
+When you decide. Every Argo CD Application names a KubeAid release tag. You change the tag in kubeaid-config, merge it,
+read the diff in Argo CD and sync. On clusters with their own control plane, an update also replaces the control-plane
+machines. See [Update KubeAid](./getting-started/basic-operations.md#update-kubeaid), and for a cluster other people
+depend on, [Upgrade in a service window](./operations/argocd-apps-service-window.md).
+
+## Is auto-sync enabled, and who applies changes?
+
+Only for the `secrets` app. Argo CD notices every change in Git and marks the app `OutOfSync`, but someone has to sync
+it. That way nothing restarts because a pull request was merged at a bad time.
+
+You can turn on `syncPolicy.automated` for an app in its Application file. With `selfHeal`, Argo CD also undoes manual
+changes in the cluster at once, which can surprise you during an incident. See
+[GitOps drift detection](./kubeaid/gitops-drift-detection.md).
+
+## How do I upgrade Kubernetes, and why is EKS/AKS different?
+
+On clusters with their own control plane, you set the version in `general.yaml` and run `clusteraid cluster upgrade`. On
+EKS and AKS the cloud provider upgrades the control plane, so you change the version in kubeaid-config and Cluster API
+asks the provider for it. Not every platform works today; see
+[Cluster upgrade](./getting-started/basic-operations.md#cluster-upgrade).
+
+## How are secrets handled?
+
+With [Sealed Secrets](../argocd-helm-charts/sealed-secrets/README.md). You encrypt a secret with the cluster's public
+key and commit the result. Only the controller in that cluster can decrypt it, and only for the name and namespace you
+sealed it for. [Secret management](./getting-started/post-configuration.md#step-5-secret-management) shows the command.
+
+[Back up the controller's keys](../argocd-helm-charts/sealed-secrets/README.md#how-to-backup-and-restore-sealed-secrets).
+A rebuilt cluster can't read old secrets without them.
+
+## What monitoring comes built in?
+
+Prometheus, Alertmanager and Grafana with dashboards and alerts, from
+[kube-prometheus](./kubeaid/prometheus-configuration.md). Logs are separate and optional: OpenObserve, Graylog or
+OpenSearch. See [Monitoring](./monitoring.md).
+
+## Can KubeAid run without internet access?
+
+Not completely. The charts are all in the repository, so a mirror covers Git. Container images still come from public
+registries unless you send them through your own.
+
+For that, run [Harbor](./guides/harbor-registry.md) as a proxy cache and turn on `harborProxyCache` in the
+[kyverno](../argocd-helm-charts/kyverno/) chart. It rewrites image names from Docker Hub, and optionally ghcr.io and
+registry.k8s.io, to your Harbor when a pod is created. Harbor itself still needs to reach the registries the first time.
+An install with no outside access at all is on the [roadmap](../ROADMAP.md).
+
+## What is a VPN-type cluster?
+
+A Hetzner HCloud cluster with `cluster.type: vpn`. It runs [NetBird](https://netbird.io) for the VPN and Keycloak for
+logins. You reach its Kubernetes API, and other clusters that join the network, through NetBird. With three
+control-plane nodes, bootstrap also turns off the public address of the API. It needs a ClusterAid release newer than
+`v0.35.0` and KubeAid 42.0.0 or newer. See the
+[post-bootstrap guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md) and
+[what it needs](./getting-started/pre-configuration.md#keycloak--netbird--acme-vpn-type-clusters).
 
 ## Where do I get help?
 
-For general questions, bug reports, and feature requests, use
-[GitHub Issues](https://github.com/Obmondo/KubeAid/issues). For platform-level problems, check
-[Troubleshooting](./troubleshooting.md) first, and for bootstrap failures the
-[ClusterAid troubleshooting guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/troubleshooting.md).
-Professional support for KubeAid-managed clusters is available from [Obmondo](https://obmondo.com).
+- Something is broken: [Troubleshooting](./troubleshooting.md), or for a failed bootstrap the
+  [ClusterAid guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/troubleshooting.md).
+- A question, bug or idea: [GitHub issues](https://github.com/Obmondo/KubeAid/issues).
+- A security problem: follow the [security policy](../SECURITY.md), not a public issue.
+- Paid support: [Obmondo](https://obmondo.com).

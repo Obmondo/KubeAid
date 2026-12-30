@@ -1,48 +1,81 @@
-# CI build and automatic pull requests
+# Rebuild the monitoring, by hand or in CI
 
-**TODO:** Add documentation describing what is actually going on here
+The monitoring manifests of a cluster are generated, not installed from a chart. ClusterAid builds them once at
+bootstrap, into `k8s/<cluster>/kube-prometheus/` in your kubeaid-config repository. After that you rebuild them when:
 
-To automatically build kubeaid in CI and create a pull request against your own config repository additional configuration
-may be required.
+- you change the cluster's `<cluster>-vars.jsonnet`
+- you move the cluster to another KubeAid release, to get its new alerts and fixes
 
-## Secrets Required
+For a few clusters, do it by hand: see
+[Build the manifests](../kubeaid/prometheus-configuration.md#build-the-manifests). This page is for doing it in a CI job
+that opens a pull request.
 
-The `kube-prometheus` needs two secrets thats needs to be present
+> [!NOTE]
+> KubeAid doesn't ship a workflow for this. Older versions had one, configured with variables such as
+> `OBMONDO_DEPLOY_REPO_TARGET` and `KUBERNETES_CONFIG_REPO_TOKEN`. It was removed, and those variables do nothing now.
 
-1. alertmanager-main - It is the secret that contains the alertmanager config file.
-   An example template for the alertmanager config can be found in [alertmanager-main.yaml](../../build/kube-prometheus/examples/alertmanager-config/alertmanager-main.yaml)
-2. obmondo-clientcert - This secret contains the `tls.crt` which is the certificate and `tls.key` which is the private key.
-   This cert and key must be generated from the puppetserver. And then copied over to the secret
-   **Comment:** Which puppetserver is that, and how is that used?
+## What the job has to do
 
-### GitHub
+Run it in your kubeaid-config repository, when a `*-vars.jsonnet` file or a cluster's
+`argocd-apps/templates/kube-prometheus.yaml` changes. It needs `bash`, `git`, `jq` and Go. Set `cluster` to the
+name of the folder under `k8s/`:
 
-**TODO:** Start by documenting what these pull requests are actually all about....
+```sh
+go install github.com/google/go-jsonnet/cmd/jsonnet@v0.22.0
+go install github.com/brancz/gojsontoyaml@v0.1.0
+export PATH="$PATH:$(go env GOPATH)/bin"
 
-kubeaid implements a GitHub Action that is used to automatically create pull requests. For this to work the following
-variables should be set:
+cluster=<cluster>
+branch="kube-prometheus-$cluster"
+git config user.name "kubeaid-ci"
+git config user.email "kubeaid-ci@example.com"
 
-- `API_TOKEN_GITHUB`: GitHub PAT with permission `repo` (Full control of private repositories).
-- `OBMONDO_DEPLOY_REPO_TARGET`: Target repository short name, e.g. `awesomecorp/kubeaid-config-awesomecorp`
-- `OBMONDO_DEPLOY_REPO_TARGET_BRANCH`: Branch name of kubeaid-config against which you want to build, often `main` or `master`
-- `OBMONDO_DEPLOY_PULL_REQUEST_REVIEWERS` (optional): A comma-separated list of usernames of the users that are added as
-  reviewers for PRs
+git clone https://github.com/Obmondo/KubeAid.git /tmp/KubeAid
+git switch -C "$branch"
+/tmp/KubeAid/build/kube-prometheus/build.sh "k8s/$cluster"
 
-As GitHub does not have a concept of repository access tokens like GitLab it's considered best practice to instead
-create a user account specifically for this purpose. The user account should only have access to this repository and the
-repository referenced in `OBMONDO_DEPLOY_REPO_TARGET`.
+# your own Alertmanager Secret replaces the one from the build
+if [ -f "k8s/$cluster/sealed-secrets/monitoring/alertmanager-main.yaml" ]; then
+  rm -f "k8s/$cluster/kube-prometheus/alertmanager-secret.yaml"
+fi
 
-In order to be able to create PRs the setting *"Automatically delete head branches"* must be enabled in the target
-repository. This can be done by in repository settings under the heading "Pull Requests". Having this disabled will
-result in the CI job not creating new PRs as long as a branch named `obmondo-deploy` exists.
+git add "k8s/$cluster/kube-prometheus"
+if git diff --cached --quiet; then
+  echo "Nothing changed"
+  exit 0
+fi
+git commit -m "kube-prometheus: rebuild manifests for $cluster"
+git push --force origin "$branch"
+```
 
-### GitLab
+Then open the pull request with your Git host's tool, if the branch doesn't have one yet.
 
-**TODO:** Start by documenting what these pull requests are actually all about....
+- Clone KubeAid with its full history. The build checks out the release named in the `kubeaid.io/version` label of the
+  cluster's `kube-prometheus` Application, and a shallow clone doesn't have it.
+- `git push --force` replaces the branch of an earlier run that isn't merged yet. Don't commit to that branch by hand,
+  because the next run removes your commit.
+- If the job says `Nothing changed` and an older pull request from this branch is still open, close it. The default
+  branch already has the right manifests, and merging the old pull request would change them.
+- Don't use the script's `--commit` option in CI. It asks a question at the end.
+- Give the job the smallest credentials that work: write access to the kubeaid-config repository only. In GitHub
+  Actions the built-in `GITHUB_TOKEN` is enough for a workflow in that same repository. Turn on **Settings > Actions >
+  General > Allow GitHub Actions to create and approve pull requests**, and give the job these permissions:
 
-kubeaid requires two CI/CD secrets to be configured in order for GitLab CI to be able to create merge requests against a
-config repository:
+  ```yaml
+  permissions:
+    contents: write
+    pull-requests: write
+  ```
 
-- `KUBERNETES_CONFIG_REPO_TOKEN`: GitLab access token with permissions `api` and `read_repository`
-- `KUBERNETES_CONFIG_REPO_URL`: Complete URL to target git repo, e.g.
-  `https://gitlab.example.org/it/kubeaid-config-awesomecorp.git`
+After the merge, sync the `kube-prometheus` app in Argo CD.
+
+## Secrets the monitoring needs
+
+The build doesn't create real credentials. Seal these into `k8s/<cluster>/sealed-secrets/monitoring/`:
+
+| Secret | What it is |
+| --- | --- |
+| `alertmanager-main` | The Alertmanager configuration: where alerts go |
+| `obmondo-clientcert` | The client certificate for sending alerts to Obmondo. Only with `connect_obmondo: true`, and Obmondo gives you the certificate |
+
+[Send alerts somewhere](../kubeaid/prometheus-configuration.md#send-alerts-somewhere) has the commands.

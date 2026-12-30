@@ -1,384 +1,312 @@
+# openDesk
 
-# Opendesk Setup
-🚨 WARNING: The secrets used in opendesk.
-- are stored in plain text across all projects in this repository.
-- DO NOT make the config repository public.
-- DO NOT share access with non-admin users. it is a limitation on the upstream repo.
+[openDesk](https://opendesk.eu/) is the open source workplace suite of the German public sector: mail, files, chat,
+video, projects and a wiki. It is deployed with Helmfile, which Argo CD can't run, so `build.sh` renders it to plain
+manifests in your kubeaid-config repository and Argo CD applies those.
 
-## Index
+> [!CAUTION]
+> The generated manifests contain passwords in plain text, for every app. Upstream has no way around this. Keep the
+> kubeaid-config repository private, and give access to administrators of the cluster only.
 
-1. [Installation](#installation)
-2. [Running the Build Script](#running-the-build-script)
-3. [Upgrade Procedure](#upgrade-procedure)
-4. [Adding New Release to Build Versions](#adding-new-release-to-build-versions)
-5. [Overriding Jitsi Values (JVB_STUN_SERVERS and Jibri)](#example-overriding-jvb_stun_servers-and-jibri-in-opendesk-jitsi)
-6. [Adding Missing Configuration Using Custom Go Template Values Files](#adding-missing-configuration-using-custom-go-template-values-files)
-7. [Application Testing Procedure (Before and After Upgrade)](#application-testing-procedure-before-and-after-upgrade)
+## Before you start
 
-   * [Pre-Upgrade Checklist](#pre-upgrade-checklist)
-   * [Functional Testing (Baseline)](#functional-testing-baseline)
-   * [Post-Upgrade Testing](#post-upgrade-testing)
+- Read the [upstream requirements](versions/v1.11.4/docs/requirements.md).
+- Install [Helm](https://helm.sh/) 3.17.3 or newer, but not 3.18.0 and not version 4, with the
+  [helm-diff](https://github.com/databus23/helm-diff) plugin, and [Helmfile](https://helmfile.readthedocs.io/) 1.0 or
+  newer. The script also uses `kubectl` if it reads the master password from the cluster.
+- OpenProject needs a volume that supports the sticky bit. `build.sh` adds a StorageClass for it,
+  `openebs-tmp-hostpath`, which needs the [`localpv-provisioner`](../../argocd-helm-charts/localpv-provisioner/README.md)
+  chart in the cluster. To use another class, set `openproject.tmpVolumesStorageClassName`.
+- All other volumes use the default StorageClass, unless you set `persistence.storageClassNames.RWO` and `RWX`.
+- Calls need a TURN server, and openDesk only works with an external one. Install
+  [`opendesk-coturn`](../../argocd-helm-charts/opendesk-coturn/README.md) with the [values below](#turn-server).
+- openDesk signs outgoing mail with DKIM. Create a 4096-bit RSA key pair with the selector `default`. Publish the public
+  key as a TXT record on `default._domainkey.<mail domain>`, and put the private key under the key `dkim.key` in a
+  Secret named `opendesk-dkimpy-milter` in the namespace `opendesk`. Webmail can't send without this Secret. If you
+  don't want DKIM, set `apps.dkimpy.enabled: false`. Create the pair on your own machine, not on a website: whoever has
+  the private key can sign mail as you.
 
+openDesk only works with Ingress-NGINX. ClusterAid installs Traefik, so add the
+[`ingress-nginx`](../../argocd-helm-charts/ingress-nginx/README.md) chart next to it, with the values below. Point the
+DNS names `<domain>` and `*.<domain>` at its load balancer.
 
-## Installation
+> [!WARNING]
+> With these values, whoever can create an Ingress can read every Secret that Ingress-NGINX can. Give that right to
+> administrators only. Ingress-NGINX has had no security fixes since March 2026.
 
-**Note:** Self-registration is not supported in Opendesk. 
-1. **Basic Requirements**
-   Ensure all prerequisites are met as described here:
-   [https://gitlab.opencode.de/bmi/opendesk/deployment/opendesk/-/blob/develop/docs/requirements.md#tldr](https://gitlab.opencode.de/bmi/opendesk/deployment/opendesk/-/blob/develop/docs/requirements.md#tldr)
-
-2. **Helm Version**
-   The Helm version must be lower than `3.18.0`. 
-   Our testing was performed using Helm version `3.17.4`.
-   [source](https://gitlab.opencode.de/bmi/opendesk/deployment/opendesk/-/blob/develop/docs/requirements.md?plain=1#L33)
-
-3. **Storage Class Requirement**
-   The StorageClass used in your cluster **must have the sticky bit enabled**.
-   This is a limitation of `openproject`.
-   Reference: [https://github.com/opf/helm-charts/blob/main/charts/openproject/templates/_helpers.tpl#L90](https://github.com/opf/helm-charts/blob/main/charts/openproject/templates/_helpers.tpl#L90)
-
-   **Note:** Currently, it is not possible to specify the StorageClass name via the Opendesk values file. The default StorageClass will always be used.
-
-4. **DKIM Configuration**
-   Use [https://easydmarc.com/tools/dkim-record-generator](https://easydmarc.com/tools/dkim-record-generator) to generate a DKIM key pair for the domain that will be used to send emails.
-
-   * Selector: `default`
-   * Key length: `4096`
-
-   The tool will provide a DNS TXT record similar to:
-
-   ```
-   Publish the following DNS TXT record on default._domainkey.$domain subdomain
-   ```
-
-   Add this TXT record to your DNS configuration.
-
-   Copy the generated private key and create a Kubernetes secret named:
-
-   ```
-   opendesk-dkimpy-milter
-   ```
-5. Additionally, Coturn is deployed separately using https://github.com/Obmondo/KubeAid/tree/master/argocd-helm-charts/opendesk-coturn , as Opendesk supports only an external TURN server.
----
-
-## Running the Build Script
-
-The build script requires the ABSOLUTE path to the `kubeaid-config` repository directory that contains the values file.
-
-A sample values file is available here:
-`./examples/values.yaml`
-
-**Important:**
-
-* The path provided must be an absolute path.
-* The values file must be named `values-opendesk.yaml`.
-
-Run the script as follows:
-
-```bash
-./build.sh $kubeaid-config-values-file-directory-absolute-path
+```yaml
+ingress-nginx:
+  controller:
+    allowSnippetAnnotations: true
+    config:
+      annotations-risk-level: Critical
+      strict-validate-path-type: "false"
 ```
 
-Example path:
+The certificate needs a ClusterIssuer whose check goes through Ingress-NGINX. ClusterAid's `letsencrypt-prod` uses
+Traefik, so save this one in `k8s/<cluster>/k8s-configs/` and sync the `k8s-configs` app:
 
-```
-/home/testuser/kubeaid-config/k8s/$clustername/argocd-apps
-```
-
-After execution, the script will generate:
-
-* Core Opendesk applications in:
-
-  ```
-  kubeaid-config/k8s/$clustername/opendesk-essentials/opendesk-essentials.yaml
-  ```
-
-  These **MUST** be synced first.
-
-* Other applications (e.g., mail, chat) in:
-
-  ```
-  kubeaid-config/k8s/$clustername/opendesk/mail/mail.yaml
-  kubeaid-config/k8s/$clustername/opendesk/chat/chat.yaml
-  ```
-
-**Note:**
-Applications such as Chat and Webmail require users of type `opendesk-user` to be created.
-
-Additional information about Opendesk services is available here:
-`./docs/opendesk-services-description.md`
-
-
-### Upgrade Procedure
-
-- To perform an upgrade, update the version in the `build.sh` script and execute the script as above.
-- The process typically takes around **15–20 minutes** to complete.
-
-- Ensure that any manual changes are committed separately.
-
-- Follow the below tests before and after the upgrade [Link](./README.md#1-pre-upgrade-checklist)
-
-- The script supports generating manifests for individual applications using flags, allowing specific components to be regenerated without affecting others (to save time).
-
-However, we **do not recommend upgrading individual applications independently to higher versions**, as compatibility is tested at the Opendesk release level.
-
-These flags are mainly intended for configuration-related updates. For example, you can regenerate only the Jitsi manifests after disabling the Jibri plugin via values:
-
-```bash
-./build.sh <target-directory> --only-jitsi
+```yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-nginx
+spec:
+  acme:
+    email: admin@example.com
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-nginx-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: nginx
 ```
 
-Use individual component flags carefully and ensure version compatibility with the current Opendesk release.
+Users can't register themselves. An administrator creates them.
 
+### TURN server
 
----
+These are the values for the `opendesk-coturn` chart:
 
-## Adding Missing Configuration Using Custom Go Template Values Files
-
-In some cases, certain Helm chart values may not be available in the default helmfile application values.
-
-For example, in the `openproject` chart, the `tmpVolumesStorageClassName` option was not present in:
-
+```yaml
+coturn:
+  image:
+    registry: docker.io
+  certificate:
+    request:
+      enabled: false
+  coturn:
+    externalIP: 192.0.2.10        # the IP of its load balancer, known after the first sync
+    realm: turn.example.com       # a DNS name that points to this IP
+    authentication:
+      secret: <long random text>
+    tls:
+      enabled: false
+    minPort: 49152
+    maxPort: 49252                # the default range is too large for Argo CD
 ```
-./versions/v1.6.0/helmfile/apps/openproject/
+
+The load balancer gets one UDP port for each relay port. Hetzner Cloud load balancers only forward TCP, so there you
+need a TURN server outside the cluster. On other clouds, check that the load balancer allows about 100 ports.
+
+## Install
+
+1. Copy [`examples/values.yaml`](examples/values.yaml) to `k8s/<cluster>/argocd-apps/values-opendesk.yaml` in your
+   kubeaid-config repository. The name has to be exactly that. Set your domains in it, and add:
+
+   ```yaml
+   debug:
+     enabled: false              # true publishes the admin consoles of Keycloak and MinIO
+   postfix:
+     hostname: smtp.example.com  # name of your mail server, not the mail domain itself
+   certificate:
+     issuerRef:
+       name: letsencrypt-nginx
+   turn:
+     credentials: <coturn.coturn.authentication.secret of opendesk-coturn>
+     server:
+       host: turn.example.com
+   jitsi:
+     jvb:
+       stunServers: turn.example.com:3478
+   ```
+
+   The build stops without `postfix.hostname`.
+
+2. Run the script from this directory, with the absolute path of the folder that holds the values file:
+
+   ```sh
+   cd build/opendesk
+   ./build.sh /home/you/kubeaid-config/k8s/<cluster>/argocd-apps
+   ```
+
+   It asks for the master password. Every other password is derived from it, so use the same one each time. Type it, or
+   pick option 2 to read it from the key `MASTER_PASSWORD` of a Secret in the namespace `opendesk`. A full run takes 15
+   to 20 minutes.
+
+3. Commit the result:
+
+   ```text
+   k8s/<cluster>/
+   ├── opendesk-essentials/opendesk-essentials.yaml    databases, storage, login, portal
+   └── opendesk/
+       ├── chat/chat.yaml
+       ├── jitsi/jitsi.yaml
+       ├── mail/mail.yaml
+       ├── nextcloud/nextcloud.yaml
+       ├── openproject/openproject.yaml
+       └── xwiki/xwiki.yaml
+   ```
+
+4. Add one Argo CD Application for `opendesk-essentials` and one for `opendesk`. Copy
+   `argocd-apps/templates/k8s-configs.yaml` for each. In the copy, change `metadata.name`, set `spec.source.path` to the
+   folder from step 3, and set `spec.destination.namespace` to `opendesk`. Keep `directory.recurse: true`, because the
+   manifests are in subfolders. Don't turn on automatic sync, which openDesk doesn't support.
+
+5. Merge, and sync `root`. Then sync `opendesk-essentials` and wait until it is healthy before you sync `opendesk`.
+
+6. Log in at `https://portal.<domain>` as `Administrator`. The password is in the cluster:
+
+   ```sh
+   kubectl get secret ums-nubus-credentials -n opendesk \
+     -o jsonpath='{.data.administrator_password}' | base64 -d
+   ```
+
+7. Create users with the template `openDesk User`. Chat and webmail don't work for other users.
+
+[openDesk pods and services](docs/opendesk-services-description.md) says what each pod is for.
+
+### Build one part only
+
+After a change to the values of one app, you can build just that part:
+
+```sh
+./build.sh <absolute-path> --only-jitsi
 ```
 
-To add such missing configurations:
+The options are `--only-essentials`, `--only-mail`, `--only-chat`, `--only-jitsi`, `--only-nextcloud`,
+`--only-openproject` and `--only-xwiki`. Without one, everything is built.
 
-1. Create a custom Go template values file named:
+- Do a full build first. The last step of the script edits all seven files, and it stops if one is missing.
+- Each run adds the `openebs-tmp-hostpath` StorageClass to `opendesk-essentials.yaml` again. If you didn't rebuild the
+  essentials, undo the change to that file with `git restore`.
+- Don't use this to move one app to a newer version. openDesk tests its apps together, per release.
 
+## Upgrade
+
+1. Read the [upgrade path](versions/v1.11.4/docs/migrations.md#overview-and-mandatory-upgrade-path) of the release you
+   are going to. Some releases can't be skipped, and most have manual steps before or after. The build has no migration
+   jobs, so also do the steps under
+   [automated migrations](versions/v1.11.4/docs/migrations.md#automated-migrations---details) by hand, for each release
+   you pass. After v1.6.0 there is none up to v1.11.4.
+2. Do the [checks before the upgrade](#before-the-upgrade).
+3. Set the version in the `cd "versions/..."` line of `build.sh`. If its directory doesn't exist,
+   [add the release](#add-an-opendesk-release) first.
+4. Run the script as for the installation, and review the diff. If you changed the generated files by hand, commit
+   those changes separately before the build, so you can put them back.
+5. Merge, and delete the finished jobs of the old version. Kubernetes doesn't let Argo CD change them, so the sync
+   would fail. Delete failed ones by name.
+
+   ```sh
+   kubectl delete jobs -n opendesk --field-selector status.successful=1
+   kubectl get jobs -n opendesk
    ```
-   values-<app>.yaml.gotmpl
+
+6. Sync `opendesk-essentials`, then `opendesk`.
+7. Do the [checks after the upgrade](#after-the-upgrade).
+
+### Before the upgrade
+
+Check that there is a recent backup of the databases and of the files, and that a restore has worked before. Write down
+the time of the backup, the current version, and the number of users, projects, tasks, calendar events, files and mails.
+
+Then test each app and write down the result. Do it before the upgrade too: otherwise you can't tell what the upgrade
+broke.
+
+| App | Test |
+| --- | --- |
+| Video | A meeting with up to 6 people: sound, picture, screen sharing, chat, joining and leaving |
+| Mail | Send and receive, inside and outside, with attachments |
+| Calendar | Create an appointment, invite someone, accept and decline, check the mail about it |
+| Files | Upload, download, share, and open an old file |
+| Chat | Direct messages, a group, and the old history |
+| Wiki | Create and edit a page, and open it as another user |
+| Projects | Create a task, assign it, change its status, check the mail about it |
+| Contacts | Add a contact and a distribution list, share the list, mail it and invite it |
+
+### After the upgrade
+
+Check that the new version runs. Compare the numbers with the ones you wrote down, repeat the tests, and check that the
+next backup succeeds.
+
+## Change a setting
+
+Put your settings in `values-opendesk.yaml`. They win over
+[`default-values/values.yaml`](default-values/values.yaml) here, which wins over the upstream defaults in
+`versions/v1.11.4/helmfile/environments/default/`.
+
+To find a setting, look in the upstream defaults first. If it isn't there, look at what the app's Helmfile passes on, in
+`versions/v1.11.4/helmfile/apps/<app>/`.
+
+### A setting that openDesk doesn't pass on
+
+Some chart values can't be reached from the openDesk values. Add them with a template of your own:
+
+1. Create `value-files/values-<app>.yaml.gotmpl`, with the values in the structure the chart expects:
+
+   ```yaml
+   openproject:
+     tmpVolumesStorageClassName: {{ .Values.openproject.tmpVolumesStorageClassName }}
    ```
 
-   inside the `value-files` directory
-   (Example: `./value-files/values-openproject.yaml.gotmpl`)
-
-2. Add default values for the new configuration in:
-
-   ```
-   ./default-values/values.yaml
-   ```
-
-3. Reference the custom values file in the Helmfile release section within:
-
-   ```
-   ./default-values/values.yaml
-   ```
-
-   Example:
+2. Add a default for it to `default-values/values.yaml`, and register the file there:
 
    ```yaml
    customization:
      release:
-       <app>:
-         - "../../../../../value-files/values-<app>.yaml.gotmpl"
+       openproject:
+         - "../../../../../value-files/values-openproject.yaml.gotmpl"
+
+   openproject:
+     tmpVolumesStorageClassName: "openebs-tmp-hostpath"
    ```
 
-Follow this process to introduce any missing configurations for Opendesk Helmfile applications.
+### Example: the STUN server and recording in Jitsi
 
-## Example: Overriding `JVB_STUN_SERVERS` and Jibri `enable` in Opendesk (Jitsi)
+`JVB_STUN_SERVERS` isn't in the openDesk values. To find out where it can be set:
 
-In this example, we will override:
+1. `versions/v1.11.4/helmfile/apps/jitsi/values-jitsi.yaml.gotmpl` doesn't pass it on.
+2. `helmfile-child.yaml.gotmpl` next to it names the chart,
+   [opendesk-jitsi](https://gitlab.opencode.de/bmi/opendesk/components/platform-development/charts/opendesk-jitsi).
+3. That chart's `values.yaml` doesn't have it either, but its `Chart.yaml` has a dependency on
+   [jitsi-helm](https://github.com/jitsi-contrib/jitsi-helm/blob/main/values.yaml), and there it is `jvb.stunServers`.
 
-* `JVB_STUN_SERVERS`
-* Jibri configuration
+A dependency's values go under its name, so the key is `jitsi.jvb.stunServers`.
+[`value-files/values-jitsi.yaml.gotmpl`](value-files/values-jitsi.yaml.gotmpl) passes it on, together with
+`jitsi.jibri.enabled` for recording. You can now set both in `values-opendesk.yaml`:
 
-This section explains how to trace where values are defined and at which level they can be overridden.
-
----
-
-### 1.Understanding the Override Hierarchy
-
-Opendesk uses Helmfile to deploy Jitsi. The value resolution order is:
-
-```
-Upstream jitsi-helm (dependency)
-        ↓
-opendesk-jitsi chart
-        ↓
-values-jitsi.yaml.gotmpl (helmfile layer)
-        ↓
-your values-opendesk.yaml (highest priority)
+```yaml
+jitsi:
+  jibri:
+    enabled: false
+  jvb:
+    stunServers: turn.example.com:3478
 ```
 
-Your `values-opendesk.yaml` always has the highest precedence.
+Build with `--only-jitsi`. If a value has no effect, go through the same files in the same order and check at which
+level the key is.
 
----
+## Add an openDesk release
 
-### 2.Start With Opendesk Helmfile Values
+1. Download the release from the [openDesk repository](https://gitlab.opencode.de/bmi/opendesk/deployment/opendesk/).
+2. Unpack it to `versions/<release>`, with the exact name of the release, such as `versions/v1.11.4`.
+3. Set that version in `build.sh`.
+4. Check that the values in `default-values/` and `value-files/` still exist in the new release.
 
-Opendesk defines Jitsi values here:
+## Backup with Velero
 
-```
-build/opendesk/versions/v1.11.4/helmfile/apps/jitsi/values-jitsi.yaml.gotmpl
-```
+Velero copies the files of a volume to the bucket if its pod has the annotation `backup.velero.io/backup-volumes`. Its
+node agent does this, and KubeAid leaves that off by default.
 
-These values can be overridden via your custom `values-opendesk.yaml`.
-IF you didn't find the value here proceed to next step
+> [!CAUTION]
+> Switch the node agent on before you add the annotations. Without it, a volume with the annotation is in no backup:
+> Velero doesn't copy its files, and doesn't take a snapshot of it either.
 
----
+In `k8s/<cluster>/argocd-apps/values-velero.yaml`, add this under the `velero:` that is there, and sync `velero`. If
+ClusterAid wrote the file, another `clusteraid cluster bootstrap` writes it again, so put the line back after it.
 
-### 3.Check Which Chart Is Used
-
-To identify the upstream chart:
-
-```
-build/opendesk/versions/v1.11.4/helmfile/apps/jitsi/helmfile-child.yaml.gotmpl
-```
-
-This file references the chart:
-
-[https://gitlab.opencode.de/bmi/opendesk/components/platform-development/charts/opendesk-jitsi](https://gitlab.opencode.de/bmi/opendesk/components/platform-development/charts/opendesk-jitsi)
-
----
-
-### 4.Check Default Chart Values
-
-Open:
-
-[https://gitlab.opencode.de/bmi/opendesk/components/platform-development/charts/opendesk-jitsi/-/blob/main/charts/opendesk-jitsi/values.yaml](https://gitlab.opencode.de/bmi/opendesk/components/platform-development/charts/opendesk-jitsi/-/blob/main/charts/opendesk-jitsi/values.yaml)
-
-If the value exists here, it can be overridden directly.if it is not present here proceed to next step
-
----
-
-### 5.Check Chart Dependencies
-
-Some values are not defined in `opendesk-jitsi` because they come from dependencies.
-
-Check dependencies in:
-
-[https://gitlab.opencode.de/bmi/opendesk/components/platform-development/charts/opendesk-jitsi/-/blob/main/charts/opendesk-jitsi/Chart.yaml](https://gitlab.opencode.de/bmi/opendesk/components/platform-development/charts/opendesk-jitsi/-/blob/main/charts/opendesk-jitsi/Chart.yaml)
-
-Example: `JVB_STUN_SERVERS`
-
-This value comes from the upstream dependency:
-
-[https://github.com/jitsi-contrib/jitsi-helm/blob/main/values.yaml](https://github.com/jitsi-contrib/jitsi-helm/blob/main/values.yaml)
-
-If it is not defined in the Opendesk values file, you must override it at the correct nested level.
-
----
-
-### 6.Example Override commit
-[commit](https://gitea.obmondo.com/EnableIT/KubeAid/pulls/1249/commits/22d440a872bc6e0ca1a0da9d25276ed48e607d6c)
-
-
-
----
-
-### 7.Regenerate Only Jitsi
-
-```bash
-./build.sh <target-directory> --only-jitsi
+```yaml
+velero:
+  deployNodeAgent: true
+  nodeAgent:                      # only on Azure: lets the node agent log in to the storage
+    podLabels:
+      azure.workload.identity/use: "true"
 ```
 
----
-
-## How to Debug Value Overrides
-
-If a value is not taking effect:
-
-1. Check `values-jitsi.yaml.gotmpl`
-2. Check `helmfile-child.yaml.gotmpl`
-3. Check `opendesk-jitsi` chart `values.yaml`
-4. Check `Chart.yaml` for dependencies
-5. Check dependency chart `values.yaml`
-6. Override in `values-opendesk.yaml`
-
-
-
-## Application Testing Procedure (Before and After Upgrade)
-
-To ensure a safe upgrade, testing **must be performed both before and after the upgrade**. The goal is to validate functionality, confirm no data loss, and ensure backups are available for rollback if required.
-
-### 1. Pre-Upgrade Checklist
-
-Before starting the upgrade:
-
-1. **Verify Backups**
-
-   * Confirm that database backups are successfully completed.
-   * Verify file storage backups (documents, attachments, uploads).
-   * Ensure backup restoration has been tested previously.
-   * Record backup timestamps.
-
-2. **Record Current State**
-
-   * Note current application version.
-   * Take screenshots of key application dashboards.
-   * Record number of:
-
-     * Users
-     * Projects
-     * Tasks
-     * Calendar events
-     * Files
-     * Emails (mailbox counts)
-
-
-### Functional Testing (Baseline)
-
-Perform and document the following tests in detail:
-
-**Jitsi Meet:**
-Host meetings with up to 6 participants simultaneously. Verify that audio and video quality are clear and stable. Test screen sharing functionality and confirm that chat messages are delivered correctly during the session. Ensure participants can join and leave without issues.
-
-**Mail:**
-Send and receive emails internally and externally. Verify that attachments can be uploaded and downloaded without corruption. Confirm proper email threading and delivery to intended recipients.
-
-**Calendar:**
-Create appointments and view them across different user profiles. Send invitations to other users and confirm they can accept or decline without issues. Ensure calendar events are properly integrated with email and that acceptance notifications are received.
-
-**File Store:**
-Upload new files, download existing files, and share files between users. Confirm access permissions work correctly and that previously stored files remain accessible.
-
-**Chat Application:**
-Send direct messages and create group conversations. Verify real-time message delivery and confirm that users can access previous chat history without issues.
-
-**Wiki Application:**
-Create a new wiki page or blog post. Edit existing content and confirm that changes are saved correctly. Verify that the content is visible and accessible to other users based on permissions.
-
-**Task Application:**
-Create new tasks, assign them to other users, and update task statuses. Confirm that email notifications for task assignments and updates are received successfully.
-
-**Contacts Application:**
-Add new contacts and create distribution lists. Share distribution lists with other users. Send bulk emails using mailing lists and schedule appointments using distribution lists, ensuring email invitations are delivered successfully.
-
-All results must be documented. This documentation serves as the baseline comparison for post-upgrade validation.
-
-
-### 2. Post-Upgrade Testing
-
-After the upgrade:
-
-* Confirm the new version is deployed.
-* Verify **no data loss** (users, projects, tasks, events, files, emails).
-* Compare data counts with the pre-upgrade baseline.
-* Repeat key functional tests (mail, meeting, calendar, files, chat, tasks).
-* Confirm backups are running successfully after the upgrade.
-
-## New release
-To add a new Opendesk release to the build system to Kubeaid:
-
-1. Go to the official Opendesk repository:
-   [https://gitlab.opencode.de/bmi/opendesk/deployment/opendesk/](https://gitlab.opencode.de/bmi/opendesk/deployment/opendesk/)
-
-2. Switch to the required release version (for example: `v1.11.4`).
-
-3. Download the release files for that version.
-
-4. Add the downloaded version directory to the following path in KubeAid:
-   [https://github.com/Obmondo/KubeAid/tree/master/build/opendesk/versions](https://github.com/Obmondo/KubeAid/tree/master/build/opendesk/versions)
-
-5. Ensure the directory name matches the release version exactly (e.g., `v1.11.4`).
-
-After adding the new version, update `build.sh` to reference the new version directory before generating manifests.
-
-## Backup and restore using Velero
-
-Ensure all the [required volumes](https://docs.opendesk.eu/operations/data-storage) are backed up by adding the below annotations in your kubeaid-config values file.
+Check that a pod runs on every node with `kubectl get daemonset node-agent -n velero`. Then set the annotation in
+`values-opendesk.yaml` for the volumes that openDesk says
+[have to be backed up](https://docs.opendesk.eu/operations/data-storage), and build again:
 
 ```yaml
 annotations:
@@ -426,25 +354,14 @@ annotations:
       backup.velero.io/backup-volumes: "ox-connector-appcenter,ox-connector-ox-contexts"
 ```
 
-*Note*: Adding `backup.velero.io/backup-volumes` annotation is currently not supported by opendesk for the below volumes:
-- nats-data volume(v1.6.0, v1.11.4):
-   - In the generated `opendesk-essentials.yaml`, add the below annotation in `ums-provisioning-nats` statefulSet under `.spec.template.metadata.annotations`
+openDesk ignores the annotation for some of them. Add it by hand to the generated manifest, under
+`.spec.template.metadata.annotations`, after each build:
 
-   ```yaml
-      backup.velero.io/backup-volumes: "nats-data"
-   ```
-- xwiki-data volume(v1.6.0, v1.11.4):
-   - In the generated `xwiki.yaml`, add the below annotation in `xwiki` statefulSet under `.spec.template.metadata.annotations`
+| File | StatefulSet | Annotation | openDesk versions |
+| --- | --- | --- | --- |
+| `opendesk-essentials.yaml` | `ums-provisioning-nats` | `backup.velero.io/backup-volumes: "nats-data"` | v1.6.0, v1.11.4 |
+| `xwiki.yaml` | `xwiki` | `backup.velero.io/backup-volumes: "xwiki-data"` | v1.6.0, v1.11.4 |
+| `mail.yaml` | `postfix` | `backup.velero.io/backup-volumes: "spool-postfix"` | v1.6.0 |
 
-   ```yaml
-      backup.velero.io/backup-volumes: "xwiki-data"
-   ```
-
-- spool-postfix volume(v1.6.0):
-   - In the generated `mail.yaml`, add the below annotation in `postfix` statefulSet under `.spec.template.metadata.annotations`
-
-   ```yaml
-      backup.velero.io/backup-volumes: "spool-postfix"
-   ```
-
-Velero backup and restore commands can be found [here](../../argocd-helm-charts/velero/README.md)
+After the next backup, `velero backup describe <backup> --details` lists the copied volumes under `Pod Volume Backups`.
+The commands to back up and restore are in the [Velero README](../../argocd-helm-charts/velero/README.md).

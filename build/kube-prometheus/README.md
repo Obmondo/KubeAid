@@ -1,110 +1,98 @@
-# kubeaid kube-prometheus build
+# kube-prometheus build
 
-Use `build.sh` to compile kube-prometheus manifests for a Kubernetes cluster from a jsonnet vars file.
+This directory turns a cluster's `<cluster-name>-vars.jsonnet` into the Kubernetes manifests of its monitoring stack. It
+is for people who change the build: add an alert or a dashboard for every cluster, add a setting, or bring in a new
+kube-prometheus release.
 
-> **NOTE:** v0.16.0 is a special release. The upstream kube-prometheus v0.16.0 had an issue which was resolved by pointing to this patch commit: [prometheus-operator/kube-prometheus#2733](https://github.com/prometheus-operator/kube-prometheus/pull/2733)
+To configure monitoring on your own cluster, read
+[Prometheus configuration](../../docs/kubeaid/prometheus-configuration.md). It also lists the
+[tools to install](../../docs/kubeaid/prometheus-configuration.md#build-the-manifests) and every setting.
 
-## Compatibility
+## Layout
 
-The following Kubernetes versions are supported and work as we test against these versions in their respective branches. Other versions might work too!
+| Path | What it is |
+| --- | --- |
+| `build.sh` | Builds one cluster's manifests |
+| `common-template.jsonnet` | Combines upstream kube-prometheus, the mixins and the cluster's vars |
+| `lib/default_vars.libsonnet` | Every setting with its default |
+| `lib/validate.libsonnet` | Checks on the vars, run before the build |
+| `mixins/` | Alerts and dashboards written in KubeAid |
+| `libraries/<version>/` | Upstream kube-prometheus and mixins, vendored per kube-prometheus version. Don't edit these |
+| `setup-version.sh`, `update-mixin.sh` | Add a kube-prometheus version, update an upstream mixin |
+| `tests/`, `e2e/` | Unit tests, and vars files that must build |
+| `examples/alertmanager-config/` | Alertmanager configurations to start from |
 
-> **Note:** In CI we test only the last two releases on a regular basis.
+The `.jsonnet` files in `examples/` name a kube-prometheus version that is no longer in the repository, so they don't
+build. For vars files that do, look in `e2e/vars/`.
 
-| kube-prometheus | Kubernetes 1.26 | Kubernetes 1.27 | Kubernetes 1.28 | Kubernetes 1.32 | Kubernetes 1.33 | Kubernetes 1.34 | Kubernetes 1.35 | Kubernetes 1.36 | Kubernetes 1.37 |
-|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| v0.13.0 | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| v0.16.0 | ✗ | ✗ | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ |
-| v0.17.0 | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ |
-| v0.18.0 | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ | ✓ | ✓ | ✗ |
-| **v0.19.0** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | **✓** | **✓** | **✓** |
+## Try a change
 
-You can refer the upstream kube-prometheus x kubernetes [Compatibility Matrix](https://github.com/prometheus-operator/kube-prometheus#compatibility) to find latest updates.
+1. Create a cluster directory outside the repository with a small vars file:
 
-You can also run `./build/kube-prometheus/build.sh --versions` to see this table in the terminal.
+   ```sh
+   mkdir -p /tmp/test-cluster
+   echo "{ platform: 'kubeadm', connect_obmondo: false }" > /tmp/test-cluster/test-cluster-vars.jsonnet
+   ```
 
-## Prerequisites
+2. Build with your working tree. Run this from the root of the repository:
 
-### Install Go and jsonnet tooling
+   ```sh
+   ./build/kube-prometheus/build.sh --kubeaid-repo . /tmp/test-cluster
+   ```
 
-```sh
-snap install go
-export PATH=$PATH:$(go env GOPATH)/bin
+3. Look at the result in `/tmp/test-cluster/kube-prometheus/`. To see what your change does, build once before it, copy
+   the folder, build again and compare the two with `diff -r`.
 
-go install -a github.com/jsonnet-bundler/jsonnet-bundler/cmd/jb@latest
-go install github.com/brancz/gojsontoyaml@latest
-go install github.com/google/go-jsonnet/cmd/jsonnet@latest
-```
+4. Run the [tests](docs/debugging.md#run-the-tests).
 
-### Mac OS
-
-```sh
-brew install bash
-brew install jsonnet
-```
-
-## Cluster vars file
-
-Each cluster needs a `<cluster-name>-vars.jsonnet` file. See the [examples folder](./examples) for reference.
-
-## Running the build script
-
-Run from the root of this repo, with your kubeaid-config repo cloned next to it:
-
-```sh
-./build/kube-prometheus/build.sh ../<your-kubeaid-config>/k8s/<cluster-name>
-```
-
-Example output:
-
-```log
-Successfully built for <cluster-name> (kube-prometheus v0.16.0) in 3s → ../<your-kubeaid-config>/k8s/<cluster-name>/kube-prometheus
-```
+Without `--kubeaid-repo`, your uncommitted changes are not built.
 
 ## Which KubeAid version is built
 
-`build.sh` reads the `kubeaid.io/version` label on the cluster's kube-prometheus ArgoCD Application (`argocd-apps/templates/kube-prometheus.yaml`, written by ClusterAid from `forkURLs.kubeaid.version`) and builds from a temporary worktree at that tag, so the manifests match the KubeAid release the cluster's apps are pinned to:
+`build.sh` reads the `kubeaid.io/version` label on the cluster's `kube-prometheus` Application
+(`argocd-apps/templates/kube-prometheus.yaml` in the cluster directory). It checks out that tag in a temporary Git
+worktree and builds there, so the manifests match the KubeAid release the cluster is on. Your own checkout isn't touched.
 
-```log
-Building from kubeaid 33.0.3 (1e5304ec) in a temporary worktree
-```
+- No label or no Application file: it warns and builds the current commit of your checkout.
+- `--kubeaid-repo <path>`: it builds that checkout as it is, uncommitted changes included.
 
-Without the label (or without the Application file) it warns and builds from the current commit of your KubeAid checkout instead. `spec.source.targetRevision` is not consulted: it points ArgoCD at the kubeaid-config repo, which is never tagged, so it always stays `HEAD`. Pass `--kubeaid-repo <path>` to build from a checkout as-is, including uncommitted changes.
+It ignores `spec.source.targetRevision`, which points at the kubeaid-config repository and is always `HEAD`.
 
-## Committing manifests with --commit
+## Flags
 
-To automatically commit the generated manifests into your kubeaid-config repo:
+| Flag | What it does |
+| --- | --- |
+| `--commit` | Commits the manifests on a new branch in the kubeaid-config repository |
+| `--kubeaid-repo <path>` | Builds from this checkout as it is |
+| `--versions` | Prints the compatibility table |
+| `-d`, `--debug` | Keeps the temporary output folder when the build fails |
 
-```sh
-./build/kube-prometheus/build.sh --commit ../<your-kubeaid-config>/k8s/<cluster-name>
-```
+`--commit` creates a branch named `kube-prometheus-<cluster>-<version>-<timestamp>`, commits only the `kube-prometheus/`
+folder, and asks whether to push the branch or rebase your current branch onto it. It doesn't work for the first build of
+a cluster: Git doesn't track the folder yet, so the script finds nothing to commit. Commit that one by hand.
 
-This creates a timestamped branch, commits only the `kube-prometheus/` changes, then asks whether to push the branch (for a PR) or rebase it into the current branch:
+## Compatibility
 
-```log
-Successfully built for <cluster-name> (kube-prometheus v0.16.0) in 3s → ../<your-kubeaid-config>/k8s/<cluster-name>/kube-prometheus
+| kube-prometheus | Kubernetes versions | In this repository |
+| --- | --- | --- |
+| v0.19.0 (default) | 1.35, 1.36, 1.37 | yes |
+| v0.18.0 | 1.33, 1.34, 1.35, 1.36 | yes |
+| v0.17.0 | 1.33, 1.34, 1.35 | yes |
+| v0.16.0 | 1.32, 1.33, 1.34 | no |
+| v0.13.0 | 1.26, 1.27, 1.28 | no |
 
- 2 files changed, 12 insertions(+), 25 deletions(-)
+The last two are only in older KubeAid releases. The table follows
+[upstream's](https://github.com/prometheus-operator/kube-prometheus#compatibility). Update it together with the one in
+`build.sh`.
 
-  >>> Touch your YubiKey to sign the commit <<<
+Other Kubernetes versions may work, but nobody tests them. CI runs the unit tests against every version in the
+repository. The build tests only cover v0.17.0, so when you change something for a newer version, build it yourself.
 
-Push branch 'kube-prometheus-<cluster-name>-v0.16.0-20260328143022' or rebase into 'master'? [push/rebase]
-```
+## More
 
-## Available flags
-
-| Flag | Description |
-|------|-------------|
-| `--commit` | Commit generated manifests in a new branch in the kubeaid-config repo |
-| `--kubeaid-repo <path>` | Build from this KubeAid checkout as-is instead of the `kubeaid.io/version` label |
-| `--versions` | Print the kube-prometheus / Kubernetes compatibility table and exit |
-| `-d` / `--debug` | Leave temporary output folder on exit |
-
----
-
-## Further reading
-
-- [Mixins](docs/mixins.md) — adding new mixins, custom Prometheus rules
-- [Prometheus Operator Options](docs/prometheus.md) — component options, deleting metrics
-- [Grafana](docs/grafana.md) — custom dashboards, alertmanager secret, Keycloak, password reset, air-gapped deployment
-- [Upgrading](docs/upgrading.md) — upgrading versions, updating vendor deps, adding new versions, cleaning up
-- [Debugging & Testing](docs/debugging.md) — jsonnet debugging, lint, unit tests, e2e tests, CI
+- [Mixins](docs/mixins.md): add alerts and dashboards
+- [Upgrading](docs/upgrading.md): add a kube-prometheus version, update a mixin
+- [Debugging and testing](docs/debugging.md)
+- [Grafana](docs/grafana.md): dashboards, Loki data sources, compression
+- [Prometheus](docs/prometheus.md): fields without a setting, deleting metrics
+- [Grafana login with Keycloak](NOTES.md)

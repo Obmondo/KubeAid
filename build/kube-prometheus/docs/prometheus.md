@@ -1,25 +1,43 @@
-# Prometheus Operator Options
+# Prometheus
 
-Options for `alertmanager`, `prometheus`, and other components can be tuned in your cluster vars file. Refer to the upstream sources for available fields:
+## Fields without a setting
 
-- [alertmanager.libsonnet](https://github.com/prometheus-operator/kube-prometheus/blob/main/jsonnet/kube-prometheus/components/alertmanager.libsonnet) — kube-prometheus component defaults
-- [AlertmanagerSpec API](https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api.md#alertmanagerspec) — all CR fields, accessible in jsonnet as `alertmanager.alertmanager.spec`
-- [alertmanager-mixin config](https://github.com/prometheus/alertmanager/blob/main/doc/alertmanager-mixin/config.libsonnet) — mixin options
+The vars file only accepts the names in
+[Prometheus configuration](../../../docs/kubeaid/prometheus-configuration.md#settings). Anything else is ignored, so an
+upstream field can't be set by writing it there. To make one available, [add a setting](mixins.md#add-a-setting) and use
+it in `common-template.jsonnet`.
 
-## Deleting metrics using Prometheus Admin APIs
+The fields you can choose from:
 
-Port-forward the Prometheus server:
+- [kube-prometheus component defaults](https://github.com/prometheus-operator/kube-prometheus/tree/main/jsonnet/kube-prometheus/components),
+  for example `alertmanager.libsonnet`
+- [Prometheus Operator API](https://prometheus-operator.dev/docs/api-reference/api/). In Jsonnet the Alertmanager
+  resource's spec is `alertmanager.alertmanager.spec`, and the Prometheus one is `prometheus.prometheus.spec`
+
+## Deleting metrics with the admin API
+
+The admin API is off, because anyone who can reach Prometheus can delete data with it. Turn it on for the job only. If the
+`kube-prometheus` app syncs automatically, Argo CD turns it off again.
 
 ```sh
-kubectl port-forward pod/prometheus-k8s-0 -n monitoring 9090:9090
+kubectl patch prometheus k8s -n monitoring --type merge -p '{"spec":{"enableAdminAPI":true}}'
+kubectl rollout status statefulset/prometheus-k8s -n monitoring
+kubectl port-forward -n monitoring pod/prometheus-k8s-0 9090:9090
 ```
 
-Ensure `web.enable-admin-api` is enabled — check at `http://localhost:9090/rules`.
-
-Delete metrics via the admin API:
+`http://localhost:9090/flags` should show `web.enable-admin-api` as `true`. Delete the series, then remove them from
+disk:
 
 ```sh
 curl -X POST -g 'http://localhost:9090/api/v1/admin/tsdb/delete_series?match[]=ceph_pool_metadata{job="job"}'
+curl -X POST http://localhost:9090/api/v1/admin/tsdb/clean_tombstones
 ```
 
-> **NOTE:** This does not delete metrics instantly. See [this guide](https://faun.pub/how-to-drop-and-delete-metrics-in-prometheus-7f5e6911fb33) for details. Disable the admin API after cleanup.
+Without the second call the data is hidden from queries at once, but stays on disk until Prometheus next compacts it.
+With several replicas, repeat this for each pod.
+
+Turn the admin API off again:
+
+```sh
+kubectl patch prometheus k8s -n monitoring --type merge -p '{"spec":{"enableAdminAPI":false}}'
+```

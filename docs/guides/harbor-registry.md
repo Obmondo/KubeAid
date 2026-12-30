@@ -1,107 +1,64 @@
-# Host your own central registry with KubeAid
+# Run your own container registry with Harbor
 
-Harbor is an open-source container registry that serves as a robust alternative to paid offerings like DockerHub
-Business, AWS Elastic Container Registry (ECR), and others.
-It provides a secure, scalable, and feature-rich solution for hosting container images on-premises, giving you full
-control over your data without storage or access limits.
+[Harbor](https://goharbor.io) is an open source registry for container images. Run it when you want your images on your
+own storage, without the pull limits and prices of a hosted registry. It scans images for vulnerabilities, gives
+each project its own members and roles, and can log users in through Keycloak.
 
-At Obmondo, we rely on Harbor as the central registry for all our build artifacts, container images, and CI/CD
-operations.
-Hosting our own registry enhances security, improves performance, and reduces reliance on third-party services.
+This page is for people who push and pull images. To install and operate Harbor, see the
+[chart README](../../argocd-helm-charts/harbor/README.md).
 
-If you're new to KubeAid, check out our [README](../../README.md).
+The examples use `harbor.example.com` as the registry and `demo` as the project.
 
-## Deploying Harbor with KubeAid
+## Get access
 
-- `argocd-apps/templates/harbor.yaml`: This is a template for ArgoCD application. Click
-  [harbor.yaml template](../../argocd-helm-charts/harbor/example/argocd-apps/templates/harbor.yaml)
-- `argocd-apps/values-harbor.yaml`: This file lets you customize Harbor template file using values. Click
-  [values-harbor.yaml values](../../argocd-helm-charts/harbor/example/argocd-apps/values-harbor.yaml)
+A project administrator adds you under **Projects** > (project) > **Members** and picks a
+[role](https://goharbor.io/docs/main/administration/managing-users/user-permissions-by-role/). You need at least
+Developer to push. If your Harbor uses Keycloak, log in to Harbor once first. The administrator can't find you before
+that.
 
-Deployment Steps:
+If you log in to Harbor through Keycloak, your Keycloak password doesn't work on the command line. Click your name at
+the top right, open **User Profile** and copy the **CLI secret**. That is your registry password.
 
-1. Modify the Harbor template to fit your environment (e.g., sources, destinations, etc.).
-2. Update the values file with your specific configurations.
-3. Push the changes to your kubeaid-config repository.
-4. Sync the changes in ArgoCD root application, you can choose to just sync your harbor application as well
-5. Now you will have harbor set up successfully.
-   With these steps, Harbor will be up and running.
+## Push and pull
 
-See Harbor's official docs for further configuration, including
-[OIDC/Keycloak authentication setup](https://goharbor.io/docs/edge/administration/configure-authentication/oidc-auth/).
-
-## Using CLI Tools with Harbor
-
-Once Harbor is deployed, Tools like Docker CLI, Podman can be used to push/pull images. Below are common commands:
-
-### 1. Login to Harbor
-
-```bash
-docker login <your-harbor-domain>
-```
-
-Example:
-
-```bash
+```sh
 docker login harbor.example.com
+
+docker build -t harbor.example.com/demo/my-app:1.0.0 .
+docker push harbor.example.com/demo/my-app:1.0.0
+
+docker pull harbor.example.com/demo/my-app:1.0.0
 ```
 
-You’ll be prompted for your username and password.
+To push an image you already have, give it the registry's name first:
 
----
-
-### 2. Tag a Local Image
-
-```bash
-docker tag my-app:latest <your-harbor-domain>/demo/my-app:latest
+```sh
+docker tag my-app:latest harbor.example.com/demo/my-app:1.0.0
 ```
 
-Example:
+`podman` takes the same commands. With `buildah`:
 
-```bash
-docker tag my-app:latest harbor.example.com/demo/my-app:latest
+```sh
+echo "$REGISTRY_PASSWORD" | buildah login -u <username> --password-stdin harbor.example.com
+buildah build -t harbor.example.com/demo/my-app:1.0.0 .
+buildah push harbor.example.com/demo/my-app:1.0.0
 ```
 
----
+## Push from CI
 
-### 3. Push Image to Harbor
+Don't use a person's CLI secret in CI. Create a
+[robot account](https://goharbor.io/docs/main/working-with-projects/project-configuration/create-robot-accounts/) in the
+project that may only push and pull, and store its name and secret as CI secrets. The name has a `$` in it, so in a
+shell put it in single quotes:
 
-```bash
-docker push <your-harbor-domain>/demo/my-app:latest
+```sh
+echo "$HARBOR_PASSWORD" | docker login harbor.example.com -u 'robot$demo+ci' --password-stdin
 ```
 
----
-
-### 4. Pull Image from Harbor
-
-```bash
-docker pull <your-harbor-domain>/demo/my-app:latest
-```
-
----
-
-### 5. List Local Docker Images
-
-```bash
-docker images
-```
-
----
-
-### 6. Remove Local Image
-
-```bash
-docker rmi <your-harbor-domain>/demo/my-app:latest
-```
-
----
-
-## CI/CD with Harbor and KubeAid
-
-At Obmondo, we integrate Harbor into our CI/CD pipelines using Gitea runner. Here's a sample workflow:
+This workflow runs in Gitea Actions and GitHub Actions:
 
 ```yaml
-name: CI/CD Pipeline
+name: Build image
 
 on:
   push:
@@ -109,26 +66,47 @@ on:
 
 jobs:
   build-and-push:
-    runs-on: [server-name]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Log in to Harbor
-        uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
         with:
           registry: harbor.example.com
           username: ${{ secrets.HARBOR_USERNAME }}
           password: ${{ secrets.HARBOR_PASSWORD }}
 
-      - name: Build and push
-        uses: docker/build-push-action@v5
+      - uses: docker/build-push-action@v6
         with:
           push: true
-          file: ./Dockerfile
-          tags: harbor.example.com/organization/project-name:${{ gitea.event.number }}
+          tags: harbor.example.com/demo/my-app:${{ github.sha }}
+```
 
-  some-other-action:
-    runs-on: [server-name]
+A job can also run inside an image from your registry, for example one with your build tools:
+
+```yaml
+  test:
+    runs-on: ubuntu-latest
     container:
-      image: harbor.organization.com/organization/project-name:version
+      image: harbor.example.com/demo/build-tools:1.0.0
+      credentials:
+        username: ${{ secrets.HARBOR_USERNAME }}
+        password: ${{ secrets.HARBOR_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+```
+
+## Images for more than one platform
+
+Add `platforms: linux/amd64,linux/arm64` to the build step, with commas and no spaces. The runner needs
+[QEMU](https://github.com/docker/setup-qemu-action) to build for another architecture than its own.
+
+To see which platforms an image has, and to copy it to another registry with all of them:
+
+```sh
+docker buildx imagetools inspect harbor.example.com/demo/my-app:1.0.0
+docker buildx imagetools create --tag ghcr.io/<your-org>/my-app:1.0.0 harbor.example.com/demo/my-app:1.0.0
 ```

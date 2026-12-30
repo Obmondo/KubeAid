@@ -1,61 +1,49 @@
-# Single Host Kubernetes
+# Single host
 
-The local provider provisions a KubeAid-managed **K3D** cluster on your local machine for development and testing.
+A whole KubeAid cluster on one machine, with Argo CD, Sealed Secrets, cert-manager and monitoring. There are two kinds:
 
-> [!CAUTION]
-> The local provider does **not** support cluster upgrades or disaster recovery. Use for testing only.
+| | Local K3D | Local k0s |
+| --- | --- | --- |
+| Runs | In Docker | As a service on the machine |
+| Works on | Linux and macOS | Linux, amd64 and arm64 |
+| Good for | Trying KubeAid, testing a change | A home server or Raspberry Pi you keep |
+| Survives a reboot | When Docker starts it again | Yes |
+| Kubernetes upgrade | Delete and rebuild | In place |
+| Guide | [Local K3D cluster][k3d] | [Local k0s cluster][k0s] |
 
-## Features
+[k3d]: https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/local-k3d.md
+[k0s]: https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/local-k0s.md
 
-- [Cilium](https://cilium.io) CNI in [kube-proxyless mode](https://cilium.io/use-cases/kube-proxy/)
-- GitOps with [ArgoCD](https://argoproj.github.io/cd/) and [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets)
-- Monitoring with [KubePrometheus](https://prometheus-operator.dev)
-- Runs entirely in Docker containers
+Both need about 4 GB of memory for the cluster. They use the network that comes with K3s and k0s, not Cilium, and there
+is no Cluster API. `clusteraid cluster test` and `cluster recover` don't work on them.
 
-## Prerequisites
-
-- Fork the [KubeAid Config](https://github.com/Obmondo/kubeaid-config) repository
-- [GitHub PAT](https://github.com/settings/tokens) with write access
-- [Docker](https://www.docker.com/products/docker-desktop/) running locally
-
-## Install ClusterAid
-
-```bash
-CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
-OS=$([ "$(uname -s)" = "Linux" ] && echo "linux" || echo "darwin")
-CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
-
-wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE}"
-sudo mv clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/clusteraid
-sudo chmod +x /usr/local/bin/clusteraid
-```
-
-## Setup
+## Create it
 
 ```bash
-# Generate configuration (interactive prompt; select local when asked for a provider)
-clusteraid config generate
+clusteraid config generate      # choose local-k3d or local-k0s
+clusteraid cluster bootstrap
 
-# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
-
-# Bootstrap the cluster
-clusteraid cluster bootstrap --cluster-name <cluster>
-
-# Access the cluster
-export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
-kubectl cluster-info
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/management/host.yaml
+kubectl get nodes
 ```
 
-Logs are saved in `~/.config/clusteraid/<cluster>/logs`. Access the ArgoCD and Grafana dashboards.
+On macOS the kubeconfig is under `~/Library/Application Support/clusteraid/`.
 
-## Cleanup
+The kubeconfig is in `management/` because for a local cluster the management cluster and your cluster are the same one.
+
+Add `--skip-monitoring-setup` to `cluster bootstrap` to leave out Prometheus and Grafana on a small machine.
+
+Then open Argo CD as in [Post-configuration](../getting-started/post-configuration.md#argo-cd).
+
+## Delete it
 
 ```bash
-clusteraid cluster delete management --cluster-name <cluster>
+clusteraid cluster delete management
 ```
 
-## See Also
+It asks first. Your `kubeaid-config` repository and its deploy keys stay.
 
-- [Cloud Providers](./cloud-providers.md) - API-managed cloud infrastructure with HA
-- [Bare Metal](./bare-metal.md) - On-premises multi-node clusters
-- [Hybrid Setup](./hybrid-setup.md) - Cilium Cluster Mesh for multi-cloud
+## For more than one machine
+
+Workloads that must survive a broken machine need [a cloud](./cloud-providers.md) or
+[several servers](./bare-metal.md).

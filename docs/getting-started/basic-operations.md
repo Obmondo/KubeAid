@@ -1,129 +1,185 @@
-# Basic Operations
+# Basic operations
 
-This guide covers the essential ClusterAid commands for managing your Kubernetes cluster.
-All operations are **provider-agnostic** and work the same way regardless of your deployment platform.
+Day-to-day work on a running cluster: adding and changing apps, updating KubeAid, upgrading Kubernetes and the node
+kernel, and deleting a cluster.
 
-> **Note:** All ClusterAid commands are run on your **local machine** (the same machine where you installed the CLI
-> during the [installation step](./installation.md)). The CLI connects to your cluster remotely
-> via kubeconfig or SSH.
+You work in two places. Apps and their settings change in your `kubeaid-config` repository, and Argo CD applies them
+when you sync. Machines and the cluster itself change with `clusteraid` on your own computer.
 
-## Clusters made with kubeaid-cli
-
-ClusterAid is the new name of kubeaid-cli. It only looks for saved clusters in `~/.config/clusteraid/`, so copy your
-old ones there once:
+## Check a cluster
 
 ```bash
-mkdir -p ~/.config/clusteraid
-cp -an ~/.config/kubeaid-cli/. ~/.config/clusteraid/
+clusteraid cluster status
 ```
 
-The copy skips files that are already in the new folder. Keep the old folder, because a cluster's `general.yaml` can
-point to SSH keys inside it. On macOS, use `~/Library/Application\ Support/` instead of `~/.config/` in both commands.
+It shows the nodes, the Argo CD apps, the certificates and the kubeconfig path. The `kubectl` commands are in
+[Post-configuration](./post-configuration.md#step-1-check-the-cluster).
 
-Before v0.31.8, kubeaid-cli kept a cluster's files in `outputs/configs/`, in the folder it was run from. Copy that
-`general.yaml` and `secrets.yaml` to `~/.config/clusteraid/<cluster>/configs/`.
+## Add an app
 
-## ClusterAid Command Reference
+Most of the [charts in KubeAid](../../argocd-helm-charts/Readme.md#charts) are not installed until you add them. Each app
+is two files in `kubeaid-config`: an Argo CD Application, and a values file with your settings. You merge them, sync
+`root`, then sync the new app.
 
-Here's a quick reference of the most common ClusterAid commands:
+[Install an app from KubeAid](../../argocd-helm-charts/Readme.md#add-an-app) goes through it with a complete example.
 
-| Command | Description |
-| --------- | ------------- |
-| `clusteraid config generate` | Interactively generate `general.yaml` and `secrets.yaml` |
-| `clusteraid cluster bootstrap` | Create and provision a new cluster |
-| `clusteraid cluster upgrade` | Upgrade to the K8s version and machine images in `general.yaml` |
-| `clusteraid cluster recover` | Recover a cluster from a disaster recovery backup |
-| `clusteraid cluster sync` | Converge a bare-metal (KubeOne) cluster onto `general.yaml` |
-| `clusteraid cluster test` | Verify a cluster was bootstrapped properly |
-| `clusteraid cluster delete main` | Delete the main cluster |
-| `clusteraid cluster delete management` | Delete the local management cluster |
-| `clusteraid backup status` | Show backup health of the cluster (CNPG and Velero) |
-| `clusteraid devenv create` | Create the local K3D management cluster on its own |
-| `clusteraid version` | Show CLI version |
-| `clusteraid --help` | Show help and available commands |
+### Change an app
 
-> **Note:** `cluster sync` only applies to the bare metal (KubeOne) provider - on the other providers, merged
-> kubeaid-config changes get reconciled by ArgoCD.
+Edit its values file, merge, then sync the app. Argo CD notices the change within a few minutes, or at once if you press
+**Refresh**, but it doesn't apply it: every app except `secrets` waits for you to sync.
+
+Don't change resources with `kubectl edit`. The app becomes `OutOfSync` and the next sync puts back what is in Git. See
+[GitOps drift detection](../kubeaid/gitops-drift-detection.md).
+
+### Remove an app
+
+> [!CAUTION]
+> This deletes the app's data as well, if its volumes belong to the app. Take a backup first.
+
+Delete the app in Argo CD with the **Foreground** option, which also deletes its resources. Then delete its two files
+from `kubeaid-config` and merge, so that the next sync of `root` doesn't bring it back.
+
+If you only delete the files and sync `root` with prune, the Application goes away but its resources stay in the
+cluster.
+
+## Update KubeAid
+
+A cluster stays on one KubeAid release until you move it. If you run a mirror, bring the new tag into it first, as in
+[Configure updates](./post-configuration.md#step-6-configure-updates).
+
+> [!CAUTION]
+> Syncing `capi-cluster` with a new KubeAid version always replaces every control-plane machine, one after another. On
+> Hetzner bare metal and BYOH it reinstalls those servers. EKS and AKS are not affected.
 >
-> **Note:** ClusterAid does not have start/stop/pause/enable/disable commands. Cluster lifecycle is managed
-> through `bootstrap`, `upgrade`, and `delete` operations. For workload management, use standard `kubectl` commands.
+> On a Hetzner cluster with one node and no load balancer, the new server has another public IP. Lower the TTL of the
+> API's DNS record beforehand, and point it to the new server as soon as the new node is `Ready`. Not earlier: the node
+> joins through the old address.
 
----
+1. Read the notes of every [release](https://github.com/Obmondo/KubeAid/releases) between yours and the new one.
+2. Set the new tag on the apps with the commands in
+   [Update the KubeAid release of a cluster](../operations/update-kubeaid-argocd-apps.md#change-the-tag).
+3. Set the same tag in two more places:
 
-## Cluster Status
+   - `global.kubeaid.version` in `k8s/<cluster>/argocd-apps/values-capi-cluster.yaml`, on clusters that have it
+   - `forkURLs.kubeaid.version` in `general.yaml`. If you skip this, the next `cluster bootstrap` moves the cluster back
+     to the old release, and replaces the control plane once more
 
-### Check Cluster Health
+4. Build the monitoring manifests again. They come from a build, not a chart, and it needs
+   [Go, `jsonnet`, `gojsontoyaml` and `jq`](../kubeaid/prometheus-configuration.md#build-the-manifests). Set the
+   `kubeaid.io/version` label in `argocd-apps/templates/kube-prometheus.yaml` to the new tag, then run this in a KubeAid
+   checkout next to `kubeaid-config`:
+
+   ```bash
+   git fetch --tags origin
+   ./build/kube-prometheus/build.sh ../kubeaid-config/k8s/<cluster>
+   ```
+
+5. Merge the pull request, sync `root`, then sync the apps one at a time after reading each diff. Leave out
+   `capi-cluster`.
+6. When the other apps are healthy, sync `capi-cluster`. On Hetzner bare metal, first do
+   [Before the upgrade](../operations/hetzner-bare-metal-k8s-upgrade.md#before-the-upgrade), and follow that page for
+   each server.
+7. Wait until every node is `Ready`, and sync any app that became `OutOfSync`.
+
+For a cluster other people depend on, plan a [service window](../operations/argocd-apps-service-window.md).
+
+## Cluster upgrade
+
+This is about the Kubernetes version. How you change it depends on the platform:
+
+| Platform | How |
+| --- | --- |
+| AWS, self-managed | `clusteraid cluster upgrade` for the control plane, with a release newer than v0.35.0. Then the [workers in Git](#workers-on-self-managed-aws) |
+| Azure, self-managed | `clusteraid cluster upgrade`, with a release newer than v0.35.0. See [the ClusterAid guide][cloud] |
+| EKS and AKS | [In Git](#eks-and-aks) |
+| Hetzner | `clusteraid cluster upgrade`. In progress: try it on a test cluster first |
+| Hetzner bare metal | Prepare storage first, see [this guide](../operations/hetzner-bare-metal-k8s-upgrade.md) |
+| Your own servers with KubeOne | `clusteraid cluster upgrade`, see [the ClusterAid guide][bm] |
+| Your own servers with BYOH | `clusteraid cluster upgrade`, one server at a time |
+| Local k0s | `clusteraid cluster upgrade`, in place |
+| Local K3D | Delete the cluster and bootstrap it at the new version |
+
+[cloud]: https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/upgrade-cloud.md
+[bm]: https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/upgrade-bare-metal.md
+
+### Before you upgrade
+
+- Go up one minor version at a time.
+- Read the [Kubernetes release notes](https://kubernetes.io/releases/) for APIs that are removed.
+- Check that ClusterAid and your KubeAid release
+  [support the version](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/kubernetes-version-support.md).
+- Start from a healthy cluster: `clusteraid cluster status`, and `clusteraid backup status` if you have backups.
+- Know which apps run only one pod. They are down while their node is replaced.
+- ClusterAid logs in to Argo CD as `admin`, over TLS. If you changed the password, turned that user off or set
+  `server.insecure`, read [Publish Argo CD](./post-configuration.md#publish-argo-cd) first.
+
+### Run the upgrade
+
+> [!WARNING]
+> It starts without asking. On Cluster API clusters it replaces machines, it doesn't upgrade them in place, so
+> anything stored only on a node's disk is lost. On AWS, Azure and Hetzner, every run replaces them again, even at the
+> same version. Workers on self-managed AWS and on Hetzner dedicated servers are not upgraded. On a Hetzner cluster with
+> one node, [the API's DNS record](#update-kubeaid) has to follow the new server.
+
+Set `cluster.k8sVersion` in `general.yaml`. On AWS, first build
+[machine images](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#machine-images) for that version, and
+set `ami.id` for the control plane and each node group. Then:
 
 ```bash
-export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
-
-# Verify cluster info
-kubectl cluster-info
-
-# Check all nodes are ready
-kubectl get nodes
-
-# Check all system pods are running
-kubectl get pods -A
+clusteraid config check
+clusteraid cluster upgrade
 ```
 
-### Verify ArgoCD Applications
+### Workers on self-managed AWS
 
-```bash
-kubectl get applications -n argocd
-```
+On self-managed AWS the command upgrades the control plane, and stops with an error at the first node group, after 30
+minutes. Upgrade the workers in Git right after that. Until then, a new worker can get the control plane's image.
 
-All applications should show `Healthy` and `Synced` status.
+1. In `k8s/<cluster>/argocd-apps/values-capi-cluster.yaml`, set `ami.id` of each group under `aws.nodeGroups` to the new
+   image for its machine type, and merge. The command has put the control plane's image there. By default that is an Arm
+   image, and the workers are x86.
+2. Delete the machine template of each group, because it can't be changed in place:
 
----
+   ```bash
+   kubectl delete awsmachinetemplates -n capi-cluster <cluster>-<group>
+   ```
 
-## Cluster Upgrade
+3. Read the diff of the `capi-cluster` app and sync it. That creates the templates again, and Cluster API replaces the
+   workers.
 
-### Before Upgrading
+### EKS and AKS
 
-1. **Backup important data** - Export any critical secrets or configurations
-2. **Review changelogs** - Check for breaking changes in the new Kubernetes version
-3. **Test in staging** - If possible, test the upgrade on a non-production cluster first
-4. **Hetzner bare metal** - The upgrade reinstalls every server, so prepare Ceph and ZFS LocalPV first; see
-   [Upgrade Kubernetes on Hetzner Bare Metal](../operations/hetzner-bare-metal-k8s-upgrade.md)
+`clusteraid cluster upgrade` refuses these, because the cloud provider runs the control plane. Change the version in
+Git:
 
-### Upgrade Command
+1. Set `global.kubernetes.version` in `k8s/<cluster>/argocd-apps/values-capi-cluster.yaml` and merge it.
+2. Read the diff of the `capi-cluster` app and sync it. Cluster API upgrades the control plane, then rolls the node
+   groups.
+3. Set `cluster.k8sVersion` in `general.yaml` to the same version.
 
-To upgrade the Kubernetes version of your cluster, edit `cluster.k8sVersion` in your `general.yaml`, then run:
+### Upgrade the node kernel
 
-```bash
-clusteraid cluster upgrade --cluster-name <cluster>
-```
+`clusteraid cluster upgrade` does not touch the operating system packages of the nodes. On Azure, Hetzner
+and KubeOne, kubelet, kubeadm and kubectl are held with `apt-mark hold`, so a package update leaves Kubernetes alone.
+A new kernel only runs after a reboot. Update and reboot the nodes by hand, one node at a time. The
+cordon, drain and uncordon steps are the same as in [Node reboot](../operations/node-reboot.md).
 
-The command upgrades the cluster to the Kubernetes version (and machine images) declared in `general.yaml`. Its
-only flag is `--skip-pr-workflow`, which pushes the resulting kubeaid-config changes directly to the default
-branch instead of opening a PR.
-
-> **Note:** Always review the [Kubernetes changelog](https://kubernetes.io/releases/) before upgrading.
->
-> **EKS / AKS clusters:** `cluster upgrade` refuses to run - the managed control plane is upgraded the GitOps way.
-> Bump `global.kubernetes.version` in `argocd-apps/values-capi-cluster.yaml` in your kubeaid-config repo and let
-> ArgoCD sync; CAPA/CAPZ then upgrade the control plane and roll the node groups.
-
-### Upgrade the Node Kernel
-
-`clusteraid cluster upgrade` does not touch the operating system packages of the nodes. kubelet, kubeadm and
-kubectl are held with `apt-mark hold`, so a package update leaves Kubernetes alone, but a new kernel only runs
-after a reboot. Upgrade the kernel with `linuxaid-cli` on each node and reboot the nodes by hand, **one node at a
-time**. The cordon, drain and uncordon steps are the same as in [Node Reboot](../operations/node-reboot.md).
+The steps below are for nodes managed with [LinuxAid](https://github.com/Obmondo/LinuxAid), where Puppet runs and
+`linuxaid-cli` installs the updates. On other nodes, skip the Puppet and service window steps and run
+`apt-get update && apt-get upgrade --with-new-pkgs` instead of `linuxaid-cli system-update`.
 
 A kernel update keeps the Kubernetes version, so no server is reinstalled. If you also change the Kubernetes
 version on Hetzner bare metal, follow
-[Upgrade Kubernetes on Hetzner Bare Metal](../operations/hetzner-bare-metal-k8s-upgrade.md) instead: that
+[Upgrade Kubernetes on Hetzner bare metal](../operations/hetzner-bare-metal-k8s-upgrade.md) instead: that
 upgrade reinstalls every server and needs Ceph and ZFS LocalPV prepared first.
 
 - Finish one node completely (back `Ready`, control plane healthy, storage clean) before starting the next.
 - Do the node that holds the Failover IP / Floating IP last.
-- Steps marked **CP** are for control-plane nodes only.
+- Steps marked CP are for control-plane nodes only.
 
 #### Pre-checks
 
-1. **Root SSH access to every node.** Every step below runs on the nodes as `root`. Check all of them before you
+1. Root SSH access to every node. Every step below runs on the nodes as `root`. Check all of them before you
    start:
 
    ```bash
@@ -133,14 +189,14 @@ upgrade reinstalls every server and needs Ceph and ZFS LocalPV prepared first.
    done
    ```
 
-   Expect: `0 <current kernel>` for every node. Fix any `SSH FAILED` before going on - you need SSH to reboot the
-   node and to recover it if it does not come back.
+   Expect: `0 <current kernel>` for every node. Fix any `SSH FAILED` before going on. You need SSH to reboot
+   the node and to recover it if it does not come back.
 
-2. **kubectl does not depend on the node you drain.** If you reach the API through the NetBird kube-API proxy, the
+2. kubectl does not depend on the node you drain. If you reach the API through the NetBird kube-API proxy, the
    drain can evict the proxy pods and cut off kubectl halfway. Keep a second way in, for example
    `/etc/kubernetes/admin.conf` on a control-plane node over SSH.
 
-3. **The cluster is healthy.**
+3. The cluster is healthy.
 
    ```bash
    kubectl get nodes
@@ -155,7 +211,7 @@ upgrade reinstalls every server and needs Ceph and ZFS LocalPV prepared first.
    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph pg stat
    ```
 
-4. **AppArmor sysctl.** Ubuntu kernels from 7.0.0-41 (at least up to 7.0.0-44) deny signals inside containers
+4. AppArmor sysctl. Ubuntu kernels from 7.0.0-41 (at least up to 7.0.0-44) deny signals inside containers
    while `kernel.apparmor_restrict_unprivileged_unconfined` is `1`
    ([containerd#14485](https://github.com/containerd/containerd/issues/14485)), which hangs CloudNativePG Postgres
    backends. Set it to `0` (for example in the `linuxaid-agents` hiera) before rebooting onto such a kernel:
@@ -166,8 +222,8 @@ upgrade reinstalls every server and needs Ceph and ZFS LocalPV prepared first.
 
    Expect: `= 0`.
 
-5. **A service window is open** for the nodes in the Obmondo portal. Without it `linuxaid-cli system-update` stops
-   with `exiting, service window is inactive`.
+5. LinuxAid nodes: a service window is open for them in the Obmondo portal. Without it `linuxaid-cli
+   system-update` stops with `exiting, service window is inactive`.
 
 #### Per node
 
@@ -178,7 +234,7 @@ N=<node name>
 IP=<node public IP>
 ```
 
-1. **Install the updates.** Turn Puppet off so a regular run cannot start in the middle, then run the update
+1. Install the updates. Turn Puppet off so a regular run cannot start in the middle, then run the update
    without the automatic reboot (the node has not been drained yet):
 
    ```bash
@@ -190,20 +246,21 @@ IP=<node public IP>
    Expect: the update finishes with `service window is closed now for this respective node`, and the new kernel is
    in the `/boot` list (`uname -r` still shows the old one).
 
-2. **First node of the round, with Rook Ceph only:** stop Ceph from rebalancing while nodes are down.
+2. First node of the round, with Rook Ceph only: stop Ceph from rebalancing while nodes are down.
 
    ```bash
    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd set noout
    ```
 
-3. **CP: pause the MachineHealthChecks.** Otherwise a control plane that is `NotReady` for longer than the
-   health-check timeout (a few minutes) gets deleted and the server reinstalled.
+3. Pause the MachineHealthChecks before any control-plane node and before any HCloud worker. Otherwise Cluster API
+   deletes and rebuilds a node that is `NotReady` for longer than the timeout: 3 minutes on HCloud, 5 on AWS and 15 for
+   a Hetzner bare-metal control plane.
 
    ```bash
    kubectl -n capi-cluster annotate mhc --all cluster.x-k8s.io/paused=
    ```
 
-4. **Drain the node.** Check with a dry run first:
+4. Drain the node. Check with a dry run first:
 
    ```bash
    kubectl drain $N --ignore-daemonsets --delete-emptydir-data --dry-run=server
@@ -231,10 +288,10 @@ IP=<node public IP>
    The primary stays on the instance you promoted. When you reach the node it runs on, switch again, and only
    after the instance on the node you just rebooted is back and ready.
 
-5. **CP: the Failover IP / Floating IP has moved off the node.** Check in Hetzner Robot or with
+5. CP: the Failover IP / Floating IP has moved off the node. Check in Hetzner Robot or with
    `hcloud floating-ip list` that it points to another server before you reboot.
 
-6. **Reboot the server.**
+6. Reboot the server.
 
    ```bash
    ssh root@$IP systemctl reboot
@@ -243,7 +300,7 @@ IP=<node public IP>
 
    Expect: `Ready` within about 10 minutes (stop the watch with Ctrl-C). If it is not, see below.
 
-7. **Check the kernel, turn Puppet on again, uncordon.**
+7. Check the kernel, turn Puppet on again, uncordon.
 
    ```bash
    ssh root@$IP 'uname -r; sysctl kernel.apparmor_restrict_unprivileged_unconfined'
@@ -253,17 +310,17 @@ IP=<node public IP>
 
    Expect: the new kernel and `= 0`.
 
-8. **CP: control plane healthy, then unpause the MachineHealthChecks.**
+8. Machines healthy, then unpause the MachineHealthChecks.
 
    ```bash
    kubectl -n capi-cluster get kubeadmcontrolplanes,machines
    kubectl -n capi-cluster annotate mhc --all cluster.x-k8s.io/paused-
    ```
 
-   Expect: all control-plane **machines** ready, not only the node - a machine can still show `Ready: Unknown` for
-   a few minutes after the node is `Ready`. Unpause only then.
+   Expect: the machines ready, not only the node. A machine can still show `Ready: Unknown` for a few minutes after
+   the node is `Ready`. Unpause only then.
 
-9. **Workloads and storage are back.** Undo any CloudNativePG maintenance mode from step 4, then check:
+9. Workloads and storage are back. Undo any CloudNativePG maintenance mode from step 4, then check:
 
    ```bash
    kubectl get pods -A --field-selector spec.nodeName=$N | grep -v -e Running -e Completed
@@ -283,7 +340,7 @@ Expect: every node on the new kernel.
 
 #### If a node is not back in 10 minutes
 
-Keep the MachineHealthChecks paused and do not reboot any other control plane - etcd keeps working with 2 of 3
+Keep the MachineHealthChecks paused and do not reboot any other control plane. etcd keeps working with 2 of 3
 members, but not with 1.
 
 1. `ping -c3 $IP` from your machine.
@@ -292,235 +349,139 @@ members, but not with 1.
    menu.
 3. Still down: open a ticket with the hosting provider.
 
----
+## Delete a cluster
 
-## Cluster Deletion and Cleanup
+> [!CAUTION]
+> This can't be undone, and the data in the cluster goes with it. Before you start, back up your databases and volumes,
+> the [sealed-secrets keys](../../argocd-helm-charts/sealed-secrets/README.md#how-to-backup-and-restore-sealed-secrets),
+> `general.yaml` and `secrets.yaml`.
 
-This section covers how to delete and clean up your KubeAid-managed Kubernetes cluster.
+| Cluster | Command |
+| --- | --- |
+| AWS, EKS, Azure, AKS, Hetzner, BYOH | `clusteraid cluster delete main` |
+| Local K3D or k0s | `clusteraid cluster delete management` |
+| Your own servers with KubeOne | None. See [Bare metal](../hosting/bare-metal.md#delete) |
 
-### Before You Begin
+Add `--cluster-name <cluster>` if you have more than one saved cluster. The command asks before it deletes anything.
 
-> **Warning:** Cluster deletion is **irreversible**. Ensure you have:
->
-> - Backed up any important data (especially `general.yaml` if you want to recreate the cluster later)
-> - Exported any sealed secrets you want to preserve
-> - Saved your `secrets.yaml` in your password store
-
-### Step 1: Delete the Main Cluster
-
-```bash
-clusteraid cluster delete main --cluster-name <cluster>
-```
-
-This command will:
-
-- Drain and remove all worker nodes
-- Delete the control plane
-- Remove cloud resources (for cloud providers)
-
-### Step 2: Delete the Management Cluster (ClusterAPI only)
-
-> **Note:** This step only applies to **ClusterAPI-based installations** (AWS, Azure, Hetzner). If you used
-> **KubeOne** for a bare metal (SSH-only) cluster, skip this step -
-> there is no management cluster.
-
-**What is the management cluster?**  
-ClusterAPI uses a temporary local Kubernetes cluster (running in Docker via K3D) to orchestrate the provisioning
-of your actual "main" cluster. This management cluster runs the ClusterAPI controllers
-that create and manage your cloud infrastructure.
+On the clouds it needs the K3D management cluster on your machine. If you deleted that after bootstrap, create it again
+first:
 
 ```bash
-clusteraid cluster delete management --cluster-name <cluster>
+clusteraid devenv create
+clusteraid cluster delete main
 ```
 
-This command removes the local management cluster used during bootstrapping.
+At the end it offers to delete the management cluster and the kubeconfig too.
 
-### Complete Cleanup Command (ClusterAPI only)
+### What is left, and what you still pay for
 
-For ClusterAPI-based installations, a single command cleanup:
+`clusteraid` doesn't delete everything. Check your provider's console afterwards.
+
+| Provider | Left behind |
+| --- | --- |
+| AWS | EBS volumes, S3 backup buckets, disaster recovery IAM roles, and the CloudFormation stack `cluster-api-provider-aws-sigs-k8s-io`, which other clusters in the account share |
+| Azure | The resource group named after the cluster, and role assignments on the subscription |
+| Hetzner | The server `<cluster>-nat-gateway`, load balancers `clusteraid` or Traefik created, volumes, the Floating IP `<cluster>-coturn`, the vSwitch and SSH keys. Dedicated servers stay on your account until you cancel them |
+
+To list the leftovers:
 
 ```bash
-clusteraid cluster delete main --cluster-name <cluster> && clusteraid cluster delete management --cluster-name <cluster>
-```
+# AWS
+aws ec2 describe-volumes --filters Name=status,Values=available --query 'Volumes[].[VolumeId,Size,CreateTime]' --output table
+aws s3 ls
 
-### What Gets Deleted
+# Azure
+az resource list --resource-group <cluster> -o table
+az role assignment list --scope /subscriptions/<subscription-id> -o table
 
-```mermaid
----
-title: What Gets Deleted
----
-flowchart TB
-    Start["Step 1:<br/>clusteraid cluster delete main"]
-    
-    Start --> MainCluster
-    
-    subgraph MainCluster["Your Main Cluster"]
-        direction TB
-        CP["❌ Control Plane<br/>Nodes"]
-        Workers["❌ Worker<br/>Nodes"]
-        Cloud["❌ Cloud<br/>Resources"]
-        LB["❌ Load<br/>Balancers"]
-        Volumes["❌ Volumes"]
-        Network["❌ Network<br/>Resources"]
-    end
-    
-    MainCluster --> Next["Step 2:<br/>clusteraid cluster delete management<br/>(ClusterAPI only)"]
-    
-    Next --> MgmtCluster
-    
-    subgraph MgmtCluster["Local Management Cluster"]
-        direction TB
-        CAPI["❌ ClusterAPI<br/>Controllers"]
-        K3D["❌ K3D Container<br/>(in Docker)"]
-        State["❌ Local State"]
-    end
-```
-
----
-
-## Post-Deletion Cleanup
-
-After cluster deletion, perform these additional cleanup steps to ensure no resources remain.
-
-### Clean Up Local Files
-
-```bash
-# If you need to recreate this cluster at a later time, save general.yaml before deleting
-# cp ~/.config/clusteraid/<cluster>/configs/general.yaml /path/to/safe/location/
-
-# Remove the cluster's directory — configs, kubeconfigs and logs
-# (keep it if you want to inspect the logs)
-rm -rf ~/.config/clusteraid/<cluster>/
-
-# Keep your secrets.yaml backup in password store!
-```
-
-### Provider-Specific Cleanup
-
-#### AWS
-
-After deletion, verify all AWS resources are cleaned up:
-
-```bash
-# Check for lingering resources
-aws ec2 describe-instances --filters "Name=tag:kubernetes.io/cluster/<cluster-name>,Values=owned"
-aws elb describe-load-balancers
-aws ec2 describe-volumes --filters "Name=tag:kubernetes.io/cluster/<cluster-name>,Values=owned"
-```
-
-If resources remain, delete them manually through the AWS Console or CLI.
-
-#### Azure
-
-Verify resource group cleanup:
-
-```bash
-az group list --query "[?contains(name, '<cluster-name>')]"
-```
-
-If the resource group still exists, delete it:
-
-```bash
-az group delete --name <cluster-name>-rg --yes --no-wait
-```
-
-#### Hetzner HCloud
-
-Verify servers are deleted:
-
-```bash
+# Hetzner
 hcloud server list
-```
-
-Check for lingering volumes:
-
-```bash
+hcloud load-balancer list
 hcloud volume list
+hcloud floating-ip list
 ```
 
-#### Hetzner Bare Metal
+An available EBS volume may belong to something else, so check before you delete it. On Azure, remove the role
+assignments of the deleted cluster's identities, or the next self-managed cluster in that tenant fails on them.
 
-For Hetzner Bare Metal, servers are not automatically wiped. You must manually:
-
-1. Reset servers via the Hetzner Robot interface
-2. Or reinstall the OS if you plan to reuse them
-
-#### Bare Metal (SSH-only)
-
-For SSH-only bare metal servers, the physical machines remain. To clean up:
-
-1. SSH into each node
-2. Run cleanup commands:
+Last, remove the cluster's directory from `kubeaid-config`, its two deploy keys, and the local files:
 
 ```bash
-# On each node
-kubeadm reset -f
-rm -rf /etc/kubernetes /var/lib/kubelet /var/lib/etcd
-iptables -F && iptables -X
-ipvsadm --clear
+# Holds general.yaml and secrets.yaml. Copy them first if you may want this cluster again
+rm -r ~/.config/clusteraid/<cluster>
 ```
 
-#### Local K3D
+## Create it again
 
-Local K3D clusters are automatically cleaned up. Verify:
+To get the old data back too, follow [The whole cluster is gone](../operations/backup-restore.md#the-whole-cluster-is-gone)
+before you bootstrap.
 
-```bash
-docker ps -a | grep k3d
-k3d cluster list
-```
-
----
-
-## Recreating a Cluster
-
-To create a new cluster with the same configuration:
-
-1. Retrieve your `general.yaml` (which you saved in your kubeaid-config repo during [pre-configuration](./pre-configuration.md),
-   right?)
-2. Retrieve your `secrets.yaml` from your password store
-3. Follow the [Pre-Configuration](./pre-configuration.md) and [Installation](./installation.md) guides
+You need `general.yaml` and `secrets.yaml`. Bootstrap kept a copy of `general.yaml` in `kubeaid-config`, as
+`clusteraid.general.yaml` in the cluster's directory. If you removed that directory, take the file from the Git history:
 
 ```bash
-# Place the retrieved files where the CLI looks for them by default
+# In your kubeaid-config checkout. The first line is the commit that removed the file
+git log --oneline -- k8s/<cluster>/clusteraid.general.yaml
+
 mkdir -p ~/.config/clusteraid/<cluster>/configs
-cp general.yaml ~/.config/clusteraid/<cluster>/configs/
-# Retrieve secrets from password store (example using pass)
-pass kubeaid/my-cluster/secrets.yaml > ~/.config/clusteraid/<cluster>/configs/secrets.yaml
+git show <commit>^:k8s/<cluster>/clusteraid.general.yaml > ~/.config/clusteraid/<cluster>/configs/general.yaml
+```
 
-# Bootstrap the cluster
+Add the two deploy keys to the repository again, put your saved secrets back, and bootstrap:
+
+```bash
+pass kubeaid/<cluster>/secrets.yaml > ~/.config/clusteraid/<cluster>/configs/secrets.yaml
+chmod 600 ~/.config/clusteraid/<cluster>/configs/secrets.yaml
+
+clusteraid config check
 clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
----
+The new cluster has new sealing keys. Your old sealed secrets work again after you
+[restore the old keys](../troubleshooting.md#sealed-secrets-fail-to-decrypt-after-cluster-recreation).
 
-## Troubleshooting
+> [!WARNING]
+> `cluster bootstrap` writes the files it generates again from `general.yaml`, on a running cluster too. Changes you
+> made by hand to those values files are lost, and on GitHub the pull request is merged for you. Apps you added yourself
+> are not touched. Look at the merged pull request afterwards.
 
-### Common Issues
+## ClusterAid commands
 
-| Issue | Cause | Solution |
-| ------- | ------- | ---------- |
-| CLI command not found | CLI not installed or not in PATH | Re-run the [CLI installation](./installation.md#installing-clusteraid) |
-| Delete hangs | Resources stuck or network issues | Check cloud provider console for stuck resources |
-| Management cluster already deleted | Running delete twice | This is safe to ignore |
-| Kubeconfig not found | Wrong path or cluster not created | Verify `~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml` exists |
+| Command | What it does |
+| --- | --- |
+| `clusteraid config generate` | Asks questions and writes `general.yaml` and `secrets.yaml` |
+| `clusteraid config check` | Checks the config, Docker and the Git keys. Creates nothing |
+| `clusteraid cluster bootstrap` | Creates the cluster, or continues a run that stopped |
+| `clusteraid cluster status` | Shows nodes, apps, certificates and the kubeconfig path |
+| `clusteraid cluster upgrade` | Upgrades Kubernetes and the machine images to what `general.yaml` says |
+| `clusteraid cluster sync` | Applies `general.yaml` to a KubeOne or BYOH cluster without a version change |
+| `clusteraid cluster test` | Runs Cilium's connectivity tests on a cloud or bare-metal cluster |
+| `clusteraid cluster recover` | Rebuilds a lost cluster from backups. Needs a release newer than v0.35.0 |
+| `clusteraid cluster delete main` | Deletes the cluster and its machines |
+| `clusteraid cluster delete management` | Deletes the K3D cluster on your machine |
+| `clusteraid backup status` | Shows the health of CloudNativePG and Velero backups |
+| `clusteraid devenv create` | Creates only the K3D management cluster |
 
-### Viewing Logs
+`clusteraid <command> --help` lists the flags. Each run writes a log to `~/.config/clusteraid/<cluster>/logs/`. To
+follow the newest one:
 
 ```bash
-# List operation logs (one timestamped file per run)
-ls ~/.config/clusteraid/<cluster>/logs/
-
-# Follow the latest log in real-time
-tail -f "~/.config/clusteraid/<cluster>/logs/$(ls -t ~/.config/clusteraid/<cluster>/logs | head -1)"
+tail -f "$(ls -t ~/.config/clusteraid/<cluster>/logs/* | head -1)"
 ```
 
-### Getting Help
+## Clusters made with kubeaid-cli
+
+ClusterAid is the new name of kubeaid-cli. It only looks for saved clusters in `~/.config/clusteraid/`, so copy your
+old ones there once:
 
 ```bash
-# Show all available commands
-clusteraid --help
-
-# Show help for a specific command
-clusteraid cluster --help
-clusteraid config --help
+mkdir -p ~/.config/clusteraid
+cp -an ~/.config/kubeaid-cli/. ~/.config/clusteraid/
 ```
+
+The copy skips files that are already in the new folder. Keep the old folder, because a cluster's `general.yaml` can
+point to SSH keys inside it. On macOS, use `~/Library/Application\ Support/` instead of `~/.config/` in both commands.
+
+Before v0.31.8, kubeaid-cli kept a cluster's files in `outputs/configs/`, in the folder it was run from. Copy that
+`general.yaml` and `secrets.yaml` to `~/.config/clusteraid/<cluster>/configs/`.

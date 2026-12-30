@@ -1,152 +1,126 @@
+# Upgrade KubeAid apps in a service window
 
-# **How to work on a Service Window and inform Stakeholders - for Cluster's KubeAid Application Upgrades**
+Use this when you move a cluster's KubeAid applications to a new KubeAid release and the people who use the cluster
+need to know when. It covers the announcement, the sync in Argo CD, the checks and the way back. For a Kubernetes
+upgrade, see [Cluster Upgrade](../getting-started/basic-operations.md#cluster-upgrade).
 
-> **Note:** This covers service windows for KubeAid application updates. For Kubernetes version upgrades, see
-> [basic operations](../getting-started/basic-operations.md) and the ClusterAid docs.
+You need:
 
-## **1. Service Window**
+- write access to your kubeaid-config repository, and someone to review the pull request
+- permission to sync applications in Argo CD
+- `kubectl` access to the cluster
+- a recent backup of every database you're about to touch, see [Backup and restore](./backup-restore.md)
 
-Servicewindow: Updates should happen within service windows - that you have advertised to relevant system owners and
-stakeholders - just in case any downtime occurs - so you know how much time you have before you have to use your backup
-plan.
+## Before the window
 
-If you're a subscriber at [Obmondo](https://obmondo.com/customer/service-window/bookings) we'll take care of this for
-you automaticly.
+1. Pick the KubeAid [release](https://github.com/Obmondo/KubeAid/releases) and read the release notes of every
+   release between the one you run and that one. Look for major chart upgrades and changed values keys.
+2. Pick a time that suits the people who use the cluster, and make the window long enough to roll back in. Add time for
+   the control plane: a new KubeAid version [replaces its machines](../getting-started/basic-operations.md#update-kubeaid).
+3. Announce it. For example:
 
-### **2. Book the Service Window**
+   ```text
+   Hi,
 
-* Begin by creating or scheduling a service window.
-* Some windows are created automatically; others are **ad-hoc** and must be manually scheduled.
-* For ad-hoc windows, pick a timeslot suitable for the customer and internal operations.
+   We will upgrade the applications on the cluster below.
 
----
+   Start:       2026-01-15 05:00 (Europe/Copenhagen)
+   Duration:    120 minutes
+   Cluster:     <cluster-name>
+   Description: Upgrade the KubeAid apps to release <tag>
 
-### **3. Notify the Customer/stakeHolder**
+   We will write in <channel> when we start, halfway through and when we are done.
+   Please reply if this time doesn't work for you.
+   ```
 
-* Send a detailed service window notification email.
-* Use the templates available
+4. Open the pull request with the new release tag, as described in
+   [Update the KubeAid release](./update-kubeaid-argocd-apps.md), and get it reviewed. Don't merge it yet if anybody
+   may sync applications before the window.
+
+Use the same tag for the whole window, even if a newer release comes out meanwhile.
+
+## During the window
+
+1. Tell people that you're starting. Post the list of applications and versions.
+2. Take the database backups now, so that a rollback loses as little as possible.
+3. Merge the pull request.
+4. In Argo CD, open the `root` application, refresh it and read its diff. It should show only a new
+   `targetRevision` and labels on the applications in the pull request. Sync only those. This changes the Application
+   objects; it doesn't upgrade anything yet.
+5. Filter the application list on the project `kubeaid`, so you see only the applications that come from KubeAid.
+6. Go through them one at a time, except `capi-cluster`:
+
+   1. Read the diff. Stop if it deletes or replaces a StatefulSet, a PersistentVolumeClaim, a database `Cluster` or
+      a CRD and you don't know why.
+   2. Sync the application.
+   3. Wait until it's `Synced` and `Healthy` before you start the next.
+
+7. If the pull request changes `global.kubeaid.version` in `values-capi-cluster.yaml`, sync `capi-cluster` last, in its
+   own step. This always replaces every control-plane machine, one after another. On Hetzner bare metal it reinstalls
+   those servers, often 30 to 60 minutes each, so follow
+   [Upgrade Kubernetes on Hetzner bare metal](./hetzner-bare-metal-k8s-upgrade.md). EKS and AKS are not affected.
+
+> [!CAUTION]
+> Leave **Prune** off unless the diff shows that the object really should go. Pruning a CRD deletes every object of
+> that kind, and pruning a PersistentVolumeClaim or a database `Cluster` deletes its data.
+
+### If a sync fails because an annotation is too long
 
 ```text
-Hi,
-This is to inform you that the following service window has been 
-created:
-
- Start Time(s):
-
- - From 2025-12-08 05:00  onwards for 120 minutes
-
-Timezone: Europe/Copenhagen
-
-Cluster: test cluster
-
-Description: Upgrade kubeaid apps to Release tag 20.1.0
-
-Please reach out to us in case of any concerns.
-
-On the day of the update, we will communicate on the Mattermost before 
-the update and an in-between progress update and closure update as well.
-
-Regards
-XYZ
+metadata.annotations: Too long: may not be more than 262144 bytes
 ```
 
----
+A client-side apply stores the whole object in an annotation, and large CRDs don't fit. Sync again with the
+**Server-Side Apply** option turned on.
 
-### **4. Prepare PRs, Merge in Git, Push Upstream & Update KubeAid Apps**
+### Syncing only some resources
 
-* Run the KubeAid update script, see [Update KubeAid ArgoCD Apps](./update-kubeaid-argocd-apps.md)
+You can pick single resources in the sync dialog. Argo CD then
+[doesn't record the sync in the history and doesn't run hooks](https://argo-cd.readthedocs.io/en/stable/user-guide/selective_sync/),
+so charts that migrate their database in a hook need a full sync.
 
-> If a customer chooses to deploy the Helm chart using different application names—such as traefik-external or
-  traefik-internal—we must manually add each of these names to:
+### PostgreSQL clusters
 
-```text
-k8s/<cluster-name>/kube-prometheus/argocd-application-prometheus-rulesprometheusRuleExample.yaml
+A sync that changes a CloudNativePG `Cluster` can restart its PostgreSQL pods. A new version of the operator, in the
+`cloudnative-pg` application, restarts the pods of all databases at the same time. A database with one instance is down
+while its pod restarts. To restart the databases one after another, add a delay to `values-cloudnative-pg.yaml` in the
+same pull request:
+
+```yaml
+cloudnative-pg:
+  config:
+    data:
+      CLUSTERS_ROLLOUT_DELAY: "300"   # seconds between two databases
 ```
 
-> This has to be done manually because a single Helm chart can be reused to deploy multiple applications under different
-  names. For example, in Obmondo, traefik is deployed as external, private, etc., each requiring its own entry.
+Afterwards, check that every instance is back and that there is a primary:
 
-* Ensure all relevant PRs are:
-  * **Created**
-  * **Reviewed**
-  * **Approved**
-  * **Merged into Git**
-* After merging, **push the updated state to the customer's upstream repo**.
-* Pair with a senior engineer to review and validate all changes.
-* Confirm that all generated application manifests match what is expected in ArgoCD.
+```sh
+kubectl get clusters.postgresql.cnpg.io -A
+```
 
----
+`READY` should equal `INSTANCES`, and `STATUS` should be `Cluster in healthy state`.
 
-### **5. Start With Root App Sync in ArgoCD**
+## Check the result
 
-* Start a thread in the customer’s channel(or any other mode of communication) to inform them about the service window
-  and provide the details of  each application along with the version upgrades. separately maintain a list of issues
-  faced in internal channel and discuss it out.
+```sh
+kubectl get applications -n argocd
+kubectl get pods -A | grep -vE '([0-9]+)/\1 +Running|Completed'
+```
 
-* Locate the **root application** in ArgoCD.
-* Ensure the apps listed in the merged PR match the apps defined under the root app.
-* Validate each application **before initiating the root sync**.
-* Only sync the apps relevant to the service window—not the entire root unless required.
+Every application should be `Synced` and `Healthy`, and the second command should show only the header line. Also check
+that no new alerts fire, and log in to the applications people use most. Then tell people the window is over, and write
+down the problems you had and how you solved them, for the next window.
 
----
+## Go back
 
-### **6. Filter for KubeAid Applications**
+Revert the merge commit in kubeaid-config, sync `root`, then sync the application that has the problem.
 
-* In ArgoCD, apply a filter:
+That brings back the old manifests, not the old data. An application that migrated its database schema usually can't
+start on the new schema with the old version. Restore its database from the backup you took at the start of the window.
 
-```text
-  project = kubeaid
-  ```
+## If Obmondo runs your cluster
 
-* This ensures you work only on **KubeAid-managed apps**.
-* Do **not** sync customer-specific apps unless specifically instructed.
-
----
-
-### **7. Review Diffs & Manifests Carefully**
-
-* For each KubeAid app:
-
-  * Review the **Diff** tab for expected changes.
-  * Inspect the **Manifest** to verify:
-
-    * The correct (latest) KubeAid release tag is applied.
-* This step prevents accidental or incorrect deployments.
-
----
-
-### **8. Sync Out-of-Sync Resources**
-
-* Select only the **resources that are out of sync** for the application.
-* Use **Selective Sync** instead of syncing the entire app.
-* Use **prune** only when required (e.g., removed resources in the PR).
-
-#### **⚠️ Note: Server-Side Apply**
-
-* Sometimes ArgoCD will fail to sync if the **annotation size exceeds the Kubernetes limit**.
-* In such cases, you may need to perform a **server-side apply**:
-
-  * Use the **"Apply (server-side)"** option from ArgoCD's UI
-* This avoids the annotation size limit and ensures the resource reconciles correctly.
-
----
-
-### **9. Verify Cluster & App Health**
-
-* Refresh the applications state after syncing.
-* Ensure all pods are:
-
-  * **Running**
-  * **Healthy**
-  * Free from errors or warnings
-
-* When syncing **CloudNative PG (CNPG)** applications:
-
-  * Check the `kind: Cluster` resource using `kubectl` or **k9s**.
-  * Syncing CNPG will restart PostgreSQL pods.
-  * **Ensure all desired replicas come back up and enter a Ready state** after the sync.
-  * Verify leader election, replication roles, and cluster health.
-
-> if you're using Obmondo(https://obmondo.com/why-obmondo), we will handle your service windows end-to-end — including
-  notifications and coordination with stakeholders or technical contacts. If not, you will need to manage service window
-  planning and communication on your own.
+[Obmondo](https://obmondo.com) subscribers book the window in the
+[customer portal](https://obmondo.com/customer/service-window/bookings), and Obmondo does the upgrade and the
+communication.

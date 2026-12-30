@@ -129,4 +129,4 @@ git switch master
 
 - [Contributing](../../CONTRIBUTING.md) has the rules for commits and all checks
 - [Add or update a chart](./manage-helm-charts.md) is about new versions and new charts
-- Stuck? Ask in [`#kubeaid`](https://cloud-native.slack.com/archives/C0BLNEHJY8K) on the CNCF Slack
+- Stuck? Ask in [`#clusteraid`](https://cloud-native.slack.com/archives/C0BLNEHJY8K) on the CNCF Slack

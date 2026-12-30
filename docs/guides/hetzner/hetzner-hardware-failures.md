@@ -1,20 +1,30 @@
-# Hetzner Hardware Failures Found During Installation
+# Hetzner hardware failures found during installation
 
-KubeAid checks every disk before it writes anything and refuses a server that fails. On used or
-reprovisioned hardware this is often the first time anyone has looked closely at those disks, so the
-install is where existing faults surface. Expect some servers to be rejected. That is the check
-doing its job.
+When Cluster API installs a dedicated Hetzner server, it checks the disks before it writes anything and refuses a server
+that fails. On a used server this is often the first time anyone has looked closely at its disks, so expect some to be
+rejected.
 
-Two guards run before the OS is written.
+Two checks run before the OS is written.
 
-**CheckDisk** runs a fio sequential read against each root device and fails the host if throughput
+`CheckDisk` runs a fio sequential read against each root device and fails the host if throughput
 falls below 19 MiB/s on a rotational disk or 39 MiB/s on an SSD or NVMe. It also reads SMART and
 fails on attributes marked marginal.
 
-**DetectLinuxOnAnotherDisk** refuses any disk that already holds an LVM physical volume, so an
-install cannot quietly destroy a system that is still in use. Set `wipeDisks: true` only once you
-are certain the disks hold nothing you want. Check what is on them first; a server that has been
-sitting in an account for years may still be running something.
+`DetectLinuxOnAnotherDisk` looks for leftovers that could stop the new system from booting. It refuses a server when:
+
+- an LVM volume sits directly on a partition of the two disks for the operating system
+- another disk holds a Linux system
+- a software RAID uses both an operating system disk and another disk
+
+[Bare metal mode](../../hosting/cloud-providers.md#bare-metal-mode) shows how to clean the disk.
+
+> [!CAUTION]
+> These checks don't protect a server that is in use. A normal Linux installation with software RAID on the operating
+> system disks passes them, and is then overwritten. A server that has been in an account for years may still run
+> something, so look at what is on it before you put it in the config.
+
+`cloud.hetzner.bareMetal.wipeDisks: true` erases every disk of every server in the cluster before the checks look for
+leftovers. Set it only if none of the servers holds anything you want, and set it back after the install.
 
 ## Reading a CheckDisk failure
 
@@ -47,13 +57,11 @@ failing.
 
 ## Accepting a disk you have judged healthy
 
-CheckDisk records its verdict as a permanent error, so the host stays rejected until you clear it.
-Two annotations, on the management cluster. With ClusterAid that is the local k3d cluster it
-creates for the bootstrap, and the kubeconfig is written relative to the directory you ran the CLI
-from:
+CheckDisk records its verdict as a permanent error, so the host stays rejected until you clear it. That takes two
+annotations. During a bootstrap, set them on the K3D management cluster on your machine:
 
 ```bash
-export KUBECONFIG=outputs/kubeconfigs/clusters/management/host.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/management/host.yaml
 
 kubectl -n capi-cluster annotate hetznerbaremetalhost <server-id> \
   capi.syself.com/ignore-check-disk=true --overwrite
@@ -61,11 +69,19 @@ kubectl -n capi-cluster annotate hetznerbaremetalhost <server-id> \
   capi.syself.com/permanent-error-
 ```
 
-Once `clusterctl move` has run, the `HetznerBareMetalHost` objects live in the provisioned cluster
-instead, so use `outputs/kubeconfigs/clusters/main.yaml` from that point.
+Near the end of the bootstrap the `HetznerBareMetalHost` objects move to your new cluster. From then on, use
+`~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml`.
 
-The latch lives on the custom resource, so it does not survive into a new management cluster. A
-fresh bootstrap re-runs the checks and you apply these again.
+`capi.syself.com/permanent-error-` ends in a dash on purpose: it removes the annotation. The host is tried again shortly
+after.
+
+The annotations are on the host object, so a bootstrap from the start runs the checks again and you set them again.
+
+If Hetzner later replaces the disk, remove `ignore-check-disk` so that the new one is checked:
+
+```bash
+kubectl -n capi-cluster annotate hetznerbaremetalhost <server-id> capi.syself.com/ignore-check-disk-
+```
 
 To skip the check for a machine permanently rather than per-cluster, CAPH also reads
 `skipCheckDisk` on the `HetznerBareMetalMachine`. The KubeAid chart does not expose it today.
@@ -77,6 +93,17 @@ Nothing in the install log says `ERROR`, because writing the disk succeeded. Whe
 can boot what was written is not something installimage checks.
 
 Work through it in this order.
+
+Check the boot mode. The servers are installed for UEFI, and one that starts in legacy BIOS mode can't boot that system.
+Boot it into rescue, as described below, and run:
+
+```bash
+[ -d /sys/firmware/efi ] && echo UEFI || echo "legacy BIOS"
+```
+
+For legacy BIOS, switch the server to UEFI in its firmware settings, through the KVM Console, or ask Hetzner's support.
+Hetzner [doesn't guarantee UEFI](https://docs.hetzner.com/robot/dedicated-server/operating-systems/uefi/) for models from
+before 2021.
 
 Check whether the machine answers at all. If it responds to ICMP but not on port 22, it booted
 something and is not serving SSH. If it answers neither, it is not up.
@@ -90,10 +117,11 @@ Two things about rescue that cost time if you do not know them. The arming lasts
 consumed by the next boot, so the reboot after that goes back to the installed system. And
 activating rescue does not reboot the server; you have to trigger the reset yourself.
 
-Use the console when the first two steps disagree or run out. Hetzner's vKVM boots from the same
-rescue menu and shows the screen, which is the only way to tell a stalled POST from a bootloader
-prompt from a failed network boot. Everything short of the console is inference from outside the
-machine.
+Use the console when these steps disagree or run out. Order a
+[KVM Console](https://docs.hetzner.com/robot/dedicated-server/maintenance/kvm-console/) in Robot: open the server, then
+**Support > Remote Console**. It is free for 3 hours and shows the server's real screen, which is the only way to tell a
+stalled POST from a bootloader prompt from a failed network boot. The vKVM in the rescue menu can't show that: it starts
+the installed system in a virtual machine.
 
 Open a support ticket once the console shows a stalled POST, a black screen, or a disk the firmware
 cannot see. Repeated hardware resets diagnose nothing on their own, and a dedicated-server hardware

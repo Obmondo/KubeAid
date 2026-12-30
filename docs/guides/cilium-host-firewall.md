@@ -1,122 +1,225 @@
-# Cilium Host-Firewall Policy
+# Cilium host firewall
 
-KubeAid ships a `CiliumClusterwideNetworkPolicy` that locks down the host endpoint on every node.
-Enable it on **bare-metal clusters** where the public NIC needs an ingress filter; leave it **disabled
-on cloud clusters** that rely on cloud-provider security groups instead.
+On bare metal nothing filters traffic to a server's public address unless you do. The Cilium chart in KubeAid has a
+`CiliumClusterwideNetworkPolicy` for that, `kubeaid-host-firewall`. It applies to every node and drops all incoming
+traffic that it doesn't list. Outgoing traffic isn't filtered.
 
-## Overview
+It's off by default. Use it on Hetzner bare metal and hybrid clusters. On Hetzner Cloud, AWS and Azure, use the
+provider's firewall or security groups.
 
-When enabled, the policy:
+## What it allows
 
-- Allows cluster-internal traffic by Cilium identity (node-to-node etcd/kubelet, pods, apiserver,
-  health probes, localhost)
-- Allows admin SSH only from specified CIDRs
-- Restricts the Kubernetes API server (port 6443) to explicit source CIDRs (the node public IPs -
-  never the open internet)
-- Allows DHCP replies (68/UDP) only from the listed DHCP servers
-- Allows HTTP (80) and HTTPS (443) plus ICMP from the world
+| From | To |
+| --- | --- |
+| Nodes, pods and the Kubernetes API server of the cluster, as Cilium knows them | everything |
+| `allowSshFrom` | SSH (22) |
+| `apiserverSourceCIDRs` | Kubernetes API (6443) and etcd (2379, 2380) |
+| `dhcpServerCIDRs` | DHCP replies (68/UDP) |
+| `privateCIDRs` | node ports only: 8472/UDP, 10250, 4240, 6443, 2379, 2380 |
+| Everyone | `publicPorts` (80 and 443) and IPv4 ping. Also SSH, if `allowSshFrom` is empty |
 
-The policy is **disabled by default**. There is no standalone `clusteraid cluster lockdown`
-subcommand; you enable it by setting `hostNetworkPolicy.enabled: true` in your per-cluster Cilium
-values overlay (see Configuration below) and rolling it out via ArgoCD.
+An empty list adds no rule. So with an empty `apiserverSourceCIDRs`, port 6443 is closed for everything outside the
+cluster.
 
-## Configuration
+The policy doesn't cover NodePort Services. Cilium sends their traffic to the pods
+[before the host firewall sees it](https://github.com/cilium/cilium/issues/12781), so a NodePort stays open to everyone
+who can reach the node. For anything that shouldn't be public, use a ClusterIP Service behind Traefik.
 
-Set the following values in your per-cluster Cilium values overlay:
+## On a ClusterAid cluster
 
-```yaml
-hostNetworkPolicy:
-  enabled: false                # Set to true to activate the host-firewall
-  allowSshFrom: []              # CIDRs or bare IPs (treated as /32); empty = SSH open to world
-  publicPorts: [80, 443]        # Service ports allowed from the world
-  apiserverSourceCIDRs: []      # CIDRs/IPs allowed to reach 6443/TCP; empty = no 6443 rule emitted
-  dhcpServerCIDRs: []           # DHCP servers whose replies (68/UDP) are allowed; empty = no DHCP rule emitted
-  privateCIDRs: []              # Subnets of the nodes' private L2 (vSwitch), node ports only; empty = no rule emitted
+`clusteraid cluster bootstrap` offers this as its last step on Hetzner bare metal and hybrid clusters. `cluster.lockdown`
+in `general.yaml` decides: `true` applies it, `false` skips it, and without a value it asks.
+
+> [!CAUTION]
+> On a hybrid cluster, set `cluster.lockdown: false` and [turn it on by hand](#turn-it-on-by-hand). The policy needs the
+> [private network](#hybrid-clusters) first. Without it, the load balancer can't reach the API server, and the nodes
+> lose the API.
+
+On bare metal it does two things:
+
+1. It applies the policy to the cluster directly, with the public address of every server in `apiserverSourceCIDRs`.
+   If the servers use the vSwitch, also set [`privateCIDRs`](#nodes-on-a-private-l2-vswitch) in the pull request.
+2. It opens a branch `enable-host-firewall-<cluster>` in kubeaid-config that sets `hostNetworkPolicy.enabled: true`.
+
+Merge that pull request, so that Argo CD manages the policy from then on.
+
+A later `clusteraid cluster bootstrap` writes `values-cilium.yaml` again from `general.yaml`, with the policy off, and
+offers the lockdown again at its end. Accept it, add your values under `hostNetworkPolicy` to its pull request, merge
+that, and sync `cilium`. Until then the policy runs without your values, such as `privateCIDRs`. While Git says
+`enabled: false`, a sync with **Prune** on deletes the policy.
+
+ClusterAid's page on the
+[network surface of a bare-metal cluster](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-bare-metal-network-surface.md)
+lists every open port.
+
+## Turn it on by hand
+
+> [!CAUTION]
+> A mistake here can lock you out of every node at once and stop the kubelets. Have the provider's console ready, keep
+> an SSH session open to a control-plane node, and check these first:
+>
+> - `apiserverSourceCIDRs` has the public address of every node. Kubelets on bare metal reach the API server through
+>   the public failover address, so a missing node goes `NotReady`.
+> - `allowSshFrom` has the address you connect from.
+> - `dhcpServerCIDRs` is set if [any node uses DHCP](#nodes-that-get-their-address-by-dhcp).
+> - `privateCIDRs` is set if the nodes share [a private network](#nodes-on-a-private-l2-vswitch), and always on a
+>   [hybrid cluster](#hybrid-clusters).
+> - You can log in on the [server's console](#if-ssh-is-closed-too) of a control-plane node.
+
+1. Prepare another way to the API server, because your laptop can't reach port 6443 afterwards. Use NetBird:
+
+   ```sh
+   netbird kubernetes write-kubeconfig <cluster>
+   ```
+
+   Or an SSH tunnel, in a second terminal:
+
+   ```sh
+   ssh -L 6443:127.0.0.1:6443 root@<control-plane-ip>
+   kubectl --server https://127.0.0.1:6443 --tls-server-name kubernetes get nodes
+   ```
+
+2. Set the values in `values-cilium.yaml` of the cluster:
+
+   ```yaml
+   hostNetworkPolicy:
+     enabled: true
+     allowSshFrom:
+       - 203.0.113.0/24        # office
+     apiserverSourceCIDRs:     # every node's public address
+       - 198.51.100.11
+       - 198.51.100.12
+       - 198.51.100.13
+     publicPorts: [80, 443]
+   ```
+
+   On a hybrid cluster, add the values from [Hybrid clusters](#hybrid-clusters). An IPv4 address without a mask counts
+   as `/32`. Write IPv6 addresses with their mask, for example `2001:db8::1/128`.
+
+3. Merge it, and sync the `cilium` application.
+
+The policy needs `cilium.hostFirewall.enabled: true`, which is the default in the KubeAid chart.
+
+## Check it works
+
+```sh
+kubectl get ciliumclusterwidenetworkpolicy kubeaid-host-firewall
+kubectl get nodes          # all still Ready after a few minutes
+nc -vz <node-ip> 443       # from outside: open
+nc -vz <node-ip> 6443      # from outside: no answer
 ```
 
-### Example: Bare-Metal Production Cluster
+`VALID` must be `True` for the policy. If Cilium rejects it, it enforces nothing. To see what is dropped on a node:
 
-```yaml
-hostNetworkPolicy:
-  enabled: true
-  allowSshFrom:
-    - "203.0.113.0/24"          # Office VPN
-    - "198.51.100.42"           # Jump host (treated as /32)
-  publicPorts: [80, 443]
-  apiserverSourceCIDRs:
-    - "203.0.113.0/24"          # Office VPN
-    - "10.0.0.0/8"              # Internal network
+```sh
+kubectl -n cilium exec ds/cilium -c cilium-agent -- hubble observe --verdict DROPPED --last 50
 ```
 
-## When to Enable
+## Go back
 
-| Cluster Type | Enable? | Reason |
-| ------------ | ------- | ------ |
-| Bare Metal | ✅ Yes | No cloud security group; the NIC is directly exposed |
-| Hetzner Hybrid | ✅ Yes | Bare-metal workers have exposed NICs |
-| HCloud-only | ❌ No | Hetzner Cloud firewall / security groups handle this |
-| AWS / Azure | ❌ No | Cloud-provider security groups handle this |
+Through the tunnel or NetBird, delete the policy. It takes effect at once:
 
-## Nodes on a Private L2 (vSwitch)
+```sh
+kubectl delete ciliumclusterwidenetworkpolicy kubeaid-host-firewall
+```
 
-Cilium trusts a node's addresses only once the cloud controller manager publishes them on the Node object.
-A node that uses its private-network address earlier, for the VXLAN tunnel or for kubelet traffic, is
-"world" to its peers until then, and the policy drops that traffic on every port except the public ones.
-On a bare-metal cluster with a vSwitch this leaves a freshly joined control plane unreachable for CAPH and
-KCP although the node is Ready. List the private subnet in `privateCIDRs`; the rule allows the node ports
-from it (8472/UDP for the VXLAN overlay, 10250 kubelet, 4240 Cilium health, 6443 apiserver, 2379-2380
-etcd) and nothing else; SSH from the private L2 is still governed by `allowSshFrom`:
+Then set `hostNetworkPolicy.enabled: false` in Git, or the next sync puts it back.
+
+### If SSH is closed too
+
+Prepare this before you turn the policy on, because the console needs a password and the servers only have SSH keys:
+
+1. Set a long root password on a control-plane node with `passwd`. SSH must not accept it: if
+   `sshd -T | grep passwordauthentication` says `yes`, set `PasswordAuthentication no` in the SSH server's configuration
+   first.
+2. Try the login on the console. On Hetzner Cloud it's in the Cloud Console. For a dedicated server, order a
+   [KVM Console](https://docs.hetzner.com/robot/dedicated-server/maintenance/kvm-console/) in Robot.
+
+If you're locked out, log in there and delete the policy. The command talks to the API server on the node itself, which
+the policy doesn't block:
+
+```sh
+kubectl --kubeconfig /etc/kubernetes/admin.conf --server https://127.0.0.1:6443 --tls-server-name kubernetes \
+  delete ciliumclusterwidenetworkpolicy kubeaid-host-firewall
+```
+
+If the API server doesn't answer there either, etcd can't reach the other control-plane nodes. Run this on the console
+of every control-plane node, so that Cilium only reports what it would drop. Then delete the policy:
+
+```sh
+agent=$(crictl ps --name cilium-agent -q)
+id=$(crictl exec "$agent" cilium-dbg endpoint list -o jsonpath='{[?(@.status.identity.id==1)].id}')
+crictl exec "$agent" cilium-dbg endpoint config "$id" PolicyAuditMode=Enabled
+```
+
+It takes a few seconds, and lasts until the Cilium pod restarts.
+
+## Hybrid clusters
+
+The control plane runs on Hetzner Cloud, behind a load balancer that reaches the API servers from its private address.
+Cilium counts that address as outside the cluster. The cloud servers also get their addresses by DHCP. So set both lists
+before you turn the policy on:
 
 ```yaml
 hostNetworkPolicy:
   enabled: true
   privateCIDRs:
-    - "10.0.1.0/24"             # The vSwitch subnet shared by all nodes
+    - 10.0.0.0/16    # the whole Hetzner network, with the load balancer and the vSwitch subnet
+  dhcpServerCIDRs:
+    - 10.0.0.1       # the private network's gateway
+    - 172.31.1.1     # the public interface's gateway
 ```
 
-## Nodes That Get Their Address by DHCP
+The network's range is `cloud.hetzner.hcloud.hetznerNetwork.cidr` in `general.yaml`. To see the DHCP servers a cloud
+server really uses, run `journalctl -u systemd-networkd | grep 'acquired from'` on it.
 
-The policy applies to every node, so it also filters DHCP. A DHCP client renews its lease by unicast, and
-the reply matches conntrack and passes. When `systemd-networkd` restarts (for example needrestart after
-unattended-upgrades), the client starts over with a broadcast. The server's unicast reply then matches
-no conntrack entry and is dropped. The node keeps its old address only until the lease runs out (24 hours
-on Hetzner Cloud), then loses it: kubelet, etcd and SSH all stop at once. Nodes created together run
-their first unattended-upgrade in the same window, so a whole control plane can lose its addresses within
-minutes of each other.
+After the sync, `hcloud load-balancer list` must still say `healthy` for every load balancer of the cluster.
 
-If any node gets its address by DHCP, list the DHCP servers in `dhcpServerCIDRs`. On a Hetzner Cloud
-network this is the network gateway, the first IP of the network's IP range:
+## Nodes on a private L2 (vSwitch)
+
+Cilium trusts a node's address only once the cloud controller manager has published it on the Node object. Until then,
+other nodes treat traffic from the node's private address as coming from the outside, and the policy drops it. On a
+bare-metal cluster with a vSwitch, a control-plane node that just joined is then unreachable for Cluster API, although
+the node is `Ready`.
+
+Put the private subnet in `privateCIDRs`:
+
+```yaml
+hostNetworkPolicy:
+  enabled: true
+  privateCIDRs:
+    - 10.0.1.0/24    # the vSwitch subnet shared by all nodes
+```
+
+This opens the node ports in the table above. SSH from the private network still follows `allowSshFrom`.
+
+## Nodes that get their address by DHCP
+
+Renewing a DHCP lease works, because the reply belongs to a connection the node opened. A restart of `systemd-networkd`
+is different, for example after unattended upgrades: the node starts over with a broadcast, and the policy drops the
+server's reply. The node keeps its old address until the lease runs out (24 hours on Hetzner Cloud) and then loses it.
+Kubelet, etcd and SSH stop at once. Nodes that were created together also upgrade together, so a whole control plane can
+go within minutes.
+
+Put the DHCP servers in `dhcpServerCIDRs`. On a Hetzner Cloud network that is the gateway, the first address of the
+network's range:
 
 ```yaml
 hostNetworkPolicy:
   enabled: true
   dhcpServerCIDRs:
-    - "10.0.0.1"                # Gateway of the 10.0.0.0/16 Hetzner Cloud network
+    - 10.0.0.1    # gateway of 10.0.0.0/16
 ```
 
-ClusterAid does not set this value; add it to your per-cluster Cilium values overlay. To confirm the
-rule works, restart `systemd-networkd` on one node and check that the journal logs
-`DHCPv4 address ... acquired` within seconds. Without the rule, Hubble shows the replies as
-`POLICY_DENIED` ingress drops from the DHCP server's port 67 to UDP port 68 on the node.
+If the server has a public address too, add the DHCP server of that interface, as for
+[hybrid clusters](#hybrid-clusters).
 
-## How It Works
+ClusterAid doesn't set this value, so add it yourself. To test it, restart `systemd-networkd` on one node and look for
+`DHCPv4 address ... acquired` in its journal within seconds. Without the rule, Hubble shows the replies as
+`POLICY_DENIED`, from port 67 of the DHCP server to UDP port 68 of the node.
 
-The policy is templated at
-[cilium/templates/host-firewall-policy.yaml](../../argocd-helm-charts/cilium/templates/host-firewall-policy.yaml)
-and creates a `CiliumClusterwideNetworkPolicy` targeting the host endpoint. Traffic not matching any
-allow rule is **dropped** by default (Cilium's host-firewall operates in default-deny mode when a policy
-is attached to the host endpoint).
+## See also
 
-## Enabling After Pivot
-
-After the cluster is bootstrapped and the management cluster has pivoted to the workload cluster,
-apply the same `hostNetworkPolicy.enabled: true` values change and let ArgoCD sync it. Note that
-ClusterAid's interactive config prompt separately exposes a `lockdown` field that gets rendered
-into the generated `cluster.lockdown` setting — that's unrelated config plumbing, not a trigger for
-this policy.
-
-## See Also
-
-- [Cloud Providers](../hosting/cloud-providers.md) - provider-specific setup
-- [Bare Metal](../hosting/bare-metal.md) - SSH-based provisioning
-- [Cilium documentation: Host Firewall](https://docs.cilium.io/en/stable/security/host-firewall/)
+- [The policy template](../../argocd-helm-charts/cilium/templates/host-firewall-policy.yaml)
+- [Host firewall in the Cilium docs](https://docs.cilium.io/en/stable/security/host-firewall/)
+- [Bare metal](../hosting/bare-metal.md) and [cloud providers](../hosting/cloud-providers.md)
