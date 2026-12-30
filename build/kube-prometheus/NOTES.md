@@ -1,108 +1,116 @@
-# Prometheus Kubernetes Stack
+# Grafana login with Keycloak
 
-Includes alertmanager, grafana etc.
+This lets your team log in to Grafana with Keycloak and maps Keycloak roles to Grafana's `Admin`, `Editor` and `Viewer`.
+You need a Keycloak realm, admin access to it, and a public host name for Grafana.
 
 ## Integrate Keycloak with Grafana
 
-Instead of granting access to your team using separate Grafana user account credentials, try something like Keycloak
-which is an Open Source OIDC provider. Your team can login to Grafana using existing OAuth configurations and you can
-maintain the RBAC policies per team too.
+### 1. Create the client
 
-## steps to configure grafana client with keycloak.
+In your realm, create an OpenID Connect client with the client ID `grafana`.
 
-  1. Create client ID of grafana
+![Keycloak's Create client page with the client ID set to grafana](./img/create-client1.png)
 
-      ![](./img/create-client1.png)
-      - Enable Client authentication
-      ![](./img/create-client2.png)
+Turn on **Client authentication** and keep **Standard flow**.
 
-  2. Create client secret
+![The Capability config step with Client authentication turned on](./img/create-client2.png)
 
-      ![](./img/create-secret.png)
-      - Use the token in grafana client secret
-  
-  3. Create role for the grafana users
-    
-      ![](./img/create-role.png)
-      - Create three roles `Admin`, `Editor`, `Viewer` it will be used by grafana for permission.
-      ![](./img/all-roles.png)
-      ![](./img/create-role-admin.png)
+Set these URLs, with your own host name:
 
-  4. Add Mapper which will be used for roles for grafana users
-      
-      ![](./img/add-mapper.png)
-      - there will be a scope called `grafana-dedicated`, create the mapper in that.
-      ![](./img/new-mapper.png)
-      - Select Configure a new mapper and select `User Client Role`
-      ![](./img/mapper-config.png)
-      - set Client ID as `grafana`
+| Field | Value |
+| --- | --- |
+| Valid redirect URIs | `https://grafana.example.com/login/generic_oauth` |
+| Valid post logout redirect URIs | `https://grafana.example.com/login` |
 
-  5. Create a user and assign the role to the user
-  
-      ![](./img/roles.png)
-      - Filter by clients and select the client `grafana<Role>`
-* Create secret with the token you get from the grafana client on keycloak
+Copy the secret from the client's **Credentials** tab.
 
-```console
-kubectl create secret generic kube-prometheus-stack-grafana -n monitoring --dry-run=client --from-literal=grafana-keycloak-secret=i_love_k8s -o json | kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets - > sealed-secrets/cluster_name/monitoring/kube-prometheus-stack-grafana.json
+![The Credentials tab with the client secret](./img/create-secret.png)
+
+### 2. Create the roles
+
+On the client's **Roles** tab, create `Admin` and `Editor`. The names are case-sensitive.
+
+![Creating a client role](./img/create-role.png)
+
+![The client's list of roles](./img/all-roles.png)
+
+You can also create `Viewer`, but it isn't needed: anyone who can log in to the realm and has neither of the other roles
+becomes a Viewer.
+
+### 3. Put the roles in the token
+
+Open **Client scopes**, then `grafana-dedicated`, and choose **Configure a new mapper**.
+
+![Adding a mapper to the grafana-dedicated scope](./img/add-mapper.png)
+
+Pick **User Client Role**.
+
+![The list of mapper types](./img/new-mapper.png)
+
+Set the client ID to `grafana` and the token claim name to `roles`, and add it to the ID token, access token and userinfo.
+
+![The mapper settings](./img/mapper-config.png)
+
+### 4. Give users a role
+
+In the user's **Role mapping** tab, assign the roles. Filter by clients to find the ones that belong to `grafana`.
+
+![Assigning a client role to a user](./img/roles.png)
+
+### 5. Seal the client secret
+
+```sh
+mkdir -p k8s/<cluster-name>/sealed-secrets/monitoring
+kubectl create secret generic kube-prometheus-stack-grafana --namespace monitoring \
+  --from-literal=grafana-keycloak-secret='<client-secret>' --dry-run=client -o yaml |
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+    --format yaml > k8s/<cluster-name>/sealed-secrets/monitoring/kube-prometheus-stack-grafana.yaml
 ```
 
-  
-## Activate support from KubeAid Support team
+Commit it, and wait until the `secrets` app in Argo CD has applied it. Grafana doesn't start without this Secret.
 
-```bash
-# You will get the private key and cert from KubeAid Support team.
+### 6. Turn it on
 
-kubectl create secret tls obmondo-clientcert --namespace monitoring --dry-run=client --key=./private.key --cert=./cert.pem --output=yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml -
+In the cluster's vars file:
+
+```jsonnet
+grafana_root_url: 'https://grafana.example.com',
+grafana_ingress_host: 'grafana.example.com',
+grafana_keycloak_enable: true,
+grafana_keycloak_url: 'https://keycloak.example.com',
+grafana_keycloak_realm: '<your-realm>',
 ```
 
-```bash
-# copy the existing template from the example-alertmanager-config dir, the filename is alertmanager-main
-cp alertmanager-main-slack.yaml /to/your/kubeaid-config/k8s/your-cluster/sealed-secret/monitoring/alertmanager-main.yaml
+The build adds `/auth/realms/<your-realm>` to `grafana_keycloak_url`, so Keycloak must serve under `/auth`, as the
+[keycloakx chart](../../argocd-helm-charts/keycloakx/README.md) does by default. If your client ID or Secret has another
+name, set `grafana_keycloak_client_id` or `grafana_keycloak_secretref: { name: '...', key: '...' }`.
 
-# add your slack url with this command.
-kubectl create secret generic alertmanager-main --dry-run=client --from-literal=slack-url="https://hooks.slack.com/services/lol/my/token" -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml --merge-into alertmanager-main.yaml
-```
+[Build and sync](../../docs/kubeaid/prometheus-configuration.md#build-the-manifests), then open Grafana and choose
+**Sign in with Keycloak**.
+
+With Keycloak on, Grafana creates no local `admin` user. The way in is a Keycloak user with the `Admin` role.
 
 ## Troubleshooting
 
-* You have deployed the kube stack and now want to change the password of grafana.
+### Everyone is a Viewer
 
-  * You created a sealed secret and pushed it to the git repo and sync'd the secret app in argocd and i
-    you can check your password is correct or not in k8s, by this command.
+Grafana found no `Admin` or `Editor` in the token's `roles` claim. Check the mapper's claim name, the spelling of the
+roles, and that you assigned roles of the `grafana` client and not realm roles.
 
-      ```bash
-      kubectl get secret  kube-prometheus-stack-grafana -n monitoring -o jsonpath="{.data.admin-password}" | base64 --decode ; echo
-      ```
+### Login fails with a timeout
 
-  * The password would be correct, but when you try to login it won't work, why ? cause the stack has already
-    deployed the grafana and has no idea how to change the existing password in grafana.
+```text
+lvl=eror msg=login.OAuthLogin(NewTransportWithCode) error="Post \"https://keycloak.example.com/auth/realms/devops/protocol/openid-connect/token\": dial tcp 10.2.43.194:443: connect: connection timed out"
+```
 
-  * To reproduce this, delete the kube stack and run the get secret command and you would see the password is i
-    changed to the default one, which it shouldn't.
+The browser reaches Keycloak but the Grafana pod doesn't. Check that the host name resolves inside the cluster to an
+address the pod can connect to.
 
-* Timeout Error while connecting to keycloak
+### Login fails right after logging out
 
-  ```raw
-  lvl=eror msg=login.OAuthLogin(NewTransportWithCode) logger=context userId=0 orgId=0 uname= error="Post \"https://keycloak.example.com/auth/realms/devops/protocol/openid-connect/token\": dial tcp 10.2.43.194:443: connect: connection timed out"                                                                                    │
-  ```
-
-* Relogin does not work as expected. (Happens randomly)
-
-* Currently when you login and logout and login again (it fails here)
-* The second login works (confirmed by looking at the logging session in keycloak)
-* FIX:
-  * Logout all the session from the keycloak
-  * closed the browser (Now I was testing it in 'Private Mode')
-  * start a new browser and login again
-* Alternate Fix:
-  * Open Dev Tools in Browser (`Ctrl` + `Shift` + `I`)
-  * Navigate to `Network` Tab
-  * Check `Disable cache`
-  * Navigate to `Application` Tab
-  * Click on `Cookies` in the left pane
-  * Delete the cookies.
+We have seen the first login after a logout fail now and then, and the second one work. To clear it, end the user's
+sessions in Keycloak, or delete the cookies of both sites, and log in again in a new browser window.
 
 ## References
 
-* [Grafana Docs with Keycloak](https://grafana.com/docs/grafana/next/setup-grafana/configure-security/configure-authentication/keycloak/)
+- [Grafana documentation on Keycloak](https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/configure-authentication/keycloak/)

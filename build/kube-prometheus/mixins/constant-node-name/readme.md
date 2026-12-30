@@ -1,43 +1,48 @@
-# Bare-Metal Node Labels Mixin
+# Bare-metal node names
 
-## Purpose
+`BareMetalNodeLabelsMissingOrMismatch` warns when a Hetzner bare-metal node doesn't have a fixed host name of the form
+`bm-<name>-<7 digits>`, for example `bm-worker-1234567`.
 
-Validates early that hetzner bare-metal nodes have constant hostnames during cluster setup to prevent future CAPI issues.
+Cluster API can treat a node with a random name, such as `node-a3f9d2`, as disposable and replace it. The node then comes
+back under another name, and the PersistentVolumeClaims tied to the old name can't attach. The alert shows this while you
+are still setting up the cluster.
 
-**Problem it detects:** When bare-metal nodes use random hashes in their hostnames instead of consistent names (e.g., `node-a3f9d2` instead of `bm-worker-1234567`), CAPI may treat them as ephemeral and restart them later. Node name changes from CAPI restarts break PVC (PersistentVolumeClaim) attachments, causing data access issues.
+## Turn it on
 
-**What this alert does:** Fires early if bare-metal nodes don't follow the naming pattern `bm-.*-[0-9]{7}`, catching misconfigurations during initial setup before CAPI causes problems down the line.
+It is off by default. In the cluster's vars file:
 
+```jsonnet
+addMixins+: {
+  'constant-node-name': true,
+},
+```
 
-## Metric Source: kube_node_labels
+Use it on Hetzner clusters only. Everything that isn't a Hetzner Cloud server counts as bare metal, so on other providers
+it fires for every node.
 
-**Source:** kube-state-metrics from kube prometheus (listens to Kubernetes API, exposes object state as Prometheus metrics)
+## How it works
 
-**Required configuration added to kube-state-metric deployment:**
-```bash
+```promql
+absent(kube_node_labels)
+  or
+(
+  kube_node_labels{label_beta_kubernetes_io_instance_type!~"^(cax|cx|cpx|ccx).*"}
+    unless
+  kube_node_labels{label_kubernetes_io_hostname=~"^bm-.*-[0-9]{7}$"}
+)
+```
+
+After 10 minutes it fires, with severity `warning`, when either of these is true:
+
+- There are no `kube_node_labels` metrics at all, so the names can't be checked.
+- A node's instance type isn't a Hetzner Cloud one (`cax`, `cx`, `cpx`, `ccx`) and its host name doesn't match the
+  pattern.
+
+The metric comes from kube-state-metrics, which only exports the node labels it is told to. The build passes it this flag:
+
+```text
 --metric-labels-allowlist=nodes=[beta.kubernetes.io/instance-type,kubernetes.io/hostname]
 ```
 
-Without this flag, kube-state-metrics won't expose these node labels in the metric.
-
-## Alert: BareMetalNodeLabelsMissingOrMismatch
-
-**Fires when:** Node labels are missing OR nodes lack proper instance type labels
-
-**Alert Query:**
-```promql
-absent(kube_node_labels) 
-  or 
-(kube_node_labels{label_beta_kubernetes_io_instance_type!~"^(cax|cx|cpx|ccx).*"} 
-  unless 
-kube_node_labels{label_kubernetes_io_hostname=~"^bm-.*-[0-9]{7}$"})
-```
-
-**Logic:**
-1. Fires if `kube_node_labels` metric is missing (kube-state-metrics not exposing labels)
-2. First part selects nodes where instance_type doesn't match cloud patterns: `kube_node_labels{label_beta_kubernetes_io_instance_type!~"^(cax|cx|cpx|ccx).*"}`
-   - This would include bare-metal nodes (they don't have cx21, cpx31, etc.)
-3. `unless` operator removes/excludes anything that matches the right side
-   - Right side: `kube_node_labels{label_kubernetes_io_hostname=~"^bm-.*-[0-9]{7}$"}`
-   - This matches hostnames like `bm-worker-1234567`, `bm-node-9876543`
-4. **Result:** Bare-metal nodes matching the `bm-.*-[0-9]{7}` pattern are excluded from the alert
+The rule is in [`mixin.libsonnet`](mixin.libsonnet) and its test in
+[`bare_metal_node_labels_missing_or_mismatch_test.yaml`](bare_metal_node_labels_missing_or_mismatch_test.yaml).

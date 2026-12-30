@@ -1,144 +1,152 @@
 # Mixins
 
-## Overview
+A mixin is a set of Prometheus alerts, recording rules and Grafana dashboards. There are two kinds:
 
-Mixins provide Prometheus alerting rules and Grafana dashboards. There are two kinds:
+- Local mixins live in `mixins/` and are written in KubeAid, for example `argo-cd` and `orphan-pvc`.
+- Upstream mixins are downloaded with `jb` into `libraries/<version>/vendor/`, for example `ceph` and `opensearch`.
 
-- **Upstream mixins** — installed via `jb` from external repos (e.g. ceph, opensearch, sealed-secrets). These live in `libraries/<version>/vendor/`.
-- **Local mixins** — custom rules maintained in `mixins/` (e.g. velero, argo-cd, zfs).
+Both are listed in the `mixins` array in `common-template.jsonnet` and switched per cluster with `addMixins`. What each
+one covers and how to switch it is in
+[Prometheus configuration](../../../docs/kubeaid/prometheus-configuration.md#alerts).
 
-Both types are wired into the build via `addMixin()` calls in `common-template.jsonnet` and toggled per cluster via the `addMixins` field in the cluster vars file.
+## Add an alert
 
-## Enabling/disabling a mixin
+If it fits an existing local mixin, add it to that `mixin.libsonnet` and continue with
+[Test the rules](#test-the-rules). Otherwise make a new mixin.
 
-In your cluster vars file (`<cluster-name>-vars.jsonnet`):
+1. Create `mixins/<name>/mixin.libsonnet`:
 
-```jsonnet
-addMixins: {
-  ceph: true,
-  velero: false,
-  opensearch: true,
-  'cert-manager': true,
-},
-```
+   ```jsonnet
+   {
+     prometheusAlerts+:: {
+       groups+: [
+         {
+           name: '<name>',
+           rules: [
+             {
+               alert: 'MyAppDown',
+               expr: 'absent(up{job="my-app"} == 1)',
+               'for': '10m',
+               labels: { severity: 'critical' },
+               annotations: {
+                 summary: 'my-app has no healthy target',
+                 description: 'Prometheus has not scraped my-app for 10 minutes.',
+               },
+             },
+           ],
+         },
+       ],
+     },
+   }
+   ```
 
-See `lib/default_vars.libsonnet` for the full list of defaults.
+   Always set `summary`. If it is missing, the build fills in the first line of `description`.
 
-## Skipping alerts per cluster
+2. Add it to the `mixins` array in `common-template.jsonnet`:
 
-Three settings in the cluster vars file:
+   ```jsonnet
+   addMixin(
+     '<name>',
+     (import 'mixins/<name>/mixin.libsonnet'),
+     vars,
+   ),
+   ```
 
-- `alert_namespace_selector` adds a PromQL matcher to the kubernetes-mixin's app, resource and storage alerts (pod, deployment, job, quota and volume alerts). The default `null` alerts on every namespace.
-- `excluded_alerts` drops the named alerts from every rule the build renders, kube-prometheus and mixins alike. The default `[]` keeps them all.
-- `scrape_scheduler_and_controller_manager` decides whether kube-scheduler and kube-controller-manager are scraped. The default `false` skips both and drops their alerts (`KubeSchedulerDown`, `KubeControllerManagerDown`, and from v0.18.0 the two `…InstanceUnreachable` alerts), because kubeadm binds both to 127.0.0.1, where Prometheus can't reach them. Set it to `true` only where both listen on an address Prometheus can reach.
+3. Add the same name to `addMixins` in `lib/default_vars.libsonnet`. Use `false` unless every cluster needs it:
 
-```jsonnet
-alert_namespace_selector: 'namespace!~"dev-.*"',
-excluded_alerts: ['KubeJobNotCompleted'],
-```
+   ```jsonnet
+   '<name>': false,
+   ```
 
-To skip an alert only in some namespaces or for some labels, use an Alertmanager route instead.
+4. Generate `prometheus.yaml` and write a test, as described next.
+5. Add a row to the table in
+   [Prometheus configuration](../../../docs/kubeaid/prometheus-configuration.md#switch-alert-sets-on-and-off), and the
+   alert to the [alert reference](../../../docs/operations/alert-reference.md).
 
-## Updating an upstream mixin
+## Test the rules
 
-Use `update-mixin.sh` to pull the latest version of an upstream mixin:
-
-```sh
-# Update a single mixin
-./build/kube-prometheus/update-mixin.sh ceph-mixin
-
-# Update all direct dependencies
-./build/kube-prometheus/update-mixin.sh --all
-
-# List available mixin names
-./build/kube-prometheus/update-mixin.sh --list
-```
-
-## Adding a new upstream mixin
-
-Three files need a one-line addition each:
-
-### 1. `setup-version.sh` — add the `jb install` line
-
-Add after the existing installs:
-
-```bash
-jb install "github.com/<org>/<repo>/<path-to-mixin>@main"
-```
-
-### 2. `common-template.jsonnet` — add an `addMixin()` call
-
-Add inside the `mixins` array:
-
-```jsonnet
-addMixin(
-  '<toggle-name>',
-  (import 'github.com/<org>/<repo>/<path-to-mixin>/mixin.libsonnet'),
-  vars,
-),
-```
-
-The import path is the vendor path to `mixin.libsonnet`. The toggle name must match the key you add in step 3.
-
-### 3. `lib/default_vars.libsonnet` — add a default toggle
-
-Add inside the `addMixins` object:
-
-```jsonnet
-'<toggle-name>': false,
-```
-
-### 4. Install the dependency in existing version directories
-
-For each version that needs the mixin:
-
-```sh
-cd build/kube-prometheus/libraries/v0.17.0
-jb install "github.com/<org>/<repo>/<path-to-mixin>@main"
-```
-
-Or delete the version directory and re-run `setup-version.sh`.
-
-## Adding a custom Prometheus rule as a local mixin
-
-1. Create a folder under `mixins/` with a `mixin.libsonnet` file.
-2. Add an `addMixin()` call in `common-template.jsonnet` importing it.
-3. Add a default toggle in `lib/default_vars.libsonnet`.
-
-### Validating rules
-
-`mixin.libsonnet` is the source: it is what `build.sh` compiles into a cluster's rules.
-`prometheus.yaml` is a generated copy that promtool can read, so never edit it by hand.
-Regenerate it after every change to `mixin.libsonnet`, from the mixin's folder:
+`mixin.libsonnet` is the source. `prometheus.yaml` next to it is a generated copy that promtool can read. Never edit it by
+hand. Regenerate it after every change, from the mixin's folder:
 
 ```sh
 jsonnet -e '(import "mixin.libsonnet").prometheusAlerts' | gojsontoyaml > prometheus.yaml
 ```
 
-Unit tests go next to it, with `rule_files: [prometheus.yaml]`, in a file named:
+Put unit tests in the same folder, with `rule_files: [prometheus.yaml]`, in a file named:
 
-- `<alert>_test.yaml` when it tests one alert, the alert name in snake case
-  (`kube_hpa_maxed_out_test.yaml` for `KubeHpaMaxedOut`)
+- `<alert>_test.yaml` when it tests one alert, with the alert name in snake case: `kube_hpa_maxed_out_test.yaml` for
+  `KubeHpaMaxedOut`
 - `tests.yaml` when it tests several alerts
 
-No other `.yaml` file is allowed in a mixin folder; CI fails on any other name, so a
-test file cannot be skipped because of how it is called.
+CI fails on any other `.yaml` file name in a mixin folder, so that no test is skipped because of its name.
 
-Then check the rules and run the tests:
+Then check the rules and run the test:
 
 ```sh
 promtool check rules prometheus.yaml
-promtool test rules tests.yaml
+promtool test rules <test-file>.yaml
 ```
 
-CI (`.github/workflows/promtool.yml`) runs these for every mixin, fails when
-`prometheus.yaml` differs from what `mixin.libsonnet` generates, and runs
+CI does the same for every mixin. It also fails when `prometheus.yaml` is not what `mixin.libsonnet` generates, and runs
 `mixtool lint --prometheus --grafana=false mixin.libsonnet`.
 
-### Testing on a cluster
-
-The actual rules are generated into your kubeaid-config repo via `build.sh`. To test whether an alert fires, apply the generated YAML:
+To see an alert fire on a test cluster, [build its manifests](../README.md#try-a-change) with the mixin switched on and
+apply the one file:
 
 ```sh
-kubectl apply -f <path-to-alert-rules>.yaml -n monitoring
+kubectl apply -n monitoring -f <cluster-dir>/kube-prometheus/<name>-prometheus-rules.yaml
 ```
+
+## Add dashboards
+
+A mixin's `grafanaDashboards` go into Grafana when the mixin is on. The
+[`keycloak`](../mixins/keycloak/dashboards/dashboards.libsonnet) mixin adds two dashboards that way. In its shortest form:
+
+```jsonnet
+{
+  grafanaDashboards+:: {
+    'my-app.json': (import 'my-app.json'),
+  },
+}
+```
+
+File names must be unique over all mixins. A dashboard for one cluster belongs in that cluster's vars file, see
+[Grafana](grafana.md#adding-custom-dashboards-via-gitops).
+
+## Add an upstream mixin
+
+1. Add the download to `setup-version.sh`, after the existing ones:
+
+   ```sh
+   jb install "github.com/<org>/<repo>/<path-to-mixin>@main"
+   ```
+
+2. Run the same command in every version directory:
+
+   ```sh
+   cd build/kube-prometheus/libraries/v0.19.0
+   jb install "github.com/<org>/<repo>/<path-to-mixin>@main"
+   ```
+
+   Don't delete and recreate the version instead. That also updates every other mixin that follows a branch.
+
+3. Add it to `common-template.jsonnet` and `lib/default_vars.libsonnet` as in steps 2 and 3 of
+   [Add an alert](#add-an-alert), with the vendor path as the import:
+
+   ```jsonnet
+   (import 'github.com/<org>/<repo>/<path-to-mixin>/mixin.libsonnet'),
+   ```
+
+To update one later, see [Update an upstream mixin](upgrading.md#update-an-upstream-mixin).
+
+## Add a setting
+
+1. Add the default to `lib/default_vars.libsonnet`, with a comment when the name doesn't say enough.
+2. Use it as `vars.<name>` in `common-template.jsonnet`. If it can't have a default, read it with `std.get` or guard it
+   with `std.objectHas`.
+3. If a wrong value would build but fail on the cluster, add a check to `lib/validate.libsonnet` and a test to
+   `tests/validate_vars_test.jsonnet`.
+4. Add it to the [settings](../../../docs/kubeaid/prometheus-configuration.md#settings).
+
+To have a namespace scraped whenever a mixin is on, add it to `scrape_namespaces` in `common-template.jsonnet`, as
+`sealedsecrets` and `keycloak` do.
