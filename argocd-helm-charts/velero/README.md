@@ -16,9 +16,11 @@ For what else needs a backup, such as databases and the Sealed Secrets keys, see
 ClusterAid installs Velero on AWS and Azure if you set `cloud.disasterRecovery`.
 
 > [!WARNING]
-> ClusterAid doesn't create a `VolumeSnapshotClass`. Until you add one, a backup that finds a volume ends as
-> `PartiallyFailed`, and the data of the volume isn't in it. Set `volumeSnapshotClasses` in `values-velero.yaml`, as
-> [below](#configuration).
+> Then add a `VolumeSnapshotClass`, as in the ClusterAid guide for
+> [AWS](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#disaster-recovery) or
+> [Azure](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/azure.md#disaster-recovery). Without one, a backup that finds a
+> volume ends as `PartiallyFailed`, and the data of the volume isn't in it. Don't set it in `values-velero.yaml`:
+> bootstrap writes that file again.
 
 On other clusters, follow the [general steps](../Readme.md) with namespace `velero`. You need:
 
