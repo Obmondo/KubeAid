@@ -33,10 +33,13 @@ Order at least three dedicated workers if your apps need storage: Rook Ceph is o
 - Control plane: `cax21` (Arm, 4 vCPU, 8 GB) is ClusterAid's default.
 - Workers: anything that fits your apps. `cax41` (Arm, 16 vCPU, 32 GB) is a good size for general use. Check that your
   own container images are built for arm64, or choose an x86 type.
-- Not every type is sold in every location, so
-  [set the worker type](../../getting-started/pre-configuration.md#hetzner) before you bootstrap.
+- Not every type is sold in every location, and the Arm types (`cax`) can be sold out everywhere. Before you bootstrap,
+  check the control-plane type and
+  [set the worker type](../../getting-started/pre-configuration.md#hetzner). If `cax21` isn't available, use an x86 type
+  such as `cpx32` for the control plane too, in `cloud.hetzner.controlPlane.hcloud.machineType`.
 
-`hcloud server-type list` shows every type and `hcloud server-type describe <type>` shows where it is sold.
+`hcloud server-type list` shows every type. `hcloud server-type describe <type>` shows for each location if it is
+`Available` now.
 
 An HCloud server can have at most 16 volumes. If you run many small databases, choose more small workers over a few
 large ones. A volume can only be attached to a server in the same location. Storage on dedicated servers, from Ceph or
@@ -44,15 +47,15 @@ local disks, doesn't have the limit of 16.
 
 ## Dedicated servers
 
-Every server needs at least two disks. KubeAid mirrors the operating system (80 GB) and a ZFS pool (220 GB) over the two
-fastest, and gives the rest to Ceph.
-With a 5 Gbit/s network card or faster, ZFS goes on the two slowest instead. See
-[how disks are used](../../hosting/cloud-providers.md#bare-metal-mode).
+Every server needs at least two disks of 512 GB or more. KubeAid mirrors the operating system (80 GB) and a ZFS pool
+(220 GB) over the two fastest, and gives the rest to Ceph.
+With a 5 Gbit/s network card or faster, ZFS goes on the two slowest instead. From the start, Ceph uses at most two NVMe
+and two SATA disks of a server. See [how disks are used](../../hosting/cloud-providers.md#bare-metal-mode).
 
 | Role | Memory | Disks |
 | --- | --- | --- |
 | Worker | 64 GB | 2 x 1 TB NVMe |
-| Control plane | 8 GB or more | 2 disks |
+| Control plane | 8 GB or more | 2 x 512 GB |
 | Backup server, outside the cluster | 32 GB | 4 x 10 TB enterprise HDD |
 
 - Buy from the auction to save money. The disks there are used, and some fail the check before the install. See
@@ -73,6 +76,8 @@ traffic to the internet.
 ## Before you bootstrap
 
 - Dedicated servers show as ready in [Robot](https://robot.hetzner.com).
+- They boot in UEFI mode. Newer models do. On one from before 2021, start the rescue system and check that
+  `/sys/firmware/efi` exists.
 - There is nothing on their disks you want. They are erased.
 - You have the ID of each server, and a private IP address picked for it.
 - For three dedicated control-plane servers, you ordered a

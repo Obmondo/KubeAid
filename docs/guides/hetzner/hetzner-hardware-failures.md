@@ -10,10 +10,21 @@ Two checks run before the OS is written.
 falls below 19 MiB/s on a rotational disk or 39 MiB/s on an SSD or NVMe. It also reads SMART and
 fails on attributes marked marginal.
 
-`DetectLinuxOnAnotherDisk` refuses any disk that already holds an LVM physical volume, so an
-install cannot quietly destroy a system that is still in use. Set `cloud.hetzner.bareMetal.wipeDisks: true` only once
-you are certain that no server in the cluster holds anything you want, and set it back after the install. Check what is
-on them first; a server that has been sitting in an account for years may still be running something.
+`DetectLinuxOnAnotherDisk` looks for leftovers that could stop the new system from booting. It refuses a server when:
+
+- an LVM volume sits directly on a partition of the two disks for the operating system
+- another disk holds a Linux system
+- a software RAID uses both an operating system disk and another disk
+
+[Bare metal mode](../../hosting/cloud-providers.md#bare-metal-mode) shows how to clean the disk.
+
+> [!CAUTION]
+> These checks don't protect a server that is in use. A normal Linux installation with software RAID on the operating
+> system disks passes them, and is then overwritten. A server that has been in an account for years may still run
+> something, so look at what is on it before you put it in the config.
+
+`cloud.hetzner.bareMetal.wipeDisks: true` erases every disk of every server in the cluster before the checks look for
+leftovers. Set it only if none of the servers holds anything you want, and set it back after the install.
 
 ## Reading a CheckDisk failure
 
@@ -83,6 +94,17 @@ can boot what was written is not something installimage checks.
 
 Work through it in this order.
 
+Check the boot mode. The servers are installed for UEFI, and one that starts in legacy BIOS mode can't boot that system.
+Boot it into rescue, as described below, and run:
+
+```bash
+[ -d /sys/firmware/efi ] && echo UEFI || echo "legacy BIOS"
+```
+
+For legacy BIOS, switch the server to UEFI in its firmware settings, through the KVM Console, or ask Hetzner's support.
+Hetzner [doesn't guarantee UEFI](https://docs.hetzner.com/robot/dedicated-server/operating-systems/uefi/) for models from
+before 2021.
+
 Check whether the machine answers at all. If it responds to ICMP but not on port 22, it booted
 something and is not serving SSH. If it answers neither, it is not up.
 
@@ -95,10 +117,11 @@ Two things about rescue that cost time if you do not know them. The arming lasts
 consumed by the next boot, so the reboot after that goes back to the installed system. And
 activating rescue does not reboot the server; you have to trigger the reset yourself.
 
-Use the console when the first two steps disagree or run out. Hetzner's vKVM boots from the same
-rescue menu and shows the screen, which is the only way to tell a stalled POST from a bootloader
-prompt from a failed network boot. Everything short of the console is inference from outside the
-machine.
+Use the console when these steps disagree or run out. Order a
+[KVM Console](https://docs.hetzner.com/robot/dedicated-server/maintenance/kvm-console/) in Robot: open the server, then
+**Support > Remote Console**. It is free for 3 hours and shows the server's real screen, which is the only way to tell a
+stalled POST from a bootloader prompt from a failed network boot. The vKVM in the rescue menu can't show that: it starts
+the installed system in a virtual machine.
 
 Open a support ticket once the console shows a stalled POST, a black screen, or a disk the firmware
 cannot see. Repeated hardware resets diagnose nothing on their own, and a dedicated-server hardware
