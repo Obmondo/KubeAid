@@ -26,9 +26,9 @@ On other clusters, follow the [general steps](../Readme.md) with namespace `vele
 
 - a bucket or blob container, and credentials that may read, write and delete in it
 - a CSI driver with snapshot support, and the [snapshot controller](../snapshot-controller/README.md)
-- a `VolumeSnapshotClass` for each CSI driver. The [rook-ceph](../rook-ceph/README.md) chart brings its own. For others,
-  set `volumeSnapshotClasses` here. Two entries currently render as one broken object, so give the chart one and add the
-  others yourself, with the label `velero.io/csi-volumesnapshot-class: "true"`.
+- a `VolumeSnapshotClass` for each CSI driver. The [rook-ceph](../rook-ceph/README.md) chart brings its own. For another
+  driver, set one class in `volumeSnapshotClasses` here. If you need more, add them yourself, with the label
+  `velero.io/csi-volumesnapshot-class: "true"`.
 
 ### Credentials on S3
 

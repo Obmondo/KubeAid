@@ -20,17 +20,74 @@ manifests in your kubeaid-config repository and Argo CD applies those.
 - All other volumes use the default StorageClass, unless you set `persistence.storageClassNames.RWO` and `RWX`.
 - Calls need a TURN server, and openDesk only works with an external one. Install
   [`opendesk-coturn`](../../argocd-helm-charts/opendesk-coturn/README.md).
-- To sign outgoing mail with DKIM, create a 4096-bit RSA key pair with the selector `default`. Publish the public key as
-  a TXT record on `default._domainkey.<domain>`, and put the private key under the key `dkim.key` in a Secret named
-  `opendesk-dkimpy-milter` in the namespace `opendesk`. Create the pair on your own machine, not on a website: whoever
-  has the private key can sign mail as you.
+- openDesk signs outgoing mail with DKIM. Create a 4096-bit RSA key pair with the selector `default`. Publish the public
+  key as a TXT record on `default._domainkey.<mail domain>`, and put the private key under the key `dkim.key` in a
+  Secret named `opendesk-dkimpy-milter` in the namespace `opendesk`. Webmail can't send without this Secret. If you
+  don't want DKIM, set `apps.dkimpy.enabled: false`. Create the pair on your own machine, not on a website: whoever has
+  the private key can sign mail as you.
+
+openDesk only works with Ingress-NGINX. ClusterAid installs Traefik, so add the
+[`ingress-nginx`](../../argocd-helm-charts/ingress-nginx/README.md) chart next to it, with the values below. Point the
+DNS names `<domain>` and `*.<domain>` at its load balancer.
+
+> [!WARNING]
+> With these values, whoever can create an Ingress can read every Secret that Ingress-NGINX can. Give that right to
+> administrators only. Ingress-NGINX has had no security fixes since March 2026.
+
+```yaml
+ingress-nginx:
+  controller:
+    allowSnippetAnnotations: true
+    config:
+      annotations-risk-level: Critical
+      strict-validate-path-type: "false"
+```
+
+The certificate needs a ClusterIssuer whose check goes through Ingress-NGINX. ClusterAid's `letsencrypt-prod` uses
+Traefik, so save this one in `k8s/<cluster>/k8s-configs/` and sync the `k8s-configs` app:
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-nginx
+spec:
+  acme:
+    email: admin@example.com
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-nginx-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: nginx
+```
 
 Users can't register themselves. An administrator creates them.
 
 ## Install
 
 1. Copy [`examples/values.yaml`](examples/values.yaml) to `k8s/<cluster>/argocd-apps/values-opendesk.yaml` in your
-   kubeaid-config repository. The name has to be exactly that. Set your domains in it.
+   kubeaid-config repository. The name has to be exactly that. Set your domains in it, and add:
+
+   ```yaml
+   debug:
+     enabled: false              # true publishes the admin consoles of Keycloak and MinIO
+   postfix:
+     hostname: smtp.example.com  # name of your mail server, not the mail domain itself
+   certificate:
+     issuerRef:
+       name: letsencrypt-nginx
+   turn:
+     credentials: <coturn.authentication.secret of opendesk-coturn>
+     server:
+       host: turn.example.com
+   jitsi:
+     jvb:
+       stunServers: turn.example.com:3478
+   ```
+
+   The build stops without `postfix.hostname`.
 
 2. Run the script from this directory, with the absolute path of the folder that holds the values file:
 
@@ -57,10 +114,21 @@ Users can't register themselves. An administrator creates them.
        └── xwiki/xwiki.yaml
    ```
 
-4. Add one Argo CD Application for `opendesk-essentials` and one for `opendesk`, both with the namespace `opendesk`.
-   Sync `opendesk-essentials` first and wait until it is healthy.
+4. Add one Argo CD Application for `opendesk-essentials` and one for `opendesk`. Copy
+   `argocd-apps/templates/k8s-configs.yaml` for each. In the copy, change `metadata.name`, set `spec.source.path` to the
+   folder from step 3, and set `spec.destination.namespace` to `opendesk`. Keep `directory.recurse: true`, because the
+   manifests are in subfolders. Don't turn on automatic sync, which openDesk doesn't support.
 
-5. Create users with the type `opendesk-user`. Chat and webmail don't work for other users.
+5. Merge, and sync `root`. Then sync `opendesk-essentials` and wait until it is healthy before you sync `opendesk`.
+
+6. Log in at `https://portal.<domain>` as `Administrator`. The password is in the cluster:
+
+   ```sh
+   kubectl get secret ums-nubus-credentials -n opendesk \
+     -o jsonpath='{.data.administrator_password}' | base64 -d
+   ```
+
+7. Create users with the template `openDesk User`. Chat and webmail don't work for other users.
 
 [openDesk pods and services](docs/opendesk-services-description.md) says what each pod is for.
 
@@ -83,14 +151,25 @@ The options are `--only-essentials`, `--only-mail`, `--only-chat`, `--only-jitsi
 ## Upgrade
 
 1. Read the [upgrade path](versions/v1.11.4/docs/migrations.md#overview-and-mandatory-upgrade-path) of the release you
-   are going to. Some releases can't be skipped, and most have manual steps before or after.
+   are going to. Some releases can't be skipped, and most have manual steps before or after. The build has no migration
+   jobs, so also do the steps under
+   [automated migrations](versions/v1.11.4/docs/migrations.md#automated-migrations---details) by hand, for each release
+   you pass. After v1.6.0 there is none up to v1.11.4.
 2. Do the [checks before the upgrade](#before-the-upgrade).
 3. Set the version in the `cd "versions/..."` line of `build.sh`. If its directory doesn't exist,
    [add the release](#add-an-opendesk-release) first.
 4. Run the script as for the installation, and review the diff. If you changed the generated files by hand, commit
    those changes separately before the build, so you can put them back.
-5. Merge, sync `opendesk-essentials`, then `opendesk`.
-6. Do the [checks after the upgrade](#after-the-upgrade).
+5. Merge, and delete the finished jobs of the old version. Kubernetes doesn't let Argo CD change them, so the sync
+   would fail. Delete failed ones by name.
+
+   ```sh
+   kubectl delete jobs -n opendesk --field-selector status.successful=1
+   kubectl get jobs -n opendesk
+   ```
+
+6. Sync `opendesk-essentials`, then `opendesk`.
+7. Do the [checks after the upgrade](#after-the-upgrade).
 
 ### Before the upgrade
 
@@ -182,9 +261,24 @@ level the key is.
 
 ## Backup with Velero
 
-Velero copies the content of a volume only if its pod has the annotation `backup.velero.io/backup-volumes`. Set it in
+Velero copies the files of a volume to the bucket if its pod has the annotation `backup.velero.io/backup-volumes`. Its
+node agent does this, and KubeAid leaves that off by default.
+
+> [!CAUTION]
+> Switch the node agent on before you add the annotations. Without it, a volume with the annotation is in no backup:
+> Velero doesn't copy its files, and doesn't take a snapshot of it either.
+
+In `k8s/<cluster>/argocd-apps/values-velero.yaml`, add this under the `velero:` that is there, and sync `velero`. If
+ClusterAid wrote the file, another `clusteraid cluster bootstrap` writes it again, so put the line back after it.
+
+```yaml
+velero:
+  deployNodeAgent: true
+```
+
+Check that a pod runs on every node with `kubectl get daemonset node-agent -n velero`. Then set the annotation in
 `values-opendesk.yaml` for the volumes that openDesk says
-[have to be backed up](https://docs.opendesk.eu/operations/data-storage):
+[have to be backed up](https://docs.opendesk.eu/operations/data-storage), and build again:
 
 ```yaml
 annotations:
@@ -241,4 +335,5 @@ openDesk ignores the annotation for some of them. Add it by hand to the generate
 | `xwiki.yaml` | `xwiki` | `backup.velero.io/backup-volumes: "xwiki-data"` | v1.6.0, v1.11.4 |
 | `mail.yaml` | `postfix` | `backup.velero.io/backup-volumes: "spool-postfix"` | v1.6.0 |
 
+After the next backup, `velero backup describe <backup> --details` lists the copied volumes under `Pod Volume Backups`.
 The commands to back up and restore are in the [Velero README](../../argocd-helm-charts/velero/README.md).
