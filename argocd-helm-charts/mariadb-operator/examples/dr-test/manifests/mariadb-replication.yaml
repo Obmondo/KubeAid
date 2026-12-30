@@ -1,0 +1,29 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: ${MDB}
+spec:
+  image: ${MARIADB_IMAGE}
+  replicas: 2
+  replication:
+    enabled: true
+    semiSyncEnabled: ${SEMI_SYNC}
+    replica:
+      bootstrapFrom:
+        physicalBackupTemplateRef:
+          name: ${MDB}-physicalbackup-tpl
+      recovery:
+        enabled: true
+  affinity:
+    antiAffinityEnabled: true
+  storage:
+    size: ${STORAGE_SIZE}
+    storageClassName: ${STORAGE_CLASS}
+  myCnf: |
+    [mariadb]
+    innodb_buffer_pool_size=${BUFFER_POOL}
+  resources:
+    requests:
+      memory: ${MEMORY}
+    limits:
+      memory: ${MEMORY}

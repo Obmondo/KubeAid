@@ -1,0 +1,167 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: drtest-main
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  name: drtest_main
+  characterSet: utf8mb4
+  collate: utf8mb4_unicode_ci
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: drtest-feed
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  name: drtest_feed
+  characterSet: utf8mb4
+  collate: utf8mb4_unicode_ci
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: drtest-sales
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  name: drtest_sales
+  characterSet: utf8mb4
+  collate: utf8mb4_unicode_ci
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: drtest-catalog
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  name: drtest_catalog
+  characterSet: utf8mb4
+  collate: utf8mb4_unicode_ci
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: drtest-app
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  passwordSecretKeyRef:
+    name: ${MDB}-app-credentials
+    key: password
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: drtest-ro
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  passwordSecretKeyRef:
+    name: ${MDB}-ro-credentials
+    key: password
+  require:
+    ssl: true
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: drtest-app-main
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  privileges:
+    - ALL PRIVILEGES
+  database: drtest_main
+  username: drtest-app
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: drtest-app-feed
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  privileges:
+    - ALL PRIVILEGES
+  database: drtest_feed
+  username: drtest-app
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: drtest-app-sales
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  privileges:
+    - ALL PRIVILEGES
+  database: drtest_sales
+  username: drtest-app
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: drtest-app-catalog
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  privileges:
+    - ALL PRIVILEGES
+  database: drtest_catalog
+  username: drtest-app
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: drtest-ro-main
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  privileges:
+    - SELECT
+    - SHOW VIEW
+  database: drtest_main
+  username: drtest-ro
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: drtest-ro-feed
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  privileges:
+    - SELECT
+    - SHOW VIEW
+  database: drtest_feed
+  username: drtest-ro
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: drtest-ro-sales
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  privileges:
+    - SELECT
+    - SHOW VIEW
+  database: drtest_sales
+  username: drtest-ro
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: drtest-ro-catalog
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  privileges:
+    - SELECT
+    - SHOW VIEW
+  database: drtest_catalog
+  username: drtest-ro

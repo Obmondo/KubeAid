@@ -139,6 +139,9 @@ The file name has the time of the backup in it, `backup.<timestamp>...`, for exa
 Restore into a new MariaDB in a scratch namespace. This is also the safe first step of a real restore: check the data
 there before you touch the live database.
 
+For a full test with checksums, failover and replica recovery, see the
+[disaster-recovery test](./examples/dr-test/README.md).
+
 > [!CAUTION]
 > A `Restore` starts as soon as you create it, and the dump replaces tables that exist in the target. Check `namespace`
 > and `mariaDbRef` before you apply one. Never point a test at the application's own MariaDB.

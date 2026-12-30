@@ -30,6 +30,11 @@ We use logical dumps for databases such as PostgreSQL and MongoDB to ensure port
 - [CNPG backup and restore documentation](../../argocd-helm-charts/cloudnative-pg/readme.md#backup-and-recovery)
 - [Zalando postgres operator backup and restore documentation](../../argocd-helm-charts/postgres-operator/README.md#backup)
 
+### MariaDB
+
+- [MariaDB operator backup process](../../argocd-helm-charts/mariadb-operator/backup-process.md)
+- [MariaDB disaster-recovery test](../../argocd-helm-charts/mariadb-operator/examples/dr-test/README.md)
+
 ### MongoDB
 
 - The chart was renamed from `mongodb-operator` to

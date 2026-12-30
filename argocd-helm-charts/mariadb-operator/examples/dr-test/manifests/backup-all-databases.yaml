@@ -1,0 +1,24 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Backup
+metadata:
+  name: ${NAME}
+  labels:
+    drtest/on-demand: "true"
+spec:
+  mariaDbRef:
+    name: ${MDB}
+  compression: gzip
+  storage:
+    s3:
+      bucket: ${S3_BUCKET}
+      endpoint: ${S3_ENDPOINT}
+      region: ${S3_REGION}
+      prefix: ${S3_PREFIX}
+      tls:
+        enabled: true
+      accessKeyIdSecretKeyRef:
+        name: ${S3_SECRET}
+        key: AWS_ACCESS_KEY_ID
+      secretAccessKeySecretKeyRef:
+        name: ${S3_SECRET}
+        key: AWS_SECRET_ACCESS_KEY

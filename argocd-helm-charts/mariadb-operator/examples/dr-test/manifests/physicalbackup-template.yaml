@@ -1,0 +1,19 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: PhysicalBackup
+metadata:
+  name: ${MDB}-physicalbackup-tpl
+spec:
+  mariaDbRef:
+    name: ${MDB}
+    waitForIt: false
+  schedule:
+    suspend: true
+  target: PreferReplica
+  storage:
+    persistentVolumeClaim:
+      accessModes:
+        - ReadWriteOnce
+      storageClassName: ${STORAGE_CLASS}
+      resources:
+        requests:
+          storage: ${STORAGE_SIZE}
