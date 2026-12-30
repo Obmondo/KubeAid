@@ -77,8 +77,14 @@ Bootstrap writes the cluster's configuration to `kubeaid-config` on a branch nam
 
 It may do this more than once in a run.
 
-On Hetzner dedicated servers, the end of the run asks whether to turn on the host firewall. If you say yes, only the
-nodes can reach the Kubernetes API from then on, and you need a VPN or an SSH tunnel. The prompt shows the command.
+On Hetzner dedicated servers, the end of the run asks whether to turn on the host firewall. If you say yes:
+
+- Only the nodes can reach the Kubernetes API from then on. You need a VPN or an SSH tunnel. The prompt shows the
+  command, and [Reach the API when it's closed][api-closed] explains it.
+- ClusterAid turns the firewall on at once, and pushes the setting to a branch of its own. It doesn't merge that one.
+  Merge its pull request yourself before you sync the `cilium` app, so that Git matches the cluster.
+
+[api-closed]: https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/hetzner.md#reach-the-api-when-its-closed-to-the-internet
 
 ### What happens
 

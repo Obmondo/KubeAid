@@ -9,7 +9,7 @@ Problems on a running KubeAid cluster. If `clusteraid cluster bootstrap` fails, 
 ```bash
 clusteraid cluster status
 kubectl -n argocd get applications
-kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded
+kubectl get pods -A | grep -vE '([0-9]+)/\1 +Running|Completed'
 kubectl get events -A --sort-by=.lastTimestamp | tail -30
 ```
 
@@ -44,8 +44,13 @@ export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 
 On macOS the directory is `~/Library/Application Support/clusteraid/`.
 
-If the file is right but the connection times out, check whether it is a VPN cluster or one that joined a VPN. Those
-have no public API, so connect with NetBird first.
+If the file is right but the connection times out, the API may be closed to your computer:
+
+- A VPN cluster, or one that joined a VPN, has no public API. Connect with NetBird first.
+- On Hetzner bare metal and hybrid clusters, the host firewall lets only the cluster's own servers in. See
+  [Reach the API when it's closed][api-closed] in the ClusterAid docs.
+
+[api-closed]: https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/hetzner.md#reach-the-api-when-its-closed-to-the-internet
 
 ## Argo CD application stays OutOfSync
 
@@ -65,7 +70,7 @@ argocd app diff <app> --core
 ### Annotations too long
 
 ```text
-metadata.annotations: Too long: must have at most 262144 bytes
+metadata.annotations: Too long: may not be more than 262144 bytes
 ```
 
 Large CRDs don't fit in the annotation a normal apply writes. Sync with **Server-Side Apply** turned on.
@@ -127,12 +132,18 @@ Someone committed to the mirror's `master` branch. Move those changes to kubeaid
 [values](./kubeaid/helm-umbrella-pattern.md#customizing-an-application), then make `master` the same as upstream again:
 
 > [!CAUTION]
-> This drops every local commit on the mirror's `master`. The `backup` branch keeps them.
+> This drops every commit on the mirror's `master` that isn't in upstream. The backup branch keeps them, so check that
+> `git log` lists them before you reset. Commits on your own `master` that you haven't pushed are not in the backup.
+
+If a merge is still open, stop it with `git merge --abort`. Then:
 
 ```bash
+git fetch origin
 git fetch upstream --tags
 git checkout master
-git branch backup
+git branch backup-$(date +%F) origin/master
+git log --oneline upstream/master..backup-$(date +%F)
+
 git reset --hard upstream/master
 git push --force-with-lease origin master
 ```

@@ -208,6 +208,9 @@ kubectl -n argocd rollout restart deployment -l app.kubernetes.io/name=argocd-se
 
 If `argocd-secret` is a SealedSecret, change it in Git as well.
 
+ClusterAid logs in with the password in the Secret `argocd-initial-admin-secret`, so
+[write the new one there too](../../docs/getting-started/post-configuration.md#publish-argo-cd).
+
 ## Troubleshooting
 
 General `OutOfSync` problems are covered in [Troubleshooting](../../docs/troubleshooting.md).

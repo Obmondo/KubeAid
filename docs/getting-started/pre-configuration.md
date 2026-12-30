@@ -56,6 +56,8 @@ These are the fields to look at before a first bootstrap:
   [Kubernetes version support](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/kubernetes-version-support.md).
 - `forkURLs.kubeaid.version` is the KubeAid release the cluster runs. Use a tag from the
   [releases page](https://github.com/Obmondo/KubeAid/releases).
+- `cluster.acmeEmail` is your address for Let's Encrypt. With it, bootstrap sets up TLS certificates for the apps you
+  publish. `config generate` asks for it only on VPN clusters, so add it yourself on others.
 - The machine types and counts cost money. The defaults are three control-plane nodes on AWS and Azure.
 
 The top of a generated file looks like this, without the less common fields:
@@ -225,7 +227,8 @@ that is possible. The
 [VPN cluster architecture](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-hcloud-vpn-cluster.md)
 explains the parts.
 
-You must be able to add DNS records for its domains while bootstrap runs.
+It needs a ClusterAid release newer than `v0.35.0`, and KubeAid 42.0.0 or newer in `forkURLs.kubeaid.version`. You must
+be able to add DNS records for its domains while bootstrap runs.
 
 ## Check and store
 

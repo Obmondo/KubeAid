@@ -47,6 +47,10 @@ cluster.
 A cluster stays on one KubeAid release until you move it. If you run a mirror, bring the new tag into it first, as in
 [Configure updates](./post-configuration.md#step-6-configure-updates).
 
+> [!CAUTION]
+> Syncing `capi-cluster` with a new KubeAid version always replaces every control-plane machine, one after another. On
+> Hetzner bare metal and BYOH it reinstalls those servers. EKS and AKS are not affected.
+
 1. Read the notes of every [release](https://github.com/Obmondo/KubeAid/releases) between yours and the new one.
 2. Set the new tag on the apps with the commands in
    [Update the KubeAid release of a cluster](../operations/update-kubeaid-argocd-apps.md#change-the-tag).
@@ -54,24 +58,24 @@ A cluster stays on one KubeAid release until you move it. If you run a mirror, b
 
    - `global.kubeaid.version` in `k8s/<cluster>/argocd-apps/values-capi-cluster.yaml`, on clusters that have it
    - `forkURLs.kubeaid.version` in `general.yaml`. If you skip this, the next `cluster bootstrap` moves the cluster back
-     to the old release
+     to the old release, and replaces the control plane once more
 
-4. Build the monitoring manifests again. They come from a build, not a chart. Set the `kubeaid.io/version` label in
-   `argocd-apps/templates/kube-prometheus.yaml` to the new tag, then run this in a KubeAid checkout next to
-   `kubeaid-config`:
+4. Build the monitoring manifests again. They come from a build, not a chart, and it needs
+   [Go, `jsonnet`, `gojsontoyaml` and `jq`](../kubeaid/prometheus-configuration.md#build-the-manifests). Set the
+   `kubeaid.io/version` label in `argocd-apps/templates/kube-prometheus.yaml` to the new tag, then run this in a KubeAid
+   checkout next to `kubeaid-config`:
 
    ```bash
    git fetch --tags origin
    ./build/kube-prometheus/build.sh ../kubeaid-config/k8s/<cluster>
    ```
 
-5. Merge the pull request, sync `root`, then sync the apps one at a time after reading each diff.
-6. Sync `capi-cluster` last.
-
-> [!CAUTION]
-> Read the `capi-cluster` diff with care. A change to the `KubeadmControlPlane` replaces every control-plane machine,
-> one after another. On Hetzner bare metal that reinstalls the servers, so follow
-> [Upgrade Kubernetes on Hetzner bare metal](../operations/hetzner-bare-metal-k8s-upgrade.md).
+5. Merge the pull request, sync `root`, then sync the apps one at a time after reading each diff. Leave out
+   `capi-cluster`.
+6. When the other apps are healthy, sync `capi-cluster`. On Hetzner bare metal, first do
+   [Before the upgrade](../operations/hetzner-bare-metal-k8s-upgrade.md#before-the-upgrade), and follow that page for
+   each server.
+7. Wait until every node is `Ready`, and sync any app that became `OutOfSync`.
 
 For a cluster other people depend on, plan a [service window](../operations/argocd-apps-service-window.md).
 
@@ -101,19 +105,24 @@ This is about the Kubernetes version. How you change it depends on the platform:
   [support the version](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/kubernetes-version-support.md).
 - Start from a healthy cluster: `clusteraid cluster status`, and `clusteraid backup status` if you have backups.
 - Know which apps run only one pod. They are down while their node is replaced.
+- ClusterAid logs in to Argo CD as `admin`, over TLS. If you changed the password, turned that user off or set
+  `server.insecure`, read [Publish Argo CD](./post-configuration.md#publish-argo-cd) first.
 
 ### Run the upgrade
 
-Set `cluster.k8sVersion` in `general.yaml`, then:
+> [!WARNING]
+> It starts without asking. On Cluster API clusters it replaces machines, it doesn't upgrade them in place, so
+> anything stored only on a node's disk is lost. On AWS, Azure and Hetzner, every run replaces all of them again, even
+> at the same version. On Hetzner, workers on dedicated servers are not upgraded.
+
+Set `cluster.k8sVersion` in `general.yaml`. On AWS, first build
+[machine images](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#machine-images) for that version, and
+set `ami.id` for the control plane and each node group. Then:
 
 ```bash
 clusteraid config check
 clusteraid cluster upgrade
 ```
-
-> [!WARNING]
-> It starts without asking. On Cluster API clusters it replaces machines, it doesn't upgrade them in place, so
-> anything stored only on a node's disk is lost. On Hetzner, workers on dedicated servers are not upgraded.
 
 ### EKS and AKS
 
@@ -382,12 +391,23 @@ rm -r ~/.config/clusteraid/<cluster>
 
 ## Create it again
 
-Bootstrap kept a copy of the config in `kubeaid-config`, as `clusteraid.general.yaml` in the cluster's directory. Put it
-back with your saved secrets and bootstrap:
+To get the old data back too, follow [The whole cluster is gone](../operations/backup-restore.md#the-whole-cluster-is-gone)
+before you bootstrap.
+
+You need `general.yaml` and `secrets.yaml`. Bootstrap kept a copy of `general.yaml` in `kubeaid-config`, as
+`clusteraid.general.yaml` in the cluster's directory. If you removed that directory, take the file from the Git history:
 
 ```bash
+# In your kubeaid-config checkout. The first line is the commit that removed the file
+git log --oneline -- k8s/<cluster>/clusteraid.general.yaml
+
 mkdir -p ~/.config/clusteraid/<cluster>/configs
-cp clusteraid.general.yaml ~/.config/clusteraid/<cluster>/configs/general.yaml
+git show <commit>^:k8s/<cluster>/clusteraid.general.yaml > ~/.config/clusteraid/<cluster>/configs/general.yaml
+```
+
+Add the two deploy keys to the repository again, put your saved secrets back, and bootstrap:
+
+```bash
 pass kubeaid/<cluster>/secrets.yaml > ~/.config/clusteraid/<cluster>/configs/secrets.yaml
 chmod 600 ~/.config/clusteraid/<cluster>/configs/secrets.yaml
 

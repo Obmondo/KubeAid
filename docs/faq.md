@@ -47,8 +47,9 @@ which [overrides any chart value](./kubeaid/helm-umbrella-pattern.md#customizing
 ## How do updates reach my cluster?
 
 When you decide. Every Argo CD Application names a KubeAid release tag. You change the tag in kubeaid-config, merge it,
-read the diff in Argo CD and sync. See [Update KubeAid](./getting-started/basic-operations.md#update-kubeaid), and for
-a cluster other people depend on, [Upgrade in a service window](./operations/argocd-apps-service-window.md).
+read the diff in Argo CD and sync. On clusters with their own control plane, an update also replaces the control-plane
+machines. See [Update KubeAid](./getting-started/basic-operations.md#update-kubeaid), and for a cluster other people
+depend on, [Upgrade in a service window](./operations/argocd-apps-service-window.md).
 
 ## Is auto-sync enabled, and who applies changes?
 
@@ -95,7 +96,8 @@ An install with no outside access at all is on the [roadmap](../ROADMAP.md).
 
 A Hetzner HCloud cluster with `cluster.type: vpn`. It runs [NetBird](https://netbird.io) for the VPN and Keycloak for
 logins. You reach its Kubernetes API, and other clusters that join the network, through NetBird. With three
-control-plane nodes, bootstrap also turns off the public address of the API. See the
+control-plane nodes, bootstrap also turns off the public address of the API. It needs a ClusterAid release newer than
+`v0.35.0` and KubeAid 42.0.0 or newer. See the
 [post-bootstrap guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md) and
 [what it needs](./getting-started/pre-configuration.md#keycloak--netbird--acme-vpn-type-clusters).
 
