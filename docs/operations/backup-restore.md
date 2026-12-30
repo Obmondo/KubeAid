@@ -104,7 +104,8 @@ There are no tested steps for doing it by hand, or for clusters on your own serv
    `<YYYYMMDD>.gz`, so the new cluster replaces it if you rebuild on the same day.
 3. Keep the new backups apart from the old ones:
    - Sealed Secrets keys: create a new bucket, and set it in `general.yaml` as
-     `cloud.disasterRecovery.sealedSecretsBackups.bucketName`.
+     `cloud.disasterRecovery.sealedSecretsBackups.bucketName`. Up to ClusterAid `v0.36.0-rc.1` the setting is
+     `cloud.disasterRecovery.sealedSecretsBackupsBucketName`, and the other name is ignored without an error.
    - PostgreSQL (CloudNativePG): keep the bucket, because the restore reads the old folder in it, and raise the number
      of the folder. For your own applications that is `global.postgresql.revision` in their values files. For Keycloak
      and NetBird on a VPN cluster it is `cloud.disasterRecovery.databaseBackups.revisions` in `general.yaml`, where a
@@ -115,11 +116,29 @@ There are no tested steps for doing it by hand, or for clusters on your own serv
    it.
 5. If `~/.config/clusteraid/<cluster>/kubeconfigs/` exists on your machine, move it away. ClusterAid looks for the old
    cluster with it. Then bootstrap from the same `general.yaml` and `secrets.yaml`.
+
+   On a VPN cluster, first take `netbird.apiKey` out of `secrets.yaml` and keep it for step 7. When bootstrap asks for
+   the key, choose "Skip". With a key, bootstrap ends by closing the public API, and the new NetBird doesn't know the
+   old key or your devices yet, so you couldn't reach the cluster for the next steps.
 6. [Restore the Sealed Secrets keys](../../argocd-helm-charts/sealed-secrets/README.md#restore-the-keys) from the file
    of step 2.
 7. On a VPN cluster, bootstrap made empty databases for Keycloak and NetBird. Replace them with
    [the old ones](../../argocd-helm-charts/cloudnative-pg/readme.md#restore-a-physical-backup). The empty ones have
-   used the new folder, so raise the number once more.
+   used the folder from step 3, so raise the number once more. If the old backups are in `revision-1`:
+   1. In `values-keycloakx.yaml` and `values-netbird.yaml`, set this for the restore:
+
+      ```yaml
+      global:
+        postgresql:
+          revision: 3
+          recover:
+            enabled: true
+            revision: 1
+      ```
+
+   2. In `general.yaml`, set `keycloak` and `netbird` to 3 under `cloud.disasterRecovery.databaseBackups.revisions`.
+   3. When both databases are restored, put `netbird.apiKey` back into `secrets.yaml` and run bootstrap again. It gives
+      NetBird the password of its new database, and then closes the public API.
 8. If you use Velero, put it back first, with a new bucket. Add the old bucket as a second `backupStorageLocation` with
    `accessMode: ReadOnly`. Velero can bring back only volumes whose
    [data is in the bucket](../../argocd-helm-charts/velero/README.md#keep-a-copy-of-the-volumes-in-the-bucket).
