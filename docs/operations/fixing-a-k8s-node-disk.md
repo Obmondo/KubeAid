@@ -1,52 +1,74 @@
-# Procedure to fix a faulty disk in a kubernetes node
+# Replace a failed disk in a Kubernetes node
 
-This guide is written while handling a corrupted NVMe disks in one of our managed kubernetes bare-metal node.
+Use this when one disk of a ZFS mirror fails on a bare-metal node and the server has to go down to change it. The page
+comes from replacing an NVMe disk in a control-plane node with three control-plane nodes and Rook Ceph. Skip the Ceph
+steps if the cluster doesn't run it, and the etcd steps for a worker.
 
-ssh into the node and check:
+The plan is: move the work off the node, have the disk changed, rebuild the mirror, bring the node back.
 
-```shell
-root@<server-name> ~ # zpool status
+## Find the failed disk
+
+On the node:
+
+```console
+# zpool status
   pool: primary
  state: DEGRADED
 status: One or more devices has been removed by the administrator.
- Sufficient replicas exist for the pool to continue functioning in a
- degraded state.
-action: Online the device using zpool online' or replace the device with
- 'zpool replace'.
-  scan: scrub repaired 0B in 00:05:33 with 0 errors on Sun Jun 14 00:29:34 2026
+        Sufficient replicas exist for the pool to continue functioning in a
+        degraded state.
+action: Online the device using 'zpool online' or replace the device with
+        'zpool replace'.
 config:
 
- NAME                                                STATE     READ WRITE CKSUM
- primary                                             DEGRADED     0     0     0
-   mirror-0                                          DEGRADED     0     0     0
-     nvme-SAMSUNG_MZVL2512HCJQ-00B00_SERIAL-NUMBER  ONLINE       0     0     0
-     nvme-SAMSUNG_MZVL2512HCJQ-00B00_SERIAL-NUMBER  REMOVED      0     0     0
+        NAME                                           STATE     READ WRITE CKSUM
+        primary                                        DEGRADED     0     0     0
+          mirror-0                                     DEGRADED     0     0     0
+            nvme-SAMSUNG_MZVL2512HCJQ-00B00_<serial>   ONLINE       0     0     0
+            nvme-SAMSUNG_MZVL2512HCJQ-00B00_<serial>   REMOVED      0     0     0
 ```
 
-Procedure:
+Write down the serial numbers of both the failed and the healthy disk, and what else is on them:
 
-1. Cordon and drain the node, check etcd health, and manage rook ceph if it's running on your node
-2. Fix/Request cloud provider for disk change
-3. After fixes/changes, replace the disk in zpool with newer one or fixed one and unset ceph settings and recheck etcd health
+```sh
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MODEL,SERIAL,MOUNTPOINTS
+cat /proc/mdstat
+```
 
-## Phase 1: Before taking the node down
+> [!WARNING]
+> On Hetzner servers set up by ClusterAid, one disk can hold three things: the operating system on software RAID
+> (partitions 1 to 3), the ZFS pool (partition 5) and a Ceph OSD (partition 6). This page only rebuilds the ZFS mirror.
+> On such a disk, never give the whole disk to `zpool replace`. Follow
+> [Hetzner's guide](https://docs.hetzner.com/robot/dedicated-server/raid/exchanging-hard-disks-in-a-software-raid/)
+> for the partition table, the RAID and the boot loader first, and then use partition 5. We have no tested steps for
+> the Ceph partition.
 
-### 1. Check etcd health (all members)
+## What you need
+
+- SSH access to the node, and the provider's console in case it doesn't boot
+- `kubectl` access that doesn't run through this node
+- every other control-plane node healthy. With one of three down, etcd still works, but it can't lose another
+- recent [backups](./backup-restore.md) of the volumes on the ZFS pool. Until the mirror is rebuilt, there is only one
+  copy of them
+
+## Phase 1: take the node down
+
+### 1. Check etcd
 
 ```sh
 kubectl -n kube-system get pods -l component=etcd -o wide
 
 kubectl -n kube-system exec etcd-<healthy-node> -- etcdctl \
+  --endpoints=https://127.0.0.1:2379 \
   --cacert=/etc/kubernetes/pki/etcd/ca.crt \
   --cert=/etc/kubernetes/pki/etcd/server.crt \
   --key=/etc/kubernetes/pki/etcd/server.key \
   endpoint health --cluster
 ```
 
-Please note: With one control plane node down in a 3 control plane node cluster, etcd runs 2/3, quorum holds but
-there is zero fault tolerance, so all members must be healthy before you start.
+Stop here if any member isn't healthy.
 
-### 2. Check Ceph health and OSD layout (If installed & running on the node)
+### 2. Check Ceph
 
 ```sh
 kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
@@ -54,141 +76,128 @@ kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph health detail
 kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd tree
 ```
 
-You need HEALTH_OK (or an understood warning), and you need to know which OSDs / mons / MDS live on the node,
-pools must be able to tolerate losing that host for some time
+You want `HEALTH_OK`, or a warning you understand. Note which OSDs, monitors and metadata servers run on the node. The
+pools must be able to lose the whole host.
 
-### 3. Set the Ceph noout flag (If installed & running on the node)
+### 3. Stop automatic repair
 
-Ref - <https://docs.ceph.com/en/latest/rados/troubleshooting/troubleshooting-osd/#stopping-without-rebalancing>
+Cluster API replaces a node that stays `NotReady`, and on bare metal that reinstalls the server. Pause its health
+checks:
+
+```sh
+kubectl -n capi-cluster annotate mhc --all cluster.x-k8s.io/paused=
+```
+
+Keep Ceph from [rebalancing](https://docs.ceph.com/en/latest/rados/troubleshooting/troubleshooting-osd/#stopping-without-rebalancing)
+while the OSDs are away:
 
 ```sh
 kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd set noout
 ```
 
-Ceph usually tries to rebalance OSDs if it detects some OSDs are down and since this entire work is intentional,
-we should disable rebalancing temporarily
-
-### 4. Confirm rook won't auto-remove the OSDs (If installed & running on the node)
-
-This step is a safety measure, so ceph do not go rogue while the node is down
+And check that Rook doesn't remove them. This must print `false` or nothing:
 
 ```sh
 kubectl -n rook-ceph get cephcluster -o jsonpath='{.items[0].spec.removeOSDsIfOutAndSafeToRemove}'
-# must be false or empty
 ```
 
-### 5. dry-run drain for verification
+### 4. Drain the node
+
+`--delete-emptydir-data` deletes the `emptyDir` data of the pods on the node. See what would be evicted, then drain:
 
 ```sh
-kubectl drain node-name \
-  --ignore-daemonsets \
-  --delete-emptydir-data \
-  --grace-period=120 \
-  --timeout=10m \
-  --dry-run=client
+kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data --dry-run=server
+kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data --grace-period=120 --timeout=10m
 ```
 
-Please also take care of any ```PodDisruptionBudget``` related blocks.
+DaemonSet pods and static pods (etcd, the API server) stay, which is expected. If a PodDisruptionBudget blocks the
+drain, see the [notes for PostgreSQL](../getting-started/basic-operations.md#per-node). Pods with volumes on the ZFS pool
+stay `Pending` until the node is back.
 
-### 6. Cordon and Drain after verification
+To go back at this point, run `kubectl uncordon <node-name>` and undo step 3.
+
+### 5. Shut the server down
 
 ```sh
-kubectl drain node-name \
-  --ignore-daemonsets \
-  --delete-emptydir-data \
-  --grace-period=120 \
-  --timeout=10m
+ssh root@<node-ip> systemctl poweroff
 ```
 
-It evicts all regular workloads so they reschedule elsewhere; DaemonSets and static pods (etcd, apiserver) remain,
-which is expected.
+The node becomes `NotReady,SchedulingDisabled`. etcd has one member less, and Ceph shows the node's OSDs as down, with
+`noout` set and placement groups degraded but `active`. It stays like this until the node is back, so silence the
+alerts for the node and Ceph.
 
-### 7. Confirm the planned degraded state
+Until then, don't reboot another control-plane node, don't restart other OSDs and don't change the Ceph configuration.
+
+## Phase 2: change the disk
+
+Give the provider the serial number of the failed disk, and of the disk that must stay.
+
+When the server is reachable again:
+
+### 1. Find the new disk by its serial number
 
 ```sh
-kubectl get nodes            # NODE = NotReady,SchedulingDisabled
-# etcd: 2/3 healthy (step 1 command)
-# ceph: 2 osds down, noout set, PGs degraded but all active
+lsblk -o NAME,SIZE,MODEL,SERIAL
 ```
 
-This is the expected state for the whole window, so alerts are expected to come up.
+`/dev/nvme0n1` and `/dev/nvme1n1` can swap names between boots, so don't trust them. The healthy disk has partitions,
+the new one should be blank.
 
-### Rules during the maintenance window
+### 2. Wipe the new disk
 
-- Do NOT touch the other control plane nodes (etcd has zero fault tolerance).
-- Do NOT restart other OSDs or change Ceph config (PGs have no spare copies).
-- Silence Ceph/node alerts for the window.
-
----
-
-## Phase 2: Get the disk changed via cloud provider
-
-### 1. Identify the disks by serial, never by device name
-
-```sh
-lsblk -o NAME,MODEL,SERIAL
-```
-
-`/dev/nvme0n1` vs `nvme1n1` can swap between boots, serials never lie. The surviving disk has ZFS partitions;
-the new one is blank.
-
-### 2. Wipe the new disk to make sure no residue are present
+> [!CAUTION]
+> These commands erase the disk, and the other disk holds the only copy of the data. Compare the serial number again
+> right before you run them.
 
 ```sh
 wipefs -a /dev/<new-disk>
 blkdiscard -f /dev/<new-disk>
 ```
 
-It clears any leftover signatures from burn-in/refurb and TRIMs the SSD to a factory-clean state, double-check
-the serial before running.
+They remove leftovers from an earlier use of the disk. If the server is in a rescue system, reboot into the normal
+operating system afterwards.
 
-### 3. Reboot into the normal OS and Replace the dead ZFS mirror member (on the node)
+### 3. Rebuild the mirror
 
 ```sh
 zpool status <pool>
 ls -l /dev/disk/by-id/ | grep <new-serial>
 
-zpool replace <pool> \
-  <old-disk-by-id-name> \
-  /dev/disk/by-id/<new-disk-by-id-name>
+zpool replace <pool> <old-disk-as-shown-by-zpool-status> /dev/disk/by-id/<new-disk-or-partition>
 
-zpool status -v <pool>    # use this command to keep monitoring the progress
+zpool status -v <pool>
 ```
 
-### 4. Verify etcd is back to 3/3
+The rebuild (`resilver`) runs in the background. Repeat the last command until the pool is `ONLINE` without errors.
 
-```sh
-# same endpoint health --cluster command as Phase 1 step 1
-```
+## Phase 3: bring the node back
 
-### 5. Uncordon the node
+1. Check that etcd has all its members again, with the command from [Check etcd](#1-check-etcd).
+2. Let pods run on the node:
 
-```sh
-kubectl uncordon $NODE
-```
+   ```sh
+   kubectl uncordon <node-name>
+   ```
 
-### 6. Watch Ceph recover (if ceph installed on the node)
+3. Wait for Ceph. All OSDs should be `up` and all placement groups `active+clean`. This can take three to four hours.
 
-```sh
-kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
-# wait for: 8/8 osds up, all PGs active+clean, 0% degraded
-```
+   ```sh
+   kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
+   ```
 
-### 7. Unset noout, only after all PGs are active+clean (if ceph installed on the node)
+4. Only then unset `noout`, and turn the health checks on again when every Machine is ready:
 
-Please make sure ```ceph status``` goes back to 0% degradation. it may take 3 to 4 hours sometimes so you need to wait
+   ```sh
+   kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd unset noout
+   kubectl -n capi-cluster get machines
+   kubectl -n capi-cluster annotate mhc --all cluster.x-k8s.io/paused-
+   ```
 
-```sh
-kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd unset noout
-```
+5. Check everything once more, and remove the alert silences:
 
-### 8. Final verification
-
-Confirm every layer. nodes, Ceph, ZFS, workloads is fully back before you close the ticket.
-
-```sh
-kubectl get nodes                                    # all Ready, none SchedulingDisabled
-kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status    # HEALTH_OK
-zpool status <pool>                                  # ONLINE, 0 errors
-kubectl get pods -A | grep -vE 'Running|Completed'   # nothing stuck
-```
+   ```sh
+   kubectl get nodes                                                 # all Ready, none SchedulingDisabled
+   kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status   # HEALTH_OK
+   ssh root@<node-ip> zpool status                                   # ONLINE, no errors
+   kubectl get pods -A --field-selector status.phase!=Running,status.phase!=Succeeded   # nothing stuck
+   ```

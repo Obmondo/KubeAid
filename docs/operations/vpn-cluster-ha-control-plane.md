@@ -1,12 +1,20 @@
-# Making a KubeAid VPN cluster highly available with zero downtime (1 → 3 control-plane nodes)
-
-> **Cost:** use ARM nodes (Hetzner's `cax` line); cost-wise they're very cheap. Three cax21 (4 vCPU, 8 GB each) cost
-> less than the single cpx32 did. The 3-node setup also uses one Floating IP and one load balancer, about €10 a month
-> together (Hetzner prices, October 2026). Check first that every image the cluster runs has an arm64 build; most
-> already have one, so images weren't an issue.
+# Make a VPN cluster highly available: from one to three control-plane nodes
 
 This is how we moved a KubeAid VPN cluster (NetBird and Keycloak) from one control-plane node to three on Hetzner
-Cloud, with Cluster API. In our case, one cpx32 (amd64) became three cax21 (arm64).
+Cloud, with Cluster API. In our case, one cpx32 (amd64) became three cax21 (arm64), and
+logins and the VPN kept working during the move.
+
+Use it when the VPN cluster has one control-plane node and you want it to survive the loss of a node. You need
+`kubectl`, `clusterctl` and `hcloud`, write access to kubeaid-config, access to the Hetzner Cloud project and to the
+DNS zone.
+
+Three cax21 (4 vCPU, 8 GB each) cost less than the single cpx32 did. The setup also uses one Floating IP and one load
+balancer, about €10 a month together (Hetzner prices, October 2026). If you change to ARM too, check first that every
+image the cluster runs has an arm64 build.
+
+> [!WARNING]
+> The old node, with the only copy of etcd on it, gets replaced. Don't skip the backups in step 1 or the delete
+> protection in step 3, and don't sync the `capi-cluster` app before step 5.
 
 ![The VPN cluster after the move](../images/vpn-cluster-ha-after-the-move.svg)
 
@@ -14,9 +22,9 @@ Cloud, with Cluster API. In our case, one cpx32 (amd64) became three cax21 (arm6
 
 Everything except STUN/TURN works over the private network:
 
-- **Web and relay:** Traefik's load balancer reaches the nodes over the private network.
-- **API and kubectl:** the private API load balancer, plus kubectl over the NetBird mesh.
-- **A node failing:** Cluster API replaces it. The replacement comes up without the control-plane taint; see
+- Web and relay: Traefik's load balancer reaches the nodes over the private network.
+- API and kubectl: the private API load balancer, plus kubectl over the NetBird mesh.
+- A node fails: Cluster API replaces it. The replacement comes up without the control-plane taint; see
   [Taints](#6-taints).
 
 STUN/TURN is the only thing that needs a public IP. The nodes get a public network as well, and STUN/TURN moves to a
@@ -26,14 +34,15 @@ Floating IP that hcloud-fip-controller keeps on a healthy node; see [step 2](#2-
 ## 1. Back up everything
 
 1. Check that all backups are running, especially Keycloak's and NetBird's.
-2. Export the Keycloak realm from the UI as well: **Realm settings → Action → Partial export**, with groups, roles and
-   clients included.
-3. Trigger the database backups once more by hand, and check that both dumps reach the bucket:
+2. Export the Keycloak realm from the UI as well: **Realm settings > Action > Partial export**, with groups,
+   roles and clients included. The export has no users and masks the secrets, so it doesn't replace the database backup.
+3. Trigger the database backups once more by hand, and check that both dumps reach the bucket. The CronJobs are called
+   `netbird-pgsql-logical-backup` and `keycloak-pgsql-logical-backup`, if `logicalbackup` is on for both databases:
 
    ```sh
-   kubectl get cronjobs -n netbird; kubectl get cronjobs -n keycloakx
-   kubectl -n netbird create job --from=cronjob/<backup-cronjob> pre-cp-move
-   kubectl -n keycloakx create job --from=cronjob/<backup-cronjob> pre-cp-move
+   kubectl -n netbird create job --from=cronjob/netbird-pgsql-logical-backup pre-cp-move
+   kubectl -n keycloakx create job --from=cronjob/keycloak-pgsql-logical-backup pre-cp-move
+   kubectl get jobs -n netbird; kubectl get jobs -n keycloakx
    ```
 
 4. Back up the Sealed Secrets keys. Without them, nothing in `sealed-secrets/` can be decrypted on a rebuilt cluster.
@@ -69,7 +78,8 @@ Floating IP that hcloud-fip-controller keeps on a healthy node; see [step 2](#2-
 Check every app's diff in Argo CD first: everything has to be in git before the move. Then raise these PRs:
 
 1. Update the cluster to the latest KubeAid release.
-2. Run Coturn as a DaemonSet instead of a Deployment.
+2. Run Coturn as a DaemonSet. That is the default in current KubeAid releases, so only check that your values don't
+   change it.
 3. The control-plane change in `values-capi-cluster.yaml`: the new machine type, `replicas: 3`, and the SSH keys of
    everyone who needs to reach the nodes, under `global.additionalUsers`. Nodes only get these users when they're
    created, so the keys have to be in this PR; adding them later starts another roll.
@@ -131,15 +141,18 @@ kubectl -n capi-cluster get kubeadmcontrolplanes $CLUSTER-control-plane -o jsonp
 kubectl -n capi-cluster patch clusters.cluster.x-k8s.io $CLUSTER --type merge -p '{"spec":{"paused":false}}'
 kubectl -n capi-cluster get machines -w
 
-# only if no new machine appears
+# in another terminal, and only if no new machine appears
 clusterctl alpha rollout restart kubeadmcontrolplane/$CLUSTER-control-plane -n capi-cluster
 ```
+
+Until you unpause, nothing has been replaced and you can still go back: revert the change in kubeaid-config, delete the
+template again and sync `capi-cluster`, then unpause. After that, the way back is the backups from step 1.
 
 ## 6. Taints
 
 Control-plane nodes usually come up with the `NoSchedule` taint. KubeAid's template now leaves it off on a VPN
-cluster that only has control-plane nodes. If a node comes up tainted anyway, remove the taint as it joins, and tell
-management so the template gets fixed:
+cluster that only has control-plane nodes. If a node comes up tainted anyway, remove the taint as it joins, and
+[open an issue](https://github.com/Obmondo/KubeAid/issues) so the template gets fixed:
 
 ```sh
 kubectl taint node <node> node-role.kubernetes.io/control-plane:NoSchedule-
@@ -193,3 +206,13 @@ Once the new nodes are healthy:
    ```
 
 5. Sync `kube-prometheus`, so the alerts are back.
+6. Check the result:
+
+   ```sh
+   kubectl get nodes
+   kubectl -n kube-system get pods -l component=etcd
+   kubectl get clusters.postgresql.cnpg.io -A
+   ```
+
+   You should see three `Ready` control-plane nodes, three running etcd pods and two healthy databases. Then log in to
+   Keycloak and connect a NetBird client from outside the network, once directly and once through TURN.
