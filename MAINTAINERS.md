@@ -8,5 +8,5 @@ In alphabetical order. [GOVERNANCE.md](GOVERNANCE.md) says what maintainers do a
 | Ashish Jaiswal | [@ashish1099](https://github.com/ashish1099) | Obmondo |
 | Klavs Klavsen | [@KlavsKlavsen](https://github.com/KlavsKlavsen) | Obmondo |
 | Rishi Mondal | [@MAVRICK-1](https://github.com/MAVRICK-1) | Obmondo |
-| Shivam | [@btwshivam](https://github.com/btwshivam) | Obmondo |
+| Shivam Kumar | [@btwshivam](https://github.com/btwshivam) | Obmondo |
 | Shubham Singh | [@1Shubham7](https://github.com/1Shubham7) | Obmondo |
