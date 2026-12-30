@@ -149,7 +149,7 @@ storage driver.
 
 On a server with more disks, ClusterAid partitions the others in the same way, but Ceph leaves them empty. To use them,
 widen the filter in `argocd-apps/values-rook-ceph.yaml` and sync `rook-ceph`. This one takes four of each. Another
-`cluster bootstrap` writes the file again, so put your filter back in its pull request.
+`cluster bootstrap` writes the file again, so put your filter back after it.
 
 ```yaml
 rook-ceph-cluster:

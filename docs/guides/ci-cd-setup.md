@@ -54,6 +54,8 @@ Then open the pull request with your Git host's tool, if the branch doesn't have
   cluster's `kube-prometheus` Application, and a shallow clone doesn't have it.
 - `git push --force` replaces the branch of an earlier run that isn't merged yet. Don't commit to that branch by hand,
   because the next run removes your commit.
+- If the job says `Nothing changed` and an older pull request from this branch is still open, close it. The default
+  branch already has the right manifests, and merging the old pull request would change them.
 - Don't use the script's `--commit` option in CI. It asks a question at the end.
 - Give the job the smallest credentials that work: write access to the kubeaid-config repository only. In GitHub
   Actions the built-in `GITHUB_TOKEN` is enough for a workflow in that same repository. Turn on **Settings > Actions >

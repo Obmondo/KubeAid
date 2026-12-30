@@ -195,8 +195,10 @@ while the tenant still has local hub accounts.
 
 After a brokered login the user is added to the organization automatically, but
 only when the email domain the tenant returned matches one of the organization's
-domains (Keycloak calls this the domain gate). If the organization has a domain, a user
-with an address from another domain can't log in through its provider.
+domains (Keycloak calls this the domain gate). Don't rely on the domain to keep people
+out. A login link with `kc_idp_hint` still lets in a user from another domain, who then
+isn't a member of the organization. Who can log in is decided by who has an account in
+the tenant realm.
 
 Shared mailbox domains such as `gmail.com` can't be routed. If a tenant's staff use
 personal addresses, don't create an organization for it. Give them a login link to the
@@ -312,7 +314,6 @@ REST API. Let the script check whether each object exists before it creates it, 
   and [managing organizations](https://www.keycloak.org/docs/latest/server_admin/#_managing_organizations)
   (26.8: domain routing replaces the per-provider email-domain setting).
 - Keycloak Admin REST API, [OrganizationDomainRepresentation and identity-provider link endpoints](https://www.keycloak.org/docs-api/latest/rest-api/index.html).
-- Keycloak forum, [federated identity from another realm of the same server](https://forum.keycloak.org/t/federated-identity-from-another-realm-of-the-same-server/5660).
 - Mattermost server, [GitLab OAuth provider source](https://github.com/mattermost/mattermost/blob/master/server/channels/app/oauthproviders/gitlab/gitlab.go)
   and [GitLab SSO docs](https://docs.mattermost.com/administration-guide/onboard/sso-gitlab.html).
 - Ashish Jaiswal, [How to make Mattermost Team Edition work with Keycloak 20 and above](https://ashish1099.me/posts/mattermost-team-edition-keycloak-openid-scope-catch22/)

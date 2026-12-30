@@ -82,7 +82,7 @@ ciso-assistant:
 To test it, [add a user](../../docs/guides/ciso-assistant.md#add-people) and look for the email. Errors are in the log:
 
 ```sh
-kubectl logs -n ciso-assistant deploy/ciso-assistant-backend -c backend | grep -i smtp
+kubectl logs -n ciso-assistant deploy/ciso-assistant-backend -c backend | grep -iE 'mail|smtp'
 ```
 
 ## Create the first administrator

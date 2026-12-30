@@ -135,7 +135,7 @@ little: if the node fails, the database can start on another node with the same 
 
 That is not instant. If a node dies without warning, the database Pod stays `Terminating` and keeps its volume until the
 node is back or replaced. Cluster API replaces HCloud workers that are `NotReady` for 3 minutes. It doesn't replace
-dedicated servers that are workers, and there the database is down until you
+workers on dedicated servers or on self-managed AWS and Azure. There the database is down until you
 [mark the node as out of service](#a-database-doesnt-start-after-a-node-failure). Run a second instance if you can't
 accept that. A second instance also makes sense if you need it to spread many read queries. None of our own workloads is
 large enough for that.
@@ -224,9 +224,9 @@ The full message is `node(s) exceed max volume count`: every node that fits has 
 If its volume is on a local disk, the Pod can only run on the node that has the disk. Bring the node back, or restore
 the database from a [backup](./operations/backup-restore.md). To avoid it, run two or more instances on local disks.
 
-If the volume can move, the failed node still holds it. The old Pod stays `Terminating`, and a new one shows
-`Multi-Attach error` in `kubectl describe pod`. That doesn't end by itself while the node is down. If the node won't be
-back soon, mark it as out of service:
+If the volume can move, the failed node still holds it. The old Pod stays `Terminating`. For a StatefulSet or a
+PostgreSQL cluster no new Pod starts. A Deployment starts one, but `kubectl describe pod` shows `Multi-Attach error` for
+it. That doesn't end by itself while the node is down. If the node won't be back soon, mark it as out of service:
 
 > [!CAUTION]
 > Switch the server off first, in the provider's console, and check that it is off. If the old database still runs, two

@@ -146,6 +146,7 @@ git log --oneline upstream/master..backup-$(date +%F)
 
 git reset --hard upstream/master
 git push --force-with-lease origin master
+git push origin --tags
 ```
 
 ## Node disk full or degraded
