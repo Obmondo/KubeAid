@@ -107,6 +107,9 @@ Choose a worker type that is sold in your region before you bootstrap. See
 `hel1` and three to six workers. A NAT gateway server and a load
 balancer for the Kubernetes API come on top.
 
+Hetzner's Arm types (`cax`) can be sold out. Check that `hcloud server-type describe cax21` says `Available: yes` for
+your region. If not, set `cloud.hetzner.controlPlane.hcloud.machineType` to an x86 type too, for example `cpx32`.
+
 An HCloud server can have at most
 [16 volumes](https://docs.hetzner.com/cloud/volumes/faq/). A node with many small databases can run out of volumes while
 it has CPU and memory left, and new pods then stay `Pending`.
@@ -114,11 +117,15 @@ it has CPU and memory left, and new pods then stay `Pending`.
 #### VPN clusters
 
 An HCloud cluster can run NetBird and Keycloak, so that people and other clusters reach your Kubernetes APIs through a
-VPN. Choose a new VPN cluster in `config generate`. With three control-plane nodes, bootstrap turns off the
-public address of the API once you enter the NetBird API key. With one node, the API stays on the node's public IP.
-See the
-[VPN cluster architecture](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-hcloud-vpn-cluster.md),
-and [HA control plane](../operations/vpn-cluster-ha-control-plane.md) to grow one from one control-plane node to three.
+VPN. Choose a new VPN cluster in `config generate`. It needs a ClusterAid release newer than `v0.35.0`, and KubeAid
+`42.0.0` or newer in `forkURLs.kubeaid.version`.
+
+Choose three control-plane nodes if the VPN must survive a lost server. Bootstrap then turns off the public address of
+the API once you enter the NetBird API key. A cluster with a single node has no load balancer: the API stays on the
+node's public IP. You can't add the load balancer and the private network later, so such a cluster can't grow to three
+control-plane nodes. If yours has one control-plane node and a load balancer for the API, see
+[HA control plane](../operations/vpn-cluster-ha-control-plane.md). How the parts fit together is in the
+[VPN cluster architecture](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-hcloud-vpn-cluster.md).
 
 ### Bare metal mode
 
@@ -131,7 +138,7 @@ Every server needs at least two disks. ClusterAid scans them, shows a plan and w
 | --- | --- | --- |
 | Operating system, mirrored | The two fastest | 80 GB each |
 | ZFS pool for containerd, logs and local volumes, mirrored | Two, often the same ones | 220 GB each |
-| Ceph | What is left on every disk | |
+| Ceph | What is left on `sda`, `sdb`, `nvme0n1` and `nvme1n1` | |
 
 On a server with a 5 Gbit/s network card or faster, ZFS goes on the slowest two disks, so that Ceph gets the fast ones.
 [Bare-metal provisioning](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/bare-metal-provisioning.md)
@@ -140,10 +147,36 @@ has the full rules.
 Rook Ceph is only installed with three or more dedicated workers. With fewer there is no StorageClass until you add a
 storage driver.
 
-A disk that holds an LVM volume or an old RAID stops the install. From the rescue system, `wipefs -fa <partition>`
-removes the signatures from one partition. `cloud.hetzner.bareMetal.wipeDisks: true` erases every disk on every server
-of the cluster instead. Set it back to `false` after the first install: a later reinstall would erase the Ceph and ZFS
-data.
+On a server with more disks, ClusterAid partitions the others in the same way, but Ceph leaves them empty. To use them,
+widen the filter in `argocd-apps/values-rook-ceph.yaml` and sync `rook-ceph`. This one takes four of each. Another
+`cluster bootstrap` writes the file again, so put your filter back in its pull request.
+
+```yaml
+rook-ceph-cluster:
+  cephClusterSpec:
+    storage:
+      deviceFilter: "^(sd[a-d]6|nvme[0-3]n1p6)$"
+```
+
+Old data can stop the install with a permanent error: an LVM volume on a disk for the operating system, a Linux system
+on another disk, or a RAID over both kinds. The error names the disk. The server is in the rescue system then. If you
+want nothing from that disk, log in and remove the signatures from the partition:
+
+```bash
+vgchange -an
+mdadm --stop --scan
+wipefs -a /dev/<partition>
+```
+
+Then clear the error, and the install is tried again. During a bootstrap, use the
+[kubeconfig of the management cluster](../guides/hetzner/hetzner-hardware-failures.md#accepting-a-disk-you-have-judged-healthy):
+
+```bash
+kubectl -n capi-cluster annotate hetznerbaremetalhost <server-id> capi.syself.com/permanent-error-
+```
+
+`cloud.hetzner.bareMetal.wipeDisks: true` erases every disk on every server of the cluster instead. Set it back to
+`false` after the first install: a later reinstall would erase the Ceph and ZFS data.
 
 Some used servers fail the disk check. [Hardware failures](../guides/hetzner/hetzner-hardware-failures.md) explains what
 to do.

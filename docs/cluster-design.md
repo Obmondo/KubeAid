@@ -77,8 +77,9 @@ can run. EKS and AKS don't show you their control plane nodes.
 
 ### Arm servers
 
-We use small Arm servers for the control plane. They are cheaper than x86 servers of the same size and fast enough for
-it. ClusterAid suggests Arm types for the control plane on AWS and Hetzner Cloud.
+We use small Arm servers for the control plane. They are fast enough for it, and ClusterAid suggests Arm types for the
+control plane on AWS and Hetzner Cloud. Compare the price with x86 servers of the same size, and check that your region
+has the type in stock.
 
 Workers can be x86. DaemonSets such as Cilium run on both kinds of node, so their images must exist for both. Check your
 own images before you use Arm for workers.
@@ -126,15 +127,18 @@ Replicate the data in one place, either in the storage or in the database.
 
 | Storage | PostgreSQL instances | If a node fails |
 | ------- | -------------------- | --------------- |
-| Hetzner, AWS EBS and Azure volumes, Ceph | 1 | The volume moves to another node, and the database starts there |
+| Hetzner, AWS EBS and Azure volumes, Ceph | 1 | The database can start on another node with the same volume, but not at once |
 | Local disks | 2 or more | A replica on another node takes over |
 
 With a cloud volume or Ceph, a second instance uses another volume slot and as much CPU and memory again, and gives you
-little: if the node fails, Kubernetes starts the database on another node with the same volume.
+little: if the node fails, the database can start on another node with the same volume.
 
-That is not instant. A node that dies without warning keeps its volume until Kubernetes gives up on it, which takes
-several minutes, and the database is down until then. Run a second instance if you can't accept that. A second instance
-also makes sense if you need it to spread many read queries. None of our own workloads is large enough for that.
+That is not instant. If a node dies without warning, the database Pod stays `Terminating` and keeps its volume until the
+node is back or replaced. Cluster API replaces HCloud workers that are `NotReady` for 3 minutes. It doesn't replace
+dedicated servers that are workers, and there the database is down until you
+[mark the node as out of service](#a-database-doesnt-start-after-a-node-failure). Run a second instance if you can't
+accept that. A second instance also makes sense if you need it to spread many read queries. None of our own workloads is
+large enough for that.
 
 With local disks the database has to keep the copy itself. Use two or more instances on different nodes.
 
@@ -220,6 +224,24 @@ The full message is `node(s) exceed max volume count`: every node that fits has 
 If its volume is on a local disk, the Pod can only run on the node that has the disk. Bring the node back, or restore
 the database from a [backup](./operations/backup-restore.md). To avoid it, run two or more instances on local disks.
 
-If the volume can move, look for `Multi-Attach error` in `kubectl describe pod`. The volume is still attached to the
-failed node. Kubernetes frees it after some minutes. If you are sure that the node is off, you can speed that up with the
-[out-of-service taint](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/#non-graceful-node-shutdown).
+If the volume can move, the failed node still holds it. The old Pod stays `Terminating`, and a new one shows
+`Multi-Attach error` in `kubectl describe pod`. That doesn't end by itself while the node is down. If the node won't be
+back soon, mark it as out of service:
+
+> [!CAUTION]
+> Switch the server off first, in the provider's console, and check that it is off. If the old database still runs, two
+> servers write to the same volume and destroy the data.
+
+```bash
+kubectl taint nodes <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute
+```
+
+Kubernetes then deletes the Pods of that node and frees their volumes, and the database starts on another node. Remove
+the taint only after the server has started again:
+
+```bash
+kubectl taint nodes <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute-
+```
+
+See [Non-graceful node shutdown](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/#non-graceful-node-shutdown)
+in the Kubernetes documentation.
