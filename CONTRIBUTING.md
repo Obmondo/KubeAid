@@ -212,6 +212,6 @@ A maintainer reviews the pull request; see [MAINTAINERS.md](MAINTAINERS.md) and 
 changes reach users with the next [KubeAid release](https://github.com/Obmondo/KubeAid/releases), usually within a
 week or two. Maintainers cut it with the [release procedure](./docs/maintainers/release.md).
 
-Stuck, or not sure where something belongs? Ask in `#kubeaid` on the
+Stuck, or not sure where something belongs? Ask in `#clusteraid` on the
 [CNCF Slack](https://cloud-native.slack.com/archives/C0BLNEHJY8K), after getting an invite at
 [slack.cncf.io](https://slack.cncf.io/).
