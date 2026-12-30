@@ -50,6 +50,10 @@ A cluster stays on one KubeAid release until you move it. If you run a mirror, b
 > [!CAUTION]
 > Syncing `capi-cluster` with a new KubeAid version always replaces every control-plane machine, one after another. On
 > Hetzner bare metal and BYOH it reinstalls those servers. EKS and AKS are not affected.
+>
+> On a Hetzner cluster with one node and no load balancer, the new server has another public IP. Lower the TTL of the
+> API's DNS record beforehand, and point it to the new server as soon as the new node is `Ready`. Not earlier: the node
+> joins through the old address.
 
 1. Read the notes of every [release](https://github.com/Obmondo/KubeAid/releases) between yours and the new one.
 2. Set the new tag on the apps with the commands in
@@ -85,7 +89,8 @@ This is about the Kubernetes version. How you change it depends on the platform:
 
 | Platform | How |
 | --- | --- |
-| AWS and Azure, self-managed | `clusteraid cluster upgrade`, with a release newer than v0.35.0. See [the ClusterAid guide][cloud] |
+| AWS, self-managed | `clusteraid cluster upgrade` for the control plane, with a release newer than v0.35.0. Then the [workers in Git](#workers-on-self-managed-aws) |
+| Azure, self-managed | `clusteraid cluster upgrade`, with a release newer than v0.35.0. See [the ClusterAid guide][cloud] |
 | EKS and AKS | [In Git](#eks-and-aks) |
 | Hetzner | `clusteraid cluster upgrade`. In progress: try it on a test cluster first |
 | Hetzner bare metal | Prepare storage first, see [this guide](../operations/hetzner-bare-metal-k8s-upgrade.md) |
@@ -112,8 +117,9 @@ This is about the Kubernetes version. How you change it depends on the platform:
 
 > [!WARNING]
 > It starts without asking. On Cluster API clusters it replaces machines, it doesn't upgrade them in place, so
-> anything stored only on a node's disk is lost. On AWS, Azure and Hetzner, every run replaces all of them again, even
-> at the same version. On Hetzner, workers on dedicated servers are not upgraded.
+> anything stored only on a node's disk is lost. On AWS, Azure and Hetzner, every run replaces them again, even at the
+> same version. Workers on self-managed AWS and on Hetzner dedicated servers are not upgraded. On a Hetzner cluster with
+> one node, [the API's DNS record](#update-kubeaid) has to follow the new server.
 
 Set `cluster.k8sVersion` in `general.yaml`. On AWS, first build
 [machine images](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#machine-images) for that version, and
@@ -123,6 +129,23 @@ set `ami.id` for the control plane and each node group. Then:
 clusteraid config check
 clusteraid cluster upgrade
 ```
+
+### Workers on self-managed AWS
+
+On self-managed AWS the command upgrades the control plane, and stops with an error at the first node group, after 30
+minutes. Upgrade the workers in Git right after that. Until then, a new worker can get the control plane's image.
+
+1. In `k8s/<cluster>/argocd-apps/values-capi-cluster.yaml`, set `ami.id` of each group under `aws.nodeGroups` to the new
+   image for its machine type, and merge. The command has put the control plane's image there. By default that is an Arm
+   image, and the workers are x86.
+2. Delete the machine template of each group, because it can't be changed in place:
+
+   ```bash
+   kubectl delete awsmachinetemplates -n capi-cluster <cluster>-<group>
+   ```
+
+3. Read the diff of the `capi-cluster` app and sync it. That creates the templates again, and Cluster API replaces the
+   workers.
 
 ### EKS and AKS
 

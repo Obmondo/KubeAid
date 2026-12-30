@@ -58,7 +58,7 @@ kubectl -n argocd get applications
 
 | Platform | Control plane | Scales nodes automatically | `clusteraid cluster upgrade` |
 | --- | --- | --- | --- |
-| AWS | EC2 instances | Yes | Yes, with a release newer than v0.35.0 |
+| AWS | EC2 instances | Yes | Control plane, with a release newer than v0.35.0. [Workers in Git](./basic-operations.md#workers-on-self-managed-aws) |
 | AWS EKS | Managed by AWS | Yes | No, [change it in Git](./basic-operations.md#eks-and-aks) |
 | Azure | Virtual machines | Yes | Yes, with a release newer than v0.35.0 |
 | Azure AKS | Managed by Azure | Yes, by AKS | No, [change it in Git](./basic-operations.md#eks-and-aks) |
