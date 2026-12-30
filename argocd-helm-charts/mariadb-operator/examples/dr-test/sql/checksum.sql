@@ -18,7 +18,16 @@ SELECT 'schema', t.table_schema, t.table_name, MD5(CONCAT_WS('#',
                                                IFNULL(k.referenced_column_name, '~'))
                                      ORDER BY k.constraint_name, k.ordinal_position SEPARATOR ','), '~')
             FROM information_schema.key_column_usage k
-           WHERE k.table_schema = t.table_schema AND k.table_name = t.table_name)))
+           WHERE k.table_schema = t.table_schema AND k.table_name = t.table_name),
+         (SELECT IFNULL(GROUP_CONCAT(CONCAT_WS(':', r.constraint_name, r.unique_constraint_name, r.match_option, r.update_rule,
+                                               r.delete_rule, r.referenced_table_name)
+                                     ORDER BY r.constraint_name SEPARATOR ','), '~')
+            FROM information_schema.referential_constraints r
+           WHERE r.constraint_schema = t.table_schema AND r.table_name = t.table_name),
+         (SELECT IFNULL(GROUP_CONCAT(CONCAT_WS(':', cc.constraint_name, cc.level, cc.check_clause)
+                                     ORDER BY cc.constraint_name SEPARATOR ','), '~')
+            FROM information_schema.check_constraints cc
+           WHERE cc.constraint_schema = t.table_schema AND cc.table_name = t.table_name)))
   FROM information_schema.tables t
  WHERE t.table_schema IN (__DBS__) AND t.table_type = 'BASE TABLE'
  ORDER BY 2, 3;
