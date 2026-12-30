@@ -32,7 +32,12 @@ source of each Application, your kubeaid-config, stays on `HEAD`.
 The loop leaves out `kube-prometheus`, which is a build and not a chart, and the version in `values-capi-cluster.yaml`.
 [Update KubeAid](../getting-started/basic-operations.md#update-kubeaid) has the steps for both.
 
-Open a pull request with the change. After it's merged, sync `root` and then the applications.
+> [!CAUTION]
+> A new version in `values-capi-cluster.yaml` always replaces every control-plane machine when you sync `capi-cluster`.
+> On Hetzner bare metal it reinstalls those servers, so prepare them as in
+> [Upgrade Kubernetes on Hetzner bare metal](./hetzner-bare-metal-k8s-upgrade.md#before-the-upgrade) first.
+
+Open a pull request with the change. After it's merged, sync `root`, then the applications, and `capi-cluster` last.
 
 ClusterAid users: set `forkURLs.kubeaid.version` in `general.yaml` to the same tag, so that ClusterAid works with the
 version the cluster runs.

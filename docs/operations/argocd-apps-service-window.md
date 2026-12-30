@@ -15,7 +15,8 @@ You need:
 
 1. Pick the KubeAid [release](https://github.com/Obmondo/KubeAid/releases) and read the release notes of every
    release between the one you run and that one. Look for major chart upgrades and changed values keys.
-2. Pick a time that suits the people who use the cluster, and make the window long enough to roll back in.
+2. Pick a time that suits the people who use the cluster, and make the window long enough to roll back in. Add time for
+   the control plane: a new KubeAid version [replaces its machines](../getting-started/basic-operations.md#update-kubeaid).
 3. Announce it. For example:
 
    ```text
@@ -47,12 +48,17 @@ Use the same tag for the whole window, even if a newer release comes out meanwhi
    `targetRevision` and labels on the applications in the pull request. Sync only those. This changes the Application
    objects; it doesn't upgrade anything yet.
 5. Filter the application list on the project `kubeaid`, so you see only the applications that come from KubeAid.
-6. Go through them one at a time:
+6. Go through them one at a time, except `capi-cluster`:
 
    1. Read the diff. Stop if it deletes or replaces a StatefulSet, a PersistentVolumeClaim, a database `Cluster` or
       a CRD and you don't know why.
    2. Sync the application.
    3. Wait until it's `Synced` and `Healthy` before you start the next.
+
+7. If the pull request changes `global.kubeaid.version` in `values-capi-cluster.yaml`, sync `capi-cluster` last, in its
+   own step. This always replaces every control-plane machine, one after another. On Hetzner bare metal it reinstalls
+   those servers, often 30 to 60 minutes each, so follow
+   [Upgrade Kubernetes on Hetzner bare metal](./hetzner-bare-metal-k8s-upgrade.md). EKS and AKS are not affected.
 
 > [!CAUTION]
 > Leave **Prune** off unless the diff shows that the object really should go. Pruning a CRD deletes every object of
@@ -61,7 +67,7 @@ Use the same tag for the whole window, even if a newer release comes out meanwhi
 ### If a sync fails because an annotation is too long
 
 ```text
-metadata.annotations: Too long: must have at most 262144 bytes
+metadata.annotations: Too long: may not be more than 262144 bytes
 ```
 
 A client-side apply stores the whole object in an annotation, and large CRDs don't fit. Sync again with the
@@ -75,8 +81,19 @@ so charts that migrate their database in a hook need a full sync.
 
 ### PostgreSQL clusters
 
-A sync that changes a CloudNativePG `Cluster` can restart its PostgreSQL pods. Afterwards, check that every instance
-is back and that there is a primary:
+A sync that changes a CloudNativePG `Cluster` can restart its PostgreSQL pods. A new version of the operator, in the
+`cloudnative-pg` application, restarts the pods of all databases at the same time. A database with one instance is down
+while its pod restarts. To restart the databases one after another, add a delay to `values-cloudnative-pg.yaml` in the
+same pull request:
+
+```yaml
+cloudnative-pg:
+  config:
+    data:
+      CLUSTERS_ROLLOUT_DELAY: "300"   # seconds between two databases
+```
+
+Afterwards, check that every instance is back and that there is a primary:
 
 ```sh
 kubectl get clusters.postgresql.cnpg.io -A
@@ -88,12 +105,12 @@ kubectl get clusters.postgresql.cnpg.io -A
 
 ```sh
 kubectl get applications -n argocd
-kubectl get pods -A --field-selector status.phase!=Running,status.phase!=Succeeded
+kubectl get pods -A | grep -vE '([0-9]+)/\1 +Running|Completed'
 ```
 
-Every application should be `Synced` and `Healthy`, and the second command should list nothing. Also check that no new
-alerts fire, and log in to the applications people use most. Then tell people the window is over,
-and write down the problems you had and how you solved them, for the next window.
+Every application should be `Synced` and `Healthy`, and the second command should show only the header line. Also check
+that no new alerts fire, and log in to the applications people use most. Then tell people the window is over, and write
+down the problems you had and how you solved them, for the next window.
 
 ## Go back
 

@@ -4,8 +4,11 @@ The backup exporter looks in your backup buckets and tells Prometheus how old th
 volume and Sealed Secrets key is. It alerts when a backup is missing or too old. It only reads: it doesn't take or
 restore backups. For those, see [Backup and restore](../operations/backup-restore.md).
 
-It's a subchart of [`kubeaid-agent`](../../argocd-helm-charts/kubeaid-agent/), runs as its own Deployment
-(`kubeaid-backup-exporter`) and is off by default, because it needs credentials for each bucket.
+It reads buckets with the S3 API, on AWS or elsewhere. It can't read Azure Blob storage. There, look at the backup jobs
+and the containers yourself.
+
+It runs as its own Deployment, `kubeaid-backup-exporter`, and is off by default, because it needs credentials for each
+bucket.
 
 ## Alerts
 
@@ -48,15 +51,17 @@ found for PostgreSQL and Velero.
 
 ## Install
 
-1. Create read-only credentials for each bucket, and seal one Secret per bucket in the namespace of `kubeaid-agent`,
-   normally `obmondo`:
+How you install it depends on whether the cluster has Obmondo monitoring, and with it the application `kubeaid-agent`.
+
+1. Create read-only credentials for each bucket, and seal one Secret per bucket. With `kubeaid-agent`, use its namespace,
+   normally `obmondo`. Without it, use `monitoring`:
 
    | Used by | Keys in the Secret |
    | --- | --- |
    | `postgres`, `mongodb`, `mariadb`, `sealedSecrets` | `access-key-id`, `secret-access-key` |
    | `velero` | `access-key-id`, `secret-access-key`, `region`, `bucket` |
 
-2. Add this to `values-kubeaid-agent.yaml`, at the top level next to `appConfig`:
+2. With `kubeaid-agent`, add this to `values-kubeaid-agent.yaml`, at the top level next to `appConfig`:
 
    ```yaml
    kubeaid-backup-exporter:
@@ -84,7 +89,11 @@ found for PostgreSQL and Velero.
          enabled: true
    ```
 
-3. Sync the `kubeaid-agent` application.
+   Without `kubeaid-agent`, [add the chart](../../argocd-helm-charts/Readme.md#add-an-app) `kubeaid-backup-exporter` as
+   an application of its own, in the namespace `monitoring`. Its values file is `values-kubeaid-backup-exporter.yaml`.
+   There, leave out the first two lines above, and put `exporter` and `prometheusRule` at the top level.
+
+3. Sync the `kubeaid-agent` or the `kubeaid-backup-exporter` application.
 
 The PostgreSQL and Velero checks and their alerts are always on. The others have two switches, one for the check and one
 for the alerts:
@@ -105,8 +114,9 @@ For MongoDB and MariaDB you give only `s3.secretName`. The bucket and endpoint c
 ## Check it works
 
 ```sh
-kubectl -n obmondo get pods -l app.kubernetes.io/component=backup-exporter
-kubectl -n obmondo logs deploy/kubeaid-backup-exporter
+# <namespace> is obmondo or monitoring, as in step 1
+kubectl -n <namespace> get pods -l app.kubernetes.io/component=backup-exporter
+kubectl -n <namespace> logs deploy/kubeaid-backup-exporter
 clusteraid backup status
 ```
 
@@ -128,5 +138,5 @@ that long to show up.
    ```sh
    kubectl get cronjobs,jobs -n <namespace>              # dumps, Sealed Secrets keys
    kubectl get backups.postgresql.cnpg.io -n <namespace> # physical PostgreSQL backups
-   kubectl get backups.velero.io -n velero               # volumes
+   kubectl -n velero exec deploy/velero -- /velero backup get   # volumes
    ```
