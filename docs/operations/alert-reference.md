@@ -121,7 +121,7 @@ prometheus-smartctl-exporter:
 
 | Alert | Severity | Means | Check first |
 | --- | --- | --- | --- |
-| `VeleroUnsuccessfulBackup` | warning | The newest good backup is older than 24 hours, or 6 hours for a `6hrly` schedule | `kubectl get backups.velero.io -n velero`, then `velero backup logs <backup>` |
+| `VeleroUnsuccessfulBackup` | warning | The newest good backup is older than 24 hours, or 6 hours for a `6hrly` schedule | `kubectl -n velero exec deploy/velero -- /velero backup get`, then the same with `backup logs <backup>` |
 | `VeleroNoFirstSuccessfulBackup` | critical | Velero has run for 25 hours, and a schedule has no good backup yet | Bucket name and credentials: `kubectl get backupstoragelocation -n velero` |
 
 Both are in the set `velero`, which is off by default. They only see schedules with `6hrly`, `daily` or `weekly` in the

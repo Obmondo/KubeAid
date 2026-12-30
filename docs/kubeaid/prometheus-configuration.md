@@ -51,7 +51,8 @@ This page is for people who run a cluster. To change the build itself, see
 
 2. [Build the manifests](#build-the-manifests).
 3. Review the diff, commit it, and get it merged.
-4. Sync the `kube-prometheus` app in Argo CD.
+4. Sync the `kube-prometheus` app in Argo CD. If you switched something off, such as an alert set, sync with **Prune**.
+   A normal sync leaves the old rules in the cluster, and they keep firing.
 
 A new `storage.size` only counts for new volumes. Grow the existing one yourself, one claim per Prometheus pod:
 
@@ -565,6 +566,9 @@ etcd alerts off:
 ```jsonnet
 addMixins+: { etcd: false },
 ```
+
+Then [build the manifests](#build-the-manifests), merge, and sync `kube-prometheus` with **Prune**, which removes the
+old rules.
 
 On a kubeadm cluster of your own, etcd serves metrics on 127.0.0.1 by default. It must listen on an address Prometheus
 can reach (`--listen-metrics-urls`), your firewall must allow it, and the node IPs must be in the vars file. Add `port`
