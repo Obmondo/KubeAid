@@ -5,9 +5,9 @@ send alerts to Slack is in [Prometheus configuration](../kubeaid/prometheus-conf
 
 An alert that isn't here comes from an upstream project:
 
-- `Kube...`, `Node...`, `Prometheus...` and `Alertmanager...` alerts have a page in the
-  [kube-prometheus runbooks](https://runbooks.prometheus-operator.dev/). `KubeHpaMaxedOut` is there too, and
-  `KubeDetectOrphanPvc` is [ours](#volumes).
+- Most `Kube...`, `Node...`, `Prometheus...` and `Alertmanager...` alerts have a page in the
+  [kube-prometheus runbooks](https://runbooks.prometheus-operator.dev/). If there is none, use the alert's description.
+  `KubeHpaMaxedOut` is there too, and `KubeDetectOrphanPvc` is [ours](#volumes).
 - For Ceph, etcd, cert-manager, Cilium and the other sets, start with the alert's own description.
 - `monitor::...` alerts are about Linux servers and come from the
   [prometheus-linuxaid](../../argocd-helm-charts/prometheus-linuxaid/README.md) chart.
@@ -31,6 +31,28 @@ An alert that isn't here comes from an upstream project:
 > `velero`, [add its namespace](../kubeaid/prometheus-configuration.md#scrape-another-namespace). Without that, its alerts
 > never fire, even if you switched them on.
 
+### Metrics to switch on
+
+ClusterAid installs cert-manager and Sealed Secrets before Prometheus, with their metrics off. Until you switch them on,
+`CertManagerAbsent` fires, and the alerts about certificates and sealed secrets can't. After the first sync of
+`kube-prometheus`, set this in your kubeaid-config repository, under the keys that are already in the files:
+
+```yaml
+# argocd-apps/values-cert-manager.yaml
+cert-manager:
+  prometheus:
+    enabled: true
+
+# argocd-apps/values-sealed-secrets.yaml
+sealed-secrets:
+  metrics:
+    serviceMonitor:
+      enabled: true
+```
+
+Then sync the apps `cert-manager` and `sealed-secrets`. Another `clusteraid cluster bootstrap` writes both files again,
+so put the change back after it.
+
 ## Argo CD
 
 On by default. Only apps in the Argo CD project `kubeaid` count.
@@ -44,7 +66,8 @@ On by default. Only apps in the Argo CD project `kubeaid` count.
 
 | Alert | Severity | Set, default | Means | Check first |
 | --- | --- | --- | --- | --- |
-| `EtcdMetricsAbsent` | warning | `etcd`, on | Prometheus finds no etcd, so no etcd alert can fire. Only on kubeadm clusters | `etcd_metrics.endpoints` in the vars file lists the control plane nodes, and [the EndpointSlice is applied](../kubeaid/prometheus-configuration.md#etcdmetricsabsent-fires) |
+| `CertManagerAbsent` | critical | `cert-manager`, on | Prometheus finds no cert-manager, so no certificate alert can fire | Whether [its metrics are on](#metrics-to-switch-on), then the pods in `cert-manager` |
+| `EtcdMetricsAbsent` | warning | `etcd`, on | Prometheus finds no etcd, so no etcd alert can fire. Only with `platform: 'kubeadm'` | [What to set](../kubeaid/prometheus-configuration.md#etcdmetricsabsent-fires). On clusters from ClusterAid, switch the set `etcd` off |
 | `KubernetesVersionInfoEos` | warning, critical | `kubernetes-version-info`, on | Security support ends within 30 days, or has ended | [Upgrade the cluster](../getting-started/basic-operations.md#cluster-upgrade) |
 | `KubernetesVersionInfoEol` | warning, critical | `kubernetes-version-info`, on | End of life is within 60 days, or has passed | The same |
 | `KubeletClientCertExpiry`, `KubeletServerCertExpiry` | critical | `kubelet-cert-expiry`, off | A node's certificate wasn't renewed and is about to expire. With a one-year certificate, less than a day is left | `kubectl get csr` for requests that wait for approval, then the kubelet log on the node |
@@ -152,6 +175,18 @@ sum by (error) (increase(keycloak_user_events_total{event="login", error!=""}[10
 
 The [keycloakx](../../argocd-helm-charts/keycloakx/README.md) chart counts logins by default. A Keycloak you installed in
 another way needs `KC_EVENT_METRICS_USER_ENABLED=true` and `KC_EVENT_METRICS_USER_TAGS=realm,clientId`.
+
+## Runtime security
+
+These come with the [tetragon](../../argocd-helm-charts/tetragon/README.md) chart, which ClusterAid installs if you set
+`cluster.security.runtimeDetection`. They need `tetragon` in
+[`prometheus_scrape_namespaces`](../kubeaid/prometheus-configuration.md#scrape-another-namespace).
+
+| Alert | Severity | Means | Check first |
+| --- | --- | --- | --- |
+| `TetragonKernelModuleLoaded` | critical | A program loaded a kernel module, which attackers do to hide | Whether you expect it from this program. If so, add its full path to `kubeaid.prometheusRule.kernelModuleAllowlist` |
+| `TetragonPrivilegesRaised` | warning | A process became root or gained capabilities | The program and pod in the alert, and whether that app has a reason to do this |
+| `TetragonBpfProgramLoaded` | warning | A program loaded BPF code. Only with the policy `bpf`, off by default | The program. Cilium and Tetragon do this all the time, others rarely |
 
 ## Vulnerabilities
 

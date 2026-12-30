@@ -23,6 +23,10 @@ flowchart LR
 ClusterAid writes the file and runs the first build when it creates the cluster. After that, you edit the file and build
 again yourself.
 
+> [!WARNING]
+> `clusteraid cluster bootstrap` on a running cluster writes this file again from `general.yaml`, builds and syncs. Add
+> `--skip-monitoring-setup` to keep your settings.
+
 This page is for people who run a cluster. To change the build itself, see
 [build/kube-prometheus](../../build/kube-prometheus/README.md).
 
@@ -42,9 +46,21 @@ This page is for people who run a cluster. To change the build itself, see
    }
    ```
 
+   If the file already has a setting, change that line. ClusterAid's file has all of the ones above. If a name is there
+   twice, the build stops with `Duplicate field`.
+
 2. [Build the manifests](#build-the-manifests).
 3. Review the diff, commit it, and get it merged.
 4. Sync the `kube-prometheus` app in Argo CD.
+
+A new `storage.size` only counts for new volumes. Grow the existing one yourself, one claim per Prometheus pod:
+
+```bash
+kubectl patch pvc prometheus-k8s-db-prometheus-k8s-0 -n monitoring --type merge \
+  -p '{"spec":{"resources":{"requests":{"storage":"100Gi"}}}}'
+```
+
+The StorageClass must have `allowVolumeExpansion: true`. See [Choose storage](../guides/choose-storage.md).
 
 ### When to write `+:`
 
@@ -56,7 +72,8 @@ Names that KubeAid doesn't know are ignored without an error. If a setting has n
 
 ## Build the manifests
 
-You need `bash`, `git`, `jq`, `jsonnet` (0.18 or newer) and `gojsontoyaml`:
+You need `bash`, `git`, `jq`, `jsonnet` (0.18 or newer) and `gojsontoyaml`. With [Go](https://go.dev/doc/install)
+installed, get the last two with:
 
 ```bash
 go install github.com/google/go-jsonnet/cmd/jsonnet@latest
@@ -85,7 +102,8 @@ Add `--commit` to have the script commit the result on a new branch and offer to
 
 ## Settings
 
-`platform` is the only setting every cluster must have: `kubeadm`, `kops`, `eks`, `aks` or `gke`.
+`platform` is the only setting every cluster must have: `kubeadm`, `kops`, `eks`, `aks` or `gke`. ClusterAid writes
+`kubeadm`. On EKS and AKS, change it to `eks` or `aks`, or you get alerts about an etcd that Prometheus can't see.
 
 ### Prometheus
 
@@ -110,7 +128,12 @@ It also turns the custom metrics API on and the blackbox exporter off.
 ### Access from outside
 
 Setting a host name creates an Ingress. All three use cert-manager's `letsencrypt` ClusterIssuer and the `traefik`
-IngressClass by default.
+IngressClass by default. ClusterAid's issuer is named `letsencrypt-prod`, so on its clusters set that too:
+
+```jsonnet
+grafana_ingress_host: 'grafana.example.com',
+grafana_ingress_annotations: { 'cert-manager.io/cluster-issuer': 'letsencrypt-prod' },
+```
 
 | Setting | Default | What it does |
 | ------- | ------- | ------------ |
@@ -197,14 +220,14 @@ or the alerts never fire.
 | Mixin | Default | Covers |
 | ----- | ------- | ------ |
 | `argo-cd` | on | Apps in the `kubeaid` project out of sync or unhealthy for 2 hours |
-| `cert-manager` | on | Certificates close to expiry or not ready |
+| `cert-manager` | on | Certificates close to expiry or not ready. [Needs cert-manager's metrics](../operations/alert-reference.md#metrics-to-switch-on) |
 | `cilium-enterprise` | on | Cilium agent, operator and policy drops |
 | `etcd` | on | etcd health, and missing etcd metrics |
 | `hpa-maxed-out` | on | Autoscalers stuck at their maximum |
 | `kubernetes-version-info` | on | Kubernetes versions near or past end of support |
 | `mdraid` | on | Degraded or failed software RAID |
 | `orphan-pvc` | on | Volumes no pod uses |
-| `sealedsecrets` | on | Secrets that can't be unsealed |
+| `sealedsecrets` | on | Secrets that can't be unsealed. [Needs Sealed Secrets' metrics](../operations/alert-reference.md#metrics-to-switch-on) |
 | `blackbox-exporter` | off | Failed probes, slow answers and expiring certificates |
 | `ceph` | off | Rook Ceph |
 | `constant-node-name` | off | [Hetzner bare-metal host names](../../build/kube-prometheus/mixins/constant-node-name/readme.md) |
@@ -241,7 +264,8 @@ To skip an alert for some labels only, add a route to the Alertmanager configura
 
 ### Add your own alerts
 
-Commit a `PrometheusRule` to a namespace whose rules Prometheus loads. `monitoring` always works:
+Save a `PrometheusRule` as a file in `k8s/<cluster-name>/k8s-configs/`, commit it, and sync the `k8s-configs` app. Its
+namespace must be one whose rules Prometheus loads. `monitoring` always works:
 
 ```yaml
 apiVersion: monitoring.coreos.com/v1
@@ -290,6 +314,7 @@ receivers:
 Seal it into your kubeaid-config repository and delete the plain file:
 
 ```bash
+mkdir -p k8s/<cluster-name>/sealed-secrets/monitoring
 kubectl create secret generic alertmanager-main --namespace monitoring \
   --from-file=alertmanager.yaml --dry-run=client -o yaml |
   kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
@@ -297,14 +322,46 @@ kubectl create secret generic alertmanager-main --namespace monitoring \
 rm alertmanager.yaml
 ```
 
-> [!WARNING]
-> With `connect_obmondo: false`, the build also writes its own `alertmanager-main` Secret, whose receivers send nothing.
-> The two would fight over the same Secret. Delete `kube-prometheus/alertmanager-secret.yaml` after every build, and sync
-> `kube-prometheus` with pruning so that Argo CD removes the Secret it made. Then sync the `secrets` app.
+With `connect_obmondo: false`, the build also writes an `alertmanager-main` Secret, whose receivers send nothing.
+Replace it with yours in this order:
 
-With `connect_obmondo: true` the build leaves the Secret to you. Start from the
-[examples](../../build/kube-prometheus/examples/alertmanager-config/), which send to Obmondo, or to Obmondo and Slack.
-They also need the client certificate you get from Obmondo:
+1. Let Sealed Secrets take over the Secret that is in the cluster. Do this before you merge, or it refuses yours:
+
+   ```bash
+   kubectl annotate secret alertmanager-main -n monitoring sealedsecrets.bitnami.com/managed=true
+   ```
+
+2. Delete `k8s/<cluster-name>/kube-prometheus/alertmanager-secret.yaml`, now and after every later build.
+3. Commit both changes and get them merged. The `secrets` app syncs by itself.
+4. Check that the sealed secret has `True` under `SYNCED`. Then sync `kube-prometheus` with pruning.
+
+   ```bash
+   kubectl get sealedsecret,secret alertmanager-main -n monitoring
+   ```
+
+If it says `already exists and is not managed by SealedSecret`, do step 1 and restart the controller with
+`kubectl -n sealed-secrets rollout restart deploy/sealed-secrets-controller`.
+
+With `connect_obmondo: true` the build leaves the Secret to you:
+
+- If `general.yaml` has `obmondo.monitoring: true`, ClusterAid already wrote `alertmanager-main.yaml` and
+  `obmondo-clientcert.yaml` to `k8s/<cluster-name>/sealed-secrets/monitoring/`. Change the first one there.
+- Otherwise, copy one of the [examples](../../build/kube-prometheus/examples/alertmanager-config/) to that folder as
+  `alertmanager-main.yaml`. They send to Obmondo, or to Obmondo and Slack. Remove `group_interval` under `global:` from
+  your copy, because Alertmanager only accepts it in a route. If the cluster still has the Secret from the build, follow
+  the four steps above.
+
+The configuration in these files, under `spec.template.data`, isn't encrypted. Seal a Slack webhook on its own, and use
+it as `api_url: {{ index . "slack-url" }}`, as the Slack example does:
+
+```bash
+kubectl create secret generic alertmanager-main --namespace monitoring \
+  --from-literal=slack-url='https://hooks.slack.com/services/<your-webhook>' --dry-run=client -o yaml |
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
+    --format yaml --merge-into k8s/<cluster-name>/sealed-secrets/monitoring/alertmanager-main.yaml
+```
+
+If ClusterAid didn't write `obmondo-clientcert.yaml`, seal the client certificate you get from Obmondo:
 
 ```bash
 kubectl create secret tls obmondo-clientcert --namespace monitoring --dry-run=client \
@@ -502,8 +559,16 @@ kubectl get servicemonitors,podmonitors,prometheusrules -A
 
 ### EtcdMetricsAbsent fires
 
-Prometheus has no etcd to scrape. On kubeadm clusters, etcd serves metrics on 127.0.0.1 by default. It must listen on an
-address Prometheus can reach (`--listen-metrics-urls`), and the node IPs must be in the vars file:
+Prometheus has no etcd to scrape. On clusters from ClusterAid, etcd's metrics aren't open to Prometheus, so switch the
+etcd alerts off:
+
+```jsonnet
+addMixins+: { etcd: false },
+```
+
+On a kubeadm cluster of your own, etcd serves metrics on 127.0.0.1 by default. It must listen on an address Prometheus
+can reach (`--listen-metrics-urls`), your firewall must allow it, and the node IPs must be in the vars file. Add `port`
+if it isn't 2381:
 
 ```jsonnet
 etcd_metrics+: { endpoints: ['10.0.0.11', '10.0.0.12', '10.0.0.13'] },
@@ -512,8 +577,6 @@ etcd_metrics+: { endpoints: ['10.0.0.11', '10.0.0.12', '10.0.0.13'] },
 The build puts them in `etcd-endpointSlice.yaml`. KubeAid's Argo CD chart
 [excludes EndpointSlices](../../argocd-helm-charts/argo-cd/README.md), so Argo CD doesn't apply that file. Apply it with
 `kubectl apply -f` after each change.
-
-If you don't want etcd alerts at all, set `addMixins+: { etcd: false }`.
 
 ### Reset the Grafana password
 

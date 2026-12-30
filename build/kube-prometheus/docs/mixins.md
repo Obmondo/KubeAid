@@ -65,8 +65,8 @@ If it fits an existing local mixin, add it to that `mixin.libsonnet` and continu
 
 ## Test the rules
 
-`mixin.libsonnet` is the source. `prometheus.yaml` next to it is a generated copy that promtool can read. Never edit it by
-hand. Regenerate it after every change, from the mixin's folder:
+`mixin.libsonnet` is the source. `prometheus.yaml` next to it is a generated copy that promtool can read. Never edit it
+by hand. Regenerate it after every change, from the mixin's folder:
 
 ```sh
 jsonnet -e '(import "mixin.libsonnet").prometheusAlerts' | gojsontoyaml > prometheus.yaml

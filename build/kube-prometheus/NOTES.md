@@ -71,15 +71,19 @@ Commit it, and wait until the `secrets` app in Argo CD has applied it. Grafana d
 
 ### 6. Turn it on
 
-In the cluster's vars file:
+In the cluster's vars file. ClusterAid already wrote `grafana_root_url` and `grafana_keycloak_enable` there, so change
+those two lines and add the others:
 
 ```jsonnet
 grafana_root_url: 'https://grafana.example.com',
 grafana_ingress_host: 'grafana.example.com',
+grafana_ingress_annotations: { 'cert-manager.io/cluster-issuer': 'letsencrypt-prod' },
 grafana_keycloak_enable: true,
 grafana_keycloak_url: 'https://keycloak.example.com',
 grafana_keycloak_realm: '<your-realm>',
 ```
+
+`letsencrypt-prod` is ClusterAid's issuer. Without the line, the build uses `letsencrypt`.
 
 The build adds `/auth/realms/<your-realm>` to `grafana_keycloak_url`, so Keycloak must serve under `/auth`, as the
 [keycloakx chart](../../argocd-helm-charts/keycloakx/README.md) does by default. If your client ID or Secret has another
