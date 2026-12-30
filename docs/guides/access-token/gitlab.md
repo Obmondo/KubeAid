@@ -1,36 +1,39 @@
-<!-- markdownlint-enable -->
-# Create Access Token
+# GitLab access token
 
-## Steps to create Project Access Token
+A token lets Argo CD or a CI job use a private GitLab project over HTTPS. For kubeaid-config you don't need one: use
+two SSH deploy keys, as described in
+[Git and SSH keys](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/git-ssh-keys.md).
 
-> Project access tokens are part of self hosted and enterprise Gitlab only
+A project access token works on one project and doesn't belong to a person. Self-managed GitLab has them in every tier.
+On GitLab.com they need Premium or Ultimate.
 
-- On the top bar, select Menu > Projects and find your project.
-- On the left sidebar, select Settings > Access Tokens.
-- Enter a name. The token name is visible to any user with permissions to view the project.
-- Optional. Enter an expiry date for the token. The token expires on that date at midnight UTC.
-An instance-wide maximum lifetime setting can limit the maximum allowable lifetime in self-managed instances.
-- Select a role for the token.
-- Select the desired scopes.
-- Select Create project access token.
+## Create the token
 
-<!-- markdownlint-disable -->
-### Scopes
+1. Open the project, then **Settings > Access tokens**.
+2. Click **Add new token**.
+3. Enter a name. Everyone who can see the project can see it.
+4. Set an expiration date. Without one, the token expires after 365 days. Note the date somewhere you will see it:
+   Argo CD stops reading the repository that day.
+5. Select a role. **Reporter** is enough to read a private project; pushing a branch takes **Developer**.
+6. Select the scopes from the table below.
+7. Click **Create project access token** and store the token in your password manager. GitLab shows it once.
 
-|Scope|Description|
+| Scope | Allows |
 | --- | --- |
-|api|Grants complete read and write access to the scoped project API, including the Package Registry.|
-|read_api|Grants read access to the scoped project API, including the Package Registry.|
-|read_registry|Allows read access (pull) to the Container Registry images if a project is private and authorization is required.|
-|write_registry|Allows write access (push) to the Container Registry.|
-|read_repository|Allows read access (pull) to the repository.|
-|write_repository|Allows read and write access (pull and push) to the repository.|
+| `read_repository` | Pulling the repository. Enough for Argo CD |
+| `write_repository` | Pulling and pushing |
+| `read_registry` | Pulling container images |
+| `write_registry` | Pushing container images |
+| `read_api` | Reading everything through the API |
+| `api` | Everything through the API, including creating merge requests |
 
-<!-- markdownlint-enable -->
-> Refer official Gitlab
-[doc](https://docs.gitlab.com/ee/user/project/settings/project_access_tokens.html)
-for more information.
+Without project access tokens, create a separate user that can reach only this project, and make a
+[personal access token](https://docs.gitlab.com/user/profile/personal_access_tokens/) for it with the same scopes.
 
-If you are unable to create the Project Access Token, please create a separate user called
-`obmondo-<service>-user` and provide Personal Access Token of that user.
-Check how to create a PAT in the [GitLab documentation](https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html).
+## Use it
+
+For Argo CD, seal it into the cluster: see
+[Add a Git repository](../../../argocd-helm-charts/argo-cd/README.md#add-a-git-repository). For a CI job, store
+it as a masked CI/CD variable. Never put it in a values file.
+
+GitLab's own page: [Project access tokens](https://docs.gitlab.com/user/project/settings/project_access_tokens/).

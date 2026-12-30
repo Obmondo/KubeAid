@@ -1,37 +1,37 @@
-<!-- markdownlint-enable -->
-# Create Access Token
+# GitHub access token
 
-## Note
+A token lets Argo CD or a CI job use a private GitHub repository over HTTPS. You often don't need one:
 
-GitHub offers two kinds of Personal Access Tokens: **fine-grained tokens** (recommended, scoped to
-specific repositories and permissions) and **classic tokens** (scoped to broad, repo-wide
-permissions). The scope-based walkthrough below describes the classic token path; for new tokens,
-prefer fine-grained tokens where your workflow supports them.
+- ClusterAid sets up SSH deploy keys for kubeaid-config. See
+  [Git and SSH keys](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/git-ssh-keys.md).
+- A GitHub Actions workflow that only touches its own repository can use the built-in `GITHUB_TOKEN`.
 
-It is not a good practice to provide Personal Access Token for any public/general usage.
+A token belongs to a user and stops working when that user leaves. For automation, create it as a separate user that
+can reach only the repositories it needs, for example `kubeaid-argocd`.
 
-So it is advised to create separate user called `obmondo-<service>-user` and
-provide its Personal Access Token.
+## Create the token
 
-## Steps to create Personal Access Token
+Use a fine-grained token. A classic token gives access to every repository its user can reach.
 
-- Verify your email address, if it hasn't been verified yet.
+1. Log in as that user, click the profile picture, then **Settings**.
+2. Go to **Developer settings > Personal access tokens > Fine-grained tokens**, and click
+   **Generate new token**.
+3. Fill in **Token name** and **Expiration**. Note the expiry date somewhere you will see it: Argo CD stops reading
+   the repository that day.
+4. Under **Resource owner**, select the organization that owns the repository.
+5. Under **Repository access**, choose **Only select repositories** and select it.
+6. Under **Permissions**, set **Contents** to read-only for Argo CD. A job that pushes branches and opens pull requests
+   needs read and write on **Contents** and **Pull requests**.
+7. Click **Generate token** and store it in your password manager. GitHub shows it once.
 
-- In the upper-right corner of any page, click your profile photo, then click Settings.
-- In the left sidebar, click  Developer settings.
-- In the left sidebar, click Personal access tokens.
-- Click Generate new token.
-- Give your token a descriptive name.
-- To give your token an expiration, select the Expiration drop-down menu,
-then click a default or use the calendar picker.
-- Select the scopes, or permissions, you'd like to grant this token.
-(To use your token to access repositories from the command line, select repo.)
-- Click Generate token.
-- Save the generated token at safe place. As it will be visible only once after creation.
+If the organization requires approval, the token can't read private repositories until an owner approves it.
 
-Warning: Treat your tokens like passwords and keep them secret.
-When working with the API, use tokens as environment variables instead of hardcoding them into your programs.
+## Use it
 
-> Refer official Github
-[doc](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token)
-for more information.
+For Argo CD, seal it into the cluster: see
+[Add a Git repository](../../../argocd-helm-charts/argo-cd/README.md#add-a-git-repository). For a CI job, store
+it as a secret of the repository or organization. Never put it in a values file.
+
+See also GitHub's page on [personal access tokens][github-pat].
+
+[github-pat]: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens

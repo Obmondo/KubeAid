@@ -1,131 +1,132 @@
-# Backup Exporter
+# Backup exporter
 
-The backup exporter is a Prometheus exporter that monitors the health of your backup infrastructure.
-It exposes metrics and ships PrometheusRule alerts for **PostgreSQL**, **Velero**, **MongoDB**,
-**MariaDB**, and **Sealed Secrets** backups.
+The backup exporter looks in your backup buckets and tells Prometheus how old the newest backup of each database,
+volume and Sealed Secrets key is. It alerts when a backup is missing or too old. It only reads: it doesn't take or
+restore backups. For those, see [Backup and restore](../operations/backup-restore.md).
 
-It ships in the [`kubeaid-agent`](../../argocd-helm-charts/kubeaid-agent/) chart, as its own
-Deployment alongside the agent, so one Argo CD application covers both.
+It's a subchart of [`kubeaid-agent`](../../argocd-helm-charts/kubeaid-agent/), runs as its own Deployment
+(`kubeaid-backup-exporter`) and is off by default, because it needs credentials for each bucket.
 
-## What It Monitors
+## Alerts
 
-| Backup System | Alert | Fires When |
+| Backup | Alert | Fires when |
 | ------------- | ----- | ---------- |
-| PostgreSQL | `PostgresBackupExporterJobFailed` | The exporter job itself reports an error (`backup_exporter_postgres_error == 1`) |
+| PostgreSQL | `PostgresBackupExporterJobFailed` | The exporter can't check a backup (`backup_exporter_postgres_error == 1`) for longer than one check interval plus 30 minutes |
 | PostgreSQL | `PostgresLogicalBackupExceededRPO` | Latest logical backup age exceeds `max_rpo` |
 | PostgreSQL | `PostgresCNPGWALBackupExceededRPO` | Latest CNPG WAL backup age exceeds `max_rpo` |
 | PostgreSQL | `PostgresLogicalBackupMissing` | No logical backup has ever been recorded |
 | PostgreSQL | `PostgresWALBackupMissing` | No WAL backup has ever been recorded |
-| Velero | `VeleroBackupExporterJobFailed` | The exporter job itself reports an error (`backup_exporter_velero_error == 1`) |
+| Velero | `VeleroBackupExporterJobFailed` | The exporter can't check a backup (`backup_exporter_velero_error == 1`) |
 | Velero | `VeleroBackupExceededRPO` | One or more volumes have a latest backup older than `max_rpo` (one alert per cluster, the description lists each volume as `namespace/name` with its age) |
 | Velero | `VeleroNoBackupSchedules` | Velero is not installed, or declares no `Schedule` resources, so no volume on the cluster is protected. One warning per cluster, after 24h |
 | Velero | `VeleroBackupMissing` | One or more volumes have never had a backup recorded (one alert per cluster, the description lists each volume as `namespace/name`). Volumes in namespaces no schedule covers, and volumes younger than `max_rpo` still awaiting their first scheduled run, are excluded |
-| MongoDB | `MongoDBBackupExporterJobFailed` | The exporter job itself reports an error (`backup_exporter_mongodb_error == 1`) |
+| Velero | `VeleroRepoMaintenanceFailing` | Maintenance of a Velero backup repository has failed for 6 hours without a successful run. A warning: backups go on, but old data isn't cleaned up |
+| MongoDB | `MongoDBBackupExporterJobFailed` | The exporter can't check a backup (`backup_exporter_mongodb_error == 1`) |
 | MongoDB | `MongoDBDumpBackupExceededRPO` | Latest dump backup age exceeds `max_rpo` |
 | MongoDB | `MongoDBDumpBackupMissing` | No dump backup has ever been recorded |
-| MariaDB | `MariaDBBackupExporterJobFailed` | The exporter job itself reports an error (`backup_exporter_mariadb_error == 1`) |
+| MariaDB | `MariaDBBackupExporterJobFailed` | The exporter can't check a backup (`backup_exporter_mariadb_error == 1`) |
 | MariaDB | `MariaDBDumpBackupExceededRPO` | Latest dump backup age exceeds `max_rpo` |
 | MariaDB | `MariaDBDumpBackupMissing` | No dump backup has ever been recorded |
-| Sealed Secrets | `SealedSecretsBackupExporterJobFailed` | The exporter job itself reports an error (`backup_exporter_sealedsecrets_error == 1`) |
+| Sealed Secrets | `SealedSecretsBackupExporterJobFailed` | The exporter can't check a backup (`backup_exporter_sealedsecrets_error == 1`) |
 | Sealed Secrets | `SealedSecretsKeyBackupExceededRPO` | Latest key backup age exceeds `max_rpo` |
 | Sealed Secrets | `SealedSecretsKeyBackupMissing` | No key backup has ever been recorded |
 
-MariaDB clusters whose `Backup` resources are all suspended
-(`spec.schedule.suspend: true`) are not monitored — a schedule switched off on purpose is not a
-missing backup.
+`max_rpo` is the oldest a backup may be. It's 26 hours for every backup type, set it per type under `exporter`.
 
-The `*BackupExporterJobFailed` alerts fire on collector failures only. The exporter also emits
-`backup_exporter_*_error` series for resources that are deliberately out of scope
-(`type="backup_not_enabled"`, and for Postgres `cronjob_not_found` / `no_scheduled_backups`) — a PVC
-in a namespace no Velero schedule includes, for instance. Those types are excluded from the
-`JobFailed` alerts and suppress the matching `*BackupMissing` alert, so a resource nobody chose to
-back up stays silent.
+Alerts are `critical` and fire after 5 minutes, except where the table says otherwise. The severity and the wait can be
+changed under `prometheusRule`.
 
-All alerts default to `critical` severity and fire after 5 minutes. These are configurable via the
-values file. MongoDB, MariaDB and Sealed Secrets monitoring are opt-in (`enabled: false` by default) since
-not every cluster runs those backups.
+Some things are left out on purpose, so they don't raise a "missing" alert:
 
-## Deployment
+- PostgreSQL clusters without a logical backup CronJob or a `ScheduledBackup`. A database that nobody set up a backup
+  for stays silent.
+- volumes in namespaces that no Velero schedule covers, and volumes that a Velero policy skips
+- MariaDB `Backup` resources that are suspended (`spec.schedule.suspend: true`)
 
-It is deployed with the `kubeaid-agent` Argo CD application, but is **off by default** — it needs S3
-credentials for each backend it reports on, and there is no sane default for those. Set
-`kubeaid-backup-exporter.enabled: true` along with the credentials below. The Helm dependency condition
-and parent values key are both the chart name (`kubeaid-backup-exporter`), matching `Chart.yaml`.
+So no alert doesn't mean that everything is backed up. `clusteraid backup status` lists what the exporter
+found for PostgreSQL and Velero.
 
-Key values, all under the `kubeaid-backup-exporter` key in `values-kubeaid-agent.yaml` (sibling of
-`appConfig`, not nested under it):
+## Install
 
-```yaml
-kubeaid-backup-exporter:
-  enabled: true
+1. Create read-only credentials for each bucket, and seal one Secret per bucket in the namespace of `kubeaid-agent`,
+   normally `obmondo`:
 
-  exporter:
-    # Postgres and Velero collectors run when the chart is enabled; fill S3 for each.
-    postgres:
-      s3:
-        secretName: ""            # Secret with access-key-id / secret-access-key (etc.)
-    velero:
-      s3:
-        url: ""                   # S3 endpoint URL
-        secretName: ""            # Or accessKeyId / secretAccessKey / region / bucket
-    # Opt-in backends (default false):
-    mongodb:
-      enabled: false
-      s3:
-        secretName: ""
-    mariadb:
-      enabled: false
-      s3:
-        secretName: ""
-    sealedSecrets:
-      enabled: false
-      s3:
-        bucket: ""                # Must match sealed-secrets chart backup.s3Bucket
-        endpoint: ""              # Must match backup.s3Endpoint
-        secretName: ""
+   | Used by | Keys in the Secret |
+   | --- | --- |
+   | `postgres`, `mongodb`, `mariadb`, `sealedSecrets` | `access-key-id`, `secret-access-key` |
+   | `velero` | `access-key-id`, `secret-access-key`, `region`, `bucket` |
 
-  # Enable Prometheus alerting rules
-  prometheusRule:
-    enabled: true
-    postgres:
-      enabled: true
-      namespace: monitoring        # Where the PrometheusRule is created
-      severity: critical
-      alertForDuration: 5m
-    velero:
-      enabled: true
-      namespace: monitoring
-      severity: critical
-      alertForDuration: 5m
-    mongodb:
-      enabled: false               # Follows exporter.mongodb.enabled
-      namespace: monitoring
-      severity: critical
-      alertForDuration: 5m
-    mariadb:
-      enabled: false               # Follows exporter.mariadb.enabled
-      namespace: monitoring
-      severity: critical
-      alertForDuration: 5m
-    sealedSecrets:
-      enabled: false               # Follows exporter.sealedSecrets.enabled
-      namespace: monitoring
-      severity: critical
-      alertForDuration: 5m
+2. Add this to `values-kubeaid-agent.yaml`, at the top level next to `appConfig`:
+
+   ```yaml
+   kubeaid-backup-exporter:
+     enabled: true
+
+     exporter:
+       postgres:
+         s3:
+           secretName: backup-exporter-postgres
+         wal:
+           s3Region: eu-west-1
+       velero:
+         s3:
+           url: https://s3.example.com
+           secretName: backup-exporter-velero
+       sealedSecrets:
+         enabled: true
+         s3:
+           bucket: my-sealed-secrets-backups   # same as backup.s3Bucket in the sealed-secrets chart
+           endpoint: https://s3.example.com    # same as backup.s3Endpoint
+           secretName: backup-exporter-sealed-secrets
+
+     prometheusRule:
+       sealedSecrets:
+         enabled: true
+   ```
+
+3. Sync the `kubeaid-agent` application.
+
+The PostgreSQL and Velero checks and their alerts are always on. The others have two switches, one for the check and one
+for the alerts:
+
+| Backup | Check, `exporter.<name>.enabled` | Alerts, `prometheusRule.<name>.enabled` |
+| --- | --- | --- |
+| MongoDB (`mongodb`) | off | off |
+| MariaDB (`mariadb`) | off | off |
+| Sealed Secrets (`sealedSecrets`) | on | off |
+
+Set `exporter.sealedSecrets.enabled: false` if the cluster doesn't back up its keys. A wrong bucket or endpoint there
+shows up as a missing backup.
+
+For MongoDB and MariaDB you give only `s3.secretName`. The bucket and endpoint come from the backup CronJob or the
+`Backup` resource. All settings are in the chart's
+[values.yaml](../../argocd-helm-charts/kubeaid-backup-exporter/values.yaml).
+
+## Check it works
+
+```sh
+kubectl -n obmondo get pods -l app.kubernetes.io/component=backup-exporter
+kubectl -n obmondo logs deploy/kubeaid-backup-exporter
+clusteraid backup status
 ```
 
-The exporter also ships a **ServiceMonitor** for automatic Prometheus scraping and supports
-**HorizontalPodAutoscaler** configuration.
+The [ClusterAid docs](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/backup-status.md) explain the
+output. The chart also creates a ServiceMonitor, so in Prometheus `backup_exporter_velero_latest_backup_age` and
+`postgres_latest_logical_backup_age` give the age in seconds. An age of 0 means that there is no backup.
 
-## Integration with Existing Monitoring
+The exporter checks once per `max_rpo` times `interval_rate`, about every 2.5 hours by default. A new backup can take
+that long to show up.
 
-The backup exporter complements KubeAid's existing monitoring stack:
+## When an alert fires
 
-- **kube-prometheus** scrapes the exporter's metrics via the ServiceMonitor
-- **Alertmanager** routes the backup failure alerts to your configured notification channels
-- **Grafana** can visualise the backup health metrics alongside your cluster dashboards
+1. Run `clusteraid backup status`. It names the resource and the method that should have made the backup.
+   It only shows PostgreSQL and Velero. For the others, read the alert's labels and the exporter's log.
+2. If it says `collector_error`, the exporter couldn't look. Check its log, credentials and bucket. The backups may be
+   fine.
+3. If it says `no_backup` or `exceeds_rpo`, look at the backup itself:
 
-## See Also
-
-- [Monitoring](../monitoring.md) - overall monitoring architecture
-- [Backup & Restore](../operations/backup-restore.md) - disaster recovery procedures
+   ```sh
+   kubectl get cronjobs,jobs -n <namespace>              # dumps, Sealed Secrets keys
+   kubectl get backups.postgresql.cnpg.io -n <namespace> # physical PostgreSQL backups
+   kubectl get backups.velero.io -n velero               # volumes
+   ```
