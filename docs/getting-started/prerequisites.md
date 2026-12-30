@@ -1,228 +1,137 @@
 # Prerequisites
 
-This guide helps you prepare everything needed to deploy a KubeAid-managed Kubernetes cluster.
-Whether you're setting up a production environment in the cloud or a local development cluster, start here.
+What to have ready before you generate a config. For a local cluster you only need the tools and a Git repository.
 
----
+## Choose your deployment
 
-## Choose Your Deployment
+| You want to | Use | You need |
+| --- | --- | --- |
+| Try KubeAid, or test a change | Local K3D | Docker on Linux or macOS |
+| Run a home server or a single Linux machine | Local k0s | A 64-bit Linux machine and sudo |
+| Run production workloads | AWS, Azure or Hetzner | An account and its credentials |
+| Use servers you already have | [Bare metal](../hosting/bare-metal.md) | Linux servers you can reach over SSH as `root` |
 
-KubeAid supports two deployment paths. Choose based on your use case:
+The [platform table](./README.md#choosing-your-platform) compares them, including which ones can be upgraded today.
 
-| Deployment Type | Best For | What You Need |
-| ----------------- | ---------- | --------------- |
-| **Cloud / Distributed** | Production workloads, multi-node clusters | Cloud provider account (AWS, Azure, Hetzner) or bare metal servers |
-| **Local (K3D)** | Development, testing, learning KubeAid | Docker running on your local machine |
+## Common dependencies
 
-> **New to KubeAid?** Start with a **Local K3D** deployment to explore the platform without incurring any cloud costs.
+On the machine you run `clusteraid` from:
 
----
+- Linux or macOS, on x86_64 or arm64. On Windows, use WSL2.
+- [Docker](https://docs.docker.com/get-docker/), running, on cgroup v2. A local cluster needs about 4 GB of memory for
+  Docker; for Azure, use a machine with 16 GB of RAM.
+- [kubectl](https://kubernetes.io/docs/tasks/tools/).
 
-## System Requirements
+For later:
 
-### Minimum Compute Requirements
+- [kubeseal](https://github.com/bitnami-labs/sealed-secrets#kubeseal), to encrypt secrets for the cluster.
+- [yq](https://github.com/mikefarah/yq) version 4, for the KubeAid update command.
+- [cilium-cli](https://github.com/cilium/cilium-cli), only for `clusteraid cluster test`.
+- [NetBird](https://docs.netbird.io/get-started/install), only to reach a cluster behind a NetBird VPN.
 
-| Component | Local (K3D) | Cloud / Bare Metal (per node) |
-| ----------- | ------------- | ------------------------------- |
-| **RAM** | 8GB (16GB recommended) | 16GB+ |
-| **CPU** | 4 cores | 4+ cores |
-| **Storage** | 50GB free disk space | 100GB+ |
+Helm, K3D, clusterctl, KubeOne and k0sctl are built into `clusteraid`. You don't install them, and there is no
+Terraform.
 
----
+## Machine sizes
 
-## Supported Architectures
+Cluster nodes run Linux, on amd64 or arm64. ClusterAid's defaults on AWS, Azure and Hetzner Cloud are small:
+control-plane nodes with 4 to 8 GB of memory, and workers with 4 vCPU and 8 GB. That is enough to start with. For
+production we recommend workers with at least 4 cores, 16 GB of memory and 100 GB of disk.
 
-KubeAid runs on the following CPU architectures:
+## Git repositories
 
-| Architecture | Also Known As | Examples |
-| -------------- | --------------- | ---------- |
-| **amd64** | x86_64 | Intel Core, AMD Ryzen, most cloud VMs |
-| **arm64** | aarch64 | Apple Silicon (M1/M2/M3/M4), Raspberry Pi 4+ |
+You need one repository of your own, usually called `kubeaid-config`. It holds the configuration of your clusters, and
+Argo CD installs what is in it. Create it empty and private. On GitHub, `clusteraid config generate` can create it for
+you.
 
----
+`clusteraid` fills it with one directory per cluster:
 
-## Supported Operating Systems
-
-### For Your Local Machine (running ClusterAid)
-
-- **Linux** - Ubuntu, Debian, Fedora, RHEL, etc.
-- **macOS** - Intel and Apple Silicon
-- **Windows** - Via WSL2 (Windows Subsystem for Linux)
-
-### For Cluster Nodes
-
-- **Linux only** - Ubuntu 22.04+ recommended
-
----
-
-## Common Dependencies  
-  
-Before setting up any KubeAid cluster, ensure you have the following tools and resources ready:  
-
-### Required Software  
-  
-The following packages must be installed on your local machine:  
-  
-- [`kubectl`](https://kubernetes.io/docs/tasks/tools/) - Kubernetes command-line tool (for operating the cluster)  
-- [`jq`](https://jqlang.org/download/) - JSON processor  
-- [`yq`](https://github.com/mikefarah/yq) - YAML processor  
-- [`cilium-cli`](https://github.com/cilium/cilium-cli) - only required for `clusteraid cluster test`  
-- [`wireguard`](https://www.wireguard.com/install/) - VPN software (optional, for private cluster access)  
-
-> **Note:** ClusterAid bundles the rest of its tooling (K3D, Helm, clusterctl, KubeOne) as Go libraries -
-> you do **not** need to install Terraform, Terragrunt or similar infrastructure tools.
-  
-### Docker  
-  
-Ensure [Docker](https://docs.docker.com/get-docker/) is installed and running locally on your machine.
-Docker Desktop is recommended for Linux, macOS, and Windows users for ease of use.
-  
-### Git Repositories  
-  
-You need one Git repository of your own:  
-  
-**KubeAid Config Repository**: Create your own repository from the
-[kubeaid-config sample template](https://github.com/Obmondo/kubeaid-config). It will contain all your
-cluster-specific configuration — this is the repository ArgoCD syncs from, and the only one you edit.
-
-The KubeAid platform repository itself is consumed directly from
-[upstream](https://github.com/Obmondo/KubeAid) by default. Mirroring it into your own Git platform is optional
-but recommended for production, so you keep full control even if access to upstream is ever lost. If you do
-mirror it, never commit to your mirror's master/main branch — that branch delivers updates, and all your
-customisations live in `kubeaid-config` anyway.
-
-#### Repository Structure Overview
-
-```mermaid
----
-title: KubeAid repository structure
----
-flowchart LR
-    subgraph KubeAid["KubeAid Repository"]
-        direction TB
-        HelmCharts["argocd-helm-charts/"]
-        CertManager["cert-manager/"]
-        Templates["templates/"]
-        Traefik["traefik/ + more..."]
-        KubePrometheus["kube-prometheus/"]
-        
-        HelmCharts --> CertManager
-        HelmCharts --> Traefik
-        CertManager --> Templates
-    end
-    
-    subgraph KubeAidConfig["KubeAid Config Repository"]
-        direction TB
-        K8s["k8s/"]
-        Cluster1["cluster-name/"]
-        ArgoApps["argocd-apps/"]
-        Values["*.values.yaml"]
-        SealedSecrets["sealed-secrets/"]
-        Cluster2["another-cluster/"]
-        
-        K8s --> Cluster1
-        K8s --> Cluster2
-        Cluster1 --> ArgoApps
-        Cluster1 --> Values
-        Cluster1 --> SealedSecrets
-    end
-    
-    ArgoApps -.->|references charts| HelmCharts
+```text
+kubeaid-config/
+└── k8s/
+    └── <cluster>/
+        ├── argocd-apps/
+        │   ├── templates/                 # one Argo CD Application per app
+        │   ├── values-argocd.yaml         # your settings for each app
+        │   ├── values-cert-manager.yaml
+        │   └── ...
+        ├── sealed-secrets/<namespace>/    # encrypted secrets
+        ├── kube-prometheus/               # built monitoring manifests
+        └── <cluster>-vars.jsonnet         # monitoring settings
 ```
 
-> **Key Concept:** The KubeAid repo contains Helm charts and templates.
-> Your KubeAid Config repo contains values files and ArgoCD Application manifests that reference those charts.
-  
-### Git Access (SSH-only)  
-  
-ClusterAid and ArgoCD access your Git repositories over **SSH only** - Personal Access Tokens (PATs) are not
-used by ClusterAid itself. Keep ready:  
-  
-- an SSH keypair whose public key is registered with your Git provider (or added as a deploy key on your forks), or  
-- a running `ssh-agent` with that key loaded (use the agent for passphrase-protected or hardware-backed keys).  
-  
-In `general.yaml` you point ClusterAid at this key via `git.privateKeyFilePath` **or** `git.useSSHAgent`
-(exactly one of the two), and give ArgoCD its own deploy keys under `cluster.argoCD.deployKeys`.  
-  
-**Best Practice**: Create dedicated deploy keys per repository instead of reusing your personal SSH key.
-  
-## Provider-Specific Prerequisites  
-  
-### AWS  
-  
-- **AWS SSH KeyPair**: Create an AWS SSH KeyPair in the region where you'll be bootstrapping the cluster.
-  
-### Azure  
-  
-- **System Requirements**: A Linux or MacOS computer with at least 16GB of RAM
-  (8GB might work but may encounter Out of memory (OOM) issues).
-  
-- **Service Principal**: [Register an application (Service Principal) in Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app).
-  
-- **SSH Keypairs** (self-managed clusters only — AKS clusters need neither):
-  - An **RSA** SSH keypair (public key provisioned onto the VMs for SSH
-    access). Azure's ARM API rejects non-RSA keys at VM creation, so ed25519
-    keys cannot be used here. Generate with:
+The charts themselves come from the [KubeAid repository](https://github.com/Obmondo/KubeAid). By default your clusters
+read it from GitHub over HTTPS, at a release tag you choose, so you don't have to fork it. For production you can mirror
+it to your own Git server, so that your clusters keep working when GitHub is down and nothing reaches them before it is
+in your copy. Don't commit to the mirror's `master` branch: updates arrive there, and your settings belong in
+`kubeaid-config`.
 
-    ```bash
-    ssh-keygen -t rsa -b 4096 -f azure-ssh-key -C "azure-cluster-key"
-    ```
+## Git access (SSH only)
 
-  - An **RSA** keypair for the workload-identity OIDC provider (it signs the
-    cluster's ServiceAccount tokens; Microsoft Entra ID verifies them with
-    RS256, so ed25519 cannot be used here either). Generate with:
+`kubeaid-config` is reached over SSH with two keys. Personal access tokens are not used.
 
-    ```bash
-    ssh-keygen -t rsa -b 4096 -f ~/.ssh/azure-oidc-issuer -N ""
-    ```
+| Key | Used by | Access |
+| --- | --- | --- |
+| Push key | `clusteraid` on your machine | Read and write |
+| Argo CD deploy key | Argo CD in the cluster | Read only |
 
-  > **Tip:** if your kubeaid-config deploy key happens to be RSA, ClusterAid
-  > reuses its public half as the VM SSH key automatically and skips the
-  > question.
+`clusteraid config generate` creates both. On GitHub it logs you in with a code and adds them to the repository. On
+other Git servers you add the two public keys it prints. The push key can also come from your SSH agent, which you need
+for a key with a passphrase or on a hardware token. See
+[Git and SSH keys](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/git-ssh-keys.md).
 
-- **AKS clusters** (`cloud.azure.aks: true`): register the kube-proxy
-  configuration preview feature on the subscription before bootstrapping —
-  KubeAid disables AKS's kube-proxy and runs Cilium with kube-proxy
-  replacement:
+## AWS
+
+- Credentials of an administrator of the account. Bootstrap creates a CloudFormation stack with IAM roles, a VPC, load
+  balancers and EC2 instances. Use a profile in `~/.aws`, or export `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+- `AWS_REGION`, or the region of your profile, set to the region the cluster will run in.
+- An [EC2 key pair](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#ec2-key-pair) in the region
+  you use. For EKS its name has to be `default`.
+- For self-managed clusters, two [machine images](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#machine-images)
+  with Kubernetes in them, one for the control plane and one for the workers. You build them yourself.
+
+## Azure
+
+- A [service principal](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) with the
+  Contributor role on the subscription. Self-managed clusters also need it to assign roles, so give it Owner or User
+  Access Administrator as well. Its secret expires after one year, so note the date.
+- For self-managed clusters, a tenant without another self-managed KubeAid cluster.
+- For self-managed clusters, two RSA key pairs. ClusterAid doesn't take ed25519 for either.
+
+  ```bash
+  # Logs in to the virtual machines
+  ssh-keygen -t rsa -b 4096 -f ~/.ssh/azure-vm
+
+  # Signs the cluster's ServiceAccount tokens
+  ssh-keygen -t rsa -b 4096 -f ~/.ssh/azure-oidc-issuer -N ""
+  ```
+
+- For AKS clusters, a preview feature on the subscription, because Cilium replaces kube-proxy:
 
   ```bash
   az feature register --namespace Microsoft.ContainerService --name KubeProxyConfigurationPreview
+  # Wait until this prints Registered
+  az feature show --namespace Microsoft.ContainerService --name KubeProxyConfigurationPreview \
+    --query properties.state -o tsv
   az provider register --namespace Microsoft.ContainerService
   ```
-  
-### Bare Metal  
-  
-For general bare metal setups (non-Hetzner), only the common dependencies are required.
-The bare metal provider uses [Kubermatic KubeOne](https://github.com/kubermatic/kubeone) under the hood for SSH-only access
-platforms without API host management support.
-  
-### Hetzner  
-  
-#### Hetzner HCloud  
-  
-- **HCloud SSH KeyPair**: Create an HCloud SSH KeyPair.
-  Note that no two HCloud SSH KeyPairs can have the same SSH public key.
-  
-#### Hetzner Bare Metal  
-  
-- **Hetzner Bare Metal SSH KeyPair**: Create a Hetzner Bare Metal SSH KeyPair at
-  https://robot.hetzner.com/key/index. Note that no two Hetzner Bare Metal SSH KeyPairs can have the same SSH public key.
-  
-- **RAID Cleanup** (if applicable): If you plan to set `cloud.hetzner.bareMetal.wipeDisks: True` in your configuration,
-  remove any pre-existing RAID setup from your Hetzner Bare Metal servers by executing
-  `wipefs -fa <partition-name>` for each partition.
-  
-#### Hetzner Hybrid  
-  
-Requires both HCloud and Hetzner Bare Metal prerequisites listed above.
-  
-### Local K3D  
-  
-For local testing with K3D, only the common dependencies are required.
-Note that this setup does not support cluster upgrades and disaster recovery.
-  
-## Notes  
-  
-- The cluster setup follows GitOps principles using ArgoCD, ensuring all changes are version-controlled through Git.
-- KubeAid clusters are designed to be private by default, with optional Wireguard gateway for secure access.
-- All providers use Cilium CNI running in kube-proxyless mode for networking.
+
+## Hetzner
+
+- An HCloud API token with read and write access, in every mode. Create it in the Hetzner Console, in the project the
+  cluster will use, under **Security > API tokens**.
+- An SSH key pair. HCloud and Robot each refuse a public key they already have under another name. Bare metal and hybrid
+  clusters need it as a file without a passphrase, not in an SSH agent.
+- For bare metal and hybrid clusters, a Robot web service user (**Settings > Web service and app settings** in
+  [Robot](https://robot.hetzner.com)), and servers with at least two disks that boot in UEFI mode. The
+  [server buying guide](../guides/hetzner/hetzner-server-buy-guides.md) has sizes.
+
+> [!CAUTION]
+> Installing on a dedicated server erases its disks. Check that a server holds nothing you want before you put it in the
+> config.
+
+## Your own servers
+
+See [Bare metal](../hosting/bare-metal.md#server-requirements).
+
+Next: [Pre-configuration](./pre-configuration.md).

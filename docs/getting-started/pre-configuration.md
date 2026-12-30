@@ -1,310 +1,245 @@
-# Pre-Configuration
+# Pre-configuration
 
-This step covers generating and configuring the `general.yaml` and `secrets.yaml` files required for cluster setup.
-The configuration process is **the same across all providers** - only some field values differ.
+You describe the cluster in two files. `clusteraid` writes both from your answers.
 
-## Overview
+| File | Holds | Where it is kept |
+| --- | --- | --- |
+| `general.yaml` | Provider, machines, versions, Git repositories | Your machine. Bootstrap copies it to `kubeaid-config` |
+| `secrets.yaml` | Cloud credentials and passwords | Your machine and your password manager. Never in Git |
 
-KubeAid uses two configuration files:
+## Install the CLI
 
-| File | Contains | Storage |
-| ------ | ---------- | --------- |
-| `general.yaml` | Cluster specs, node configs, networking settings | Version-controlled in `kubeaid-config` repo |
-| `secrets.yaml` | Credentials for cloud providers and Git | **Store in password manager** (e.g., [pass](https://www.passwordstore.org/)) |
+```bash
+curl -fsSL https://raw.githubusercontent.com/Obmondo/ClusterAid/main/scripts/install.sh | sh
+clusteraid version
+```
 
-> **Tip:** If you want to be able to recreate this cluster setup after it has been deleted,
-> you must save `general.yaml` to your kubeaid-config repository.
-> **Important:** Always save your `secrets.yaml` in a secure password store for easy recovery. Never commit secrets to Git.
+Other ways to install it are in [Installation](./installation.md#installing-clusteraid).
 
-## Step 1: Generate Configuration Files
-
-Run the config generate command:
+## Generate the config
 
 ```bash
 clusteraid config generate
 ```
 
-There is no provider argument - the command walks you through an **interactive prompt** that asks which provider
-you're deploying to (AWS, Azure, Hetzner, bare metal or local) and then collects everything required for it:
-cluster basics, provider credentials, Git / KubeAid fork URLs, and so on. It writes the resulting `general.yaml`
-and `secrets.yaml` under `~/.config/clusteraid/<cluster>/configs/`.
+It asks which provider you use, then for what that provider needs, and for your `kubeaid-config` repository. The files
+land here:
 
-> **Note:** Follow-up commands use that config automatically while it is your only saved cluster; once you
-> manage several, pass `--cluster-name <cluster>` to say which one. To write and read the config somewhere else
-> entirely, pass `--configs-directory <path>` to both `config generate` and the follow-up commands.
-
-### Generated Directory Structure
-
-After running the config generate command:
-
-```bash
-~/.config/clusteraid/
-└── <cluster>/
-    └── configs/
-        ├── general.yaml  # Cluster configuration (review this)
-        └── secrets.yaml  # Credentials (review this, store in password manager)
+```text
+~/.config/clusteraid/<cluster>/
+├── configs/
+│   ├── general.yaml
+│   └── secrets.yaml
+├── kubeconfigs/     # after bootstrap
+└── logs/            # one file per run
 ```
 
-Bootstrap outputs land in the same per-cluster directory:
+On macOS the directory is `~/Library/Application Support/clusteraid/`. To keep the files somewhere else, add
+`--configs-directory <dir>` here and to every later command.
 
-```bash
-~/.config/clusteraid/
-└── <cluster>/
-    ├── configs/              # general.yaml, secrets.yaml
-    ├── kubeconfigs/
-    │   └── main.yaml         # Kubeconfig for your cluster (after bootstrap)
-    └── logs/                 # One timestamped log file per run
-```
+With one saved cluster, later commands find it by themselves. With more than one, add `--cluster-name <cluster>`.
 
-(With an explicit `--configs-directory`, everything — config files and outputs alike — lives in that
-directory instead; the per-user tree above is only used when you don't pass the flag.)
+At the end it asks whether to bootstrap now. Choose "Later" to look at the files first.
 
-## Step 2: Review general.yaml
+## Review general.yaml
 
-The `general.yaml` file defines your cluster's infrastructure. The interactive prompt fills in everything required -
-hand-edit only when you want to override defaults. The authoritative field reference (all providers, all fields) is
-the generated [config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md).
+Every field is in the
+[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md). The ClusterAid
+guides for [AWS](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md),
+[Azure](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/azure.md) and
+[Hetzner](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/hetzner.md) have complete examples.
 
-### Common Configuration (All Providers)
+These are the fields to look at before a first bootstrap:
+
+- `cluster.name` can't contain dots, and you can't change it later.
+- `cluster.k8sVersion` must be a version ClusterAid supports for your provider. See
+  [Kubernetes version support](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/kubernetes-version-support.md).
+- `forkURLs.kubeaid.version` is the KubeAid release the cluster runs. Use a tag from the
+  [releases page](https://github.com/Obmondo/KubeAid/releases).
+- The machine types and counts cost money. The defaults are three control-plane nodes on AWS and Azure.
+
+The top of a generated file looks like this, without the less common fields:
 
 ```yaml
-# Git server SSH access.
-# Exactly one of privateKeyFilePath / useSSHAgent must be set.
-git:
+git:                                # the push key, used by clusteraid
   sshUsername: git
-  privateKeyFilePath: /home/you/.ssh/id_ed25519
-  # useSSHAgent: true
+  useSSHAgent: false                # or true, without privateKeyFilePath
+  privateKeyFilePath: /home/you/.ssh/my-cluster-push
 
-# Repository fork URLs (SSH URLs; both must be hosted on the same Git server).
 forkURLs:
   kubeaid:
-    url: git@github.com:<your-org>/KubeAid
-    version: <tag / branch / commit>   # optional: pin the KubeAid version
+    url: https://github.com/Obmondo/KubeAid.git
+    version: 42.0.0
   kubeaidConfig:
-    url: git@github.com:<your-org>/kubeaid-config
+    url: git@github.com:<your-org>/kubeaid-config.git
 
-# Cluster specification
 cluster:
-  name: my-cluster              # Unique cluster name (no dots allowed)
-  k8sVersion: v1.34.0           # Kubernetes version
-
-  # ArgoCD deploy keys (SSH). Each takes privateKeyFilePath or useSSHAgent,
-  # exactly like the git section above.
+  name: my-cluster
+  k8sVersion: v1.36.7
   argoCD:
     deployKeys:
-      kubeaid:
-        useSSHAgent: true
-      kubeaidConfig:
-        useSSHAgent: true
+      kubeaidConfig:                # the read-only key, used by Argo CD
+        privateKeyFilePath: /home/you/.ssh/my-cluster-argocd
 ```
 
-> **Note on Kubernetes versions:** supported ranges differ per provider. Cluster API clouds (AWS, Azure, Hetzner)
-> support v1.30 up to the latest released (non-EOL) version; bare metal (KubeOne) supports **v1.33 - v1.35** only;
-> EKS requires >= v1.33.
+The `cloud` section has exactly one provider under it.
 
-### Provider-Specific Configuration
+### AWS
 
-The `cloud` section differs by provider - exactly one of `cloud.aws`, `cloud.azure`, `cloud.hetzner`,
-`cloud.bare-metal` (note the hyphen; Hetzner's *nested* bare-metal key is spelled `bareMetal`) or `cloud.local`
-is set. The interactive prompt generates the correct section for your provider; the samples below only highlight
-the key fields. For the full per-provider schema, see the
-[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md).
-
-#### AWS
+`config generate` sets the region, the EC2 key pair, the control plane and one group of workers. A second group looks
+like the first with another `name`:
 
 ```yaml
 cloud:
   aws:
-    region: eu-central-1         # Frankfurt; change to your preferred region
-    sshKeyName: kubeaid-demo     # Name of your AWS SSH keypair
+    region: eu-west-1
+    sshKeyName: <key-pair>
     controlPlane:
-      instanceType: t3.medium
+      instanceType: t4g.medium
       replicas: 3
       ami:
-        id: <ami-id>
+        id: <arm64-ami-id>
     nodeGroups:
       - name: workers
-        instanceType: t3.large
+        instanceType: c6i.xlarge
+        sshKeyName: <key-pair>
+        ami:
+          id: <amd64-ami-id>
         rootVolumeSize: 35
-        cpu: 2
+        cpu: 4
         memory: 8
-        minSize: 1
-        maxSize: 10
+        minSize: 3
+        maxSize: 6
 ```
 
-#### AWS EKS (managed control plane)
+Each AMI must have Kubernetes in it, at the version in `cluster.k8sVersion`, and fit the CPU architecture of the instance
+type. `config generate` fills in plain Ubuntu images, so replace both IDs with the
+[images you built](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/aws.md#machine-images).
 
-Set `eks: true` to get an AWS managed (EKS) control plane instead of the
-self-managed EC2 one. AWS runs the control plane multi-AZ, CAPA resolves the
-EKS optimized AL2023 worker AMIs itself, and workers stay keyless — so
-`controlPlane`, `sshKeyName` and per-node-group AMIs must be left unset.
-Requires Kubernetes >= v1.33.
+You don't have to look up `cpu` and `memory`: `clusteraid` reads them from AWS and uses those, whatever the file says.
+
+### AWS EKS (managed control plane)
 
 ```yaml
 cloud:
   aws:
-    region: eu-central-1
+    region: eu-west-1
     eks: true
-    bastionEnabled: true
-    nodeGroups:
-      - name: default
-        minSize: 3
-        maxSize: 6
-        cpu: 4
-        memory: 8
-        instanceType: c6i.xlarge
-        rootVolumeSize: 35
 ```
 
-> **Note:** `cluster upgrade` doesn't apply to EKS clusters — bump
-> `global.kubernetes.version` in `argocd-apps/values-capi-cluster.yaml` in your
-> kubeaid-config repo and let ArgoCD sync; CAPA then upgrades the control plane
-> and rolls the node-groups.
+AWS runs the control plane and picks the node images. Leave `controlPlane`, `sshKeyName` and the AMI fields out.
+At least one node group is required, in the same form as above but without `sshKeyName` and `ami`.
 
-#### Azure
+EKS and AKS clusters are upgraded [in Git](./basic-operations.md#eks-and-aks), not with `clusteraid cluster upgrade`.
 
-The `cloud.azure` section takes `tenantID`, `subscriptionID` and `location`, plus a `controlPlane` and `nodeGroups`
-(each node group with `vmSize`, `diskSizeGB`, `cpu`, `memory`, `minSize`, `maxSize`). Self-managed clusters
-additionally need the SSH public key and workload-identity settings described in
-[Prerequisites](./prerequisites.md) - see the
-[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) for the full schema.
+### Azure
 
-#### Azure AKS (managed control plane)
+Self-managed clusters need the two RSA keys from [Prerequisites](./prerequisites.md#azure): `sshPublicKey` for the
+virtual machines, and `workloadIdentity.openIDProviderSSHKeyPair` for the token signing key. `storageAccount` must be
+unique in all of Azure, 3 to 24 lowercase letters and digits.
 
-Set `aks: true` to get an Azure managed (AKS) control plane instead of the
-self-managed VM one. Azure owns the control plane, the node images and the
-agent-pool autoscaling, and CAPZ authenticates with your AAD service principal
-directly — so `controlPlane`, `sshPublicKey`, `canonicalUbuntuImage`,
-`storageAccount`, `workloadIdentity` and `aadApplication` must all be left
-unset. Node-groups become AKS agent pools: the first one is the required
-`System` pool, and names must be 1-12 lowercase alphanumeric characters
-starting with a letter.
+### Azure AKS (managed control plane)
 
 ```yaml
 cloud:
   azure:
+    aks: true
     tenantID: <tenant-id>
     subscriptionID: <subscription-id>
     location: westeurope
-    aks: true
     nodeGroups:
       - name: default
-        minSize: 3
-        maxSize: 6
-        cpu: 4
-        memory: 8
         vmSize: Standard_F4s_v2
         diskSizeGB: 128
+        cpu: 4
+        memory: 8
+        minSize: 3
+        maxSize: 6
 ```
 
-> **Note:** Register the `KubeProxyConfigurationPreview` feature on your
-> subscription before bootstrapping (see [Prerequisites](./prerequisites.md)) —
-> KubeAid disables AKS's kube-proxy and runs Cilium with kube-proxy
-> replacement. Like EKS, `cluster upgrade` doesn't apply: bump
-> `global.kubernetes.version` in `argocd-apps/values-capi-cluster.yaml` and let
-> ArgoCD sync.
+Leave out `controlPlane`, `sshPublicKey`, `canonicalUbuntuImage`, `storageAccount`, `workloadIdentity` and
+`aadApplication`. Node group names become AKS agent pool names: 1 to 12 lowercase letters and digits, starting with a
+letter. The first group is the pool AKS runs its own system pods on.
 
-#### Hetzner
+### Hetzner
 
-The `cloud.hetzner` section supports three modes via `mode: hcloud | bare-metal | hybrid`. All modes share a
-Hetzner `sshKeyPair`; HCloud clusters add `hcloud` (zone, image, control plane machine type, node groups), while
-Hetzner bare-metal clusters add the **nested** `bareMetal` key (camelCase - only the *top-level* SSH-only provider
-key `cloud.bare-metal` is hyphenated) with per-host settings such as `wipeDisks`. The interactive prompt
-collects all of this; see the
-[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) for the full schema.
+`cloud.hetzner.mode` is `hcloud`, `bare-metal` or `hybrid`. Settings for dedicated servers go under
+`cloud.hetzner.bareMetal`, in camel case. `cloud.bare-metal`, with a hyphen, is something else: your own servers, see
+below.
 
-> **Note:** HCloud storage only allows a maximum of 16 buckets per physical node. Plan your PV usage accordingly
-> to avoid running out of PVs before node resources are exhausted.
+Hetzner sells different server types in different locations, so choose the worker type yourself. Set
+`cloud.hetzner.nodeGroups.hcloud[].machineType` to a type sold in your region, for example `cpx32`.
+`hcloud server-type list` shows the types and where they are sold.
 
-#### Bare Metal (SSH-only)
+Keep HCloud servers in `fsn1`, `nbg1` or `hel1`. The private network is always created in the `eu-central` zone.
 
-SSH-only bare metal clusters (provisioned via KubeOne) live under the top-level `cloud.bare-metal` key (note the
-hyphen). The interactive prompt collects the control-plane and node-group host addresses and SSH settings; see
-the [config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) for the full
-schema. KubeOne supports Kubernetes **v1.33 - v1.35** only.
+For dedicated servers, check each server ID and each disk WWN twice. Those disks are erased.
 
-> **Note:** Host addresses should come from a valid private IP range (RFC 1918), e.g. `10.0.0.0/8`,
-> `172.16.0.0/12` or `192.168.0.0/16`. These addresses are for **internal cluster communication** and should not
-> be publicly routable.
+### Your own servers
 
-#### Local K3D
+`cloud.bare-metal` lists the address of each control-plane node and worker. Use private addresses (`10.0.0.0/8`,
+`172.16.0.0/12` or `192.168.0.0/16`): the nodes talk to each other on them.
+
+### Local
 
 ```yaml
 cloud:
   local: {}
 ```
 
-## Step 3: Review secrets.yaml
+This gives a K3D cluster. For k0s, see the
+[local k0s guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/local-k0s.md).
 
-The `secrets.yaml` file contains sensitive credentials. **Do not commit this file to Git.**
+## Review secrets.yaml
 
-The interactive prompt fills this file in for you. Its only top-level keys are `aws`, `azure`, `hetzner`,
-`keycloak`, `netbird` and `acme`. There are **no Git credentials** here (Git access is SSH-only, configured in
-`general.yaml`) and **no ArgoCD admin password** (that is generated in-cluster - see
-[Post-Configuration](./post-configuration.md)).
-
-### Provider-Specific Secrets
-
-#### AWS Secrets
+`config generate` fills it in. It holds only what your provider needs:
 
 ```yaml
 aws:
-  accessKeyID: <aws-access-key>
-  secretAccessKey: <aws-secret-key>
-  sessionToken: <session-token>         # Only when using temporary credentials
+  accessKeyID: <access key ID>
+  secretAccessKey: <secret access key>
+  sessionToken: <session token>          # only with temporary credentials
 ```
-
-#### Azure Secrets
 
 ```yaml
 azure:
-  clientID: <service-principal-client-id>
-  clientSecret: <service-principal-secret>
+  clientID: <service principal client ID>
+  clientSecret: <service principal secret>
 ```
-
-#### Hetzner credentials
 
 ```yaml
 hetzner:
-  apiToken: <hcloud-api-token>
-  robot:                                # For bare metal only
-    user: <robot-username>
-    password: <robot-password>
+  apiToken: <hcloud token>
+  robot:                                 # only for bare metal and hybrid
+    user: <web service user>
+    password: <web service password>
 ```
 
-#### Keycloak / NetBird / ACME (VPN-type clusters)
+There are no Git credentials and no Argo CD password in it.
 
-The `keycloak`, `netbird` and `acme` keys hold secrets for VPN-type clusters (`cluster.type: vpn`). Values left
-blank are auto-generated on first run where possible. See the
-[config reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) for details.
+### Keycloak / NetBird / ACME (VPN-type clusters)
 
-> **Note:** Bare metal (SSH-only) clusters need no `secrets.yaml` entries - node access uses the SSH key or
-> SSH agent configured in `general.yaml`.
+A Hetzner HCloud cluster with `cluster.type: vpn` runs NetBird and Keycloak, and you reach its API through the VPN. The
+`keycloak`, `netbird` and `acme` keys hold their secrets. Values you leave empty are generated on the first run where
+that is possible. The
+[VPN cluster architecture](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-hcloud-vpn-cluster.md)
+explains the parts.
 
-## Step 4: Validate Configuration
+You must be able to add DNS records for its domains while bootstrap runs.
 
-Before proceeding, verify your configuration:
+## Check and store
 
-1. **Check file locations:**
+```bash
+clusteraid config check
+```
 
-   ```bash
-   ls -la ~/.config/clusteraid/<cluster>/configs/
-   # Should show: general.yaml, secrets.yaml
-   # Expected owner: your current user (or root if running as root)
-   # Expected file mode: -rw------- (600) for secrets.yaml to protect credentials
-   #                     -rw-r--r-- (644) is acceptable for general.yaml
-   ```
+It checks the config, Docker, both Git keys and, on a cloud, that the machine types exist. It creates nothing. It
+stops at the first mistake in the config, so run it again after each fix.
 
-2. **Validate YAML syntax:**
+Then put `secrets.yaml` in your password manager. With [pass](https://www.passwordstore.org/):
 
-   ```bash
-   yq eval '.' ~/.config/clusteraid/<cluster>/configs/general.yaml > /dev/null && echo "general.yaml is valid"
-   yq eval '.' ~/.config/clusteraid/<cluster>/configs/secrets.yaml > /dev/null && echo "secrets.yaml is valid"
-   ```
+```bash
+pass insert -m kubeaid/<cluster>/secrets.yaml < ~/.config/clusteraid/<cluster>/configs/secrets.yaml
+```
 
-3. **Store secrets securely:**
-
-   ```bash
-   # Example using pass
-   pass insert kubeaid/my-cluster/secrets.yaml < ~/.config/clusteraid/<cluster>/configs/secrets.yaml
-   ```
+Next: [Installation](./installation.md).
