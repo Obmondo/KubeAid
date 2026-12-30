@@ -55,13 +55,22 @@ Reboot one node at a time, and only start the next when the first is completely 
    If the drain waits on a PodDisruptionBudget, the
    [kernel upgrade steps](../getting-started/basic-operations.md#per-node) say what to do for PostgreSQL.
 
-2. Reboot the server over SSH, or from the provider's console:
+2. Control-plane servers on Hetzner bare metal: check that the Failover IP points to another server. The drain moves it,
+   which takes about two minutes, and `kubectl` can hang meanwhile:
+
+   ```sh
+   kubectl -n kube-system logs deploy/hetzner-robot-failover --tail=5
+   ```
+
+   The last line must say that the Failover IP was updated, or that it already points to the node this Pod runs on.
+
+3. Reboot the server over SSH, or from the provider's console:
 
    ```sh
    ssh root@<node-ip> systemctl reboot
    ```
 
-3. Wait until the node is `Ready,SchedulingDisabled` (stop the watch with Ctrl+C):
+4. Wait until the node is `Ready,SchedulingDisabled` (stop the watch with Ctrl+C):
 
    ```sh
    kubectl get node <node-name> -w
@@ -89,7 +98,7 @@ Reboot one node at a time, and only start the next when the first is completely 
 3. Check for pods that didn't come back:
 
    ```sh
-   kubectl get pods -A --field-selector status.phase!=Running,status.phase!=Succeeded
+   kubectl get pods -A | grep -vE '([0-9]+)/\1 +Running|Completed'
    ```
 
 If you change your mind after the drain, `kubectl uncordon` is enough to go back. If the node isn't back after 10

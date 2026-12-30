@@ -37,11 +37,8 @@ cat /proc/mdstat
 
 > [!WARNING]
 > On Hetzner servers set up by ClusterAid, one disk can hold three things: the operating system on software RAID
-> (partitions 1 to 3), the ZFS pool (partition 5) and a Ceph OSD (partition 6). This page only rebuilds the ZFS mirror.
-> On such a disk, never give the whole disk to `zpool replace`. Follow
-> [Hetzner's guide](https://docs.hetzner.com/robot/dedicated-server/raid/exchanging-hard-disks-in-a-software-raid/)
-> for the partition table, the RAID and the boot loader first, and then use partition 5. We have no tested steps for
-> the Ceph partition.
+> (partitions 1 to 3), the ZFS pool (partition 5) and a Ceph OSD (partition 6). On such a disk, never give the whole
+> disk to `zpool replace`. Follow phase 2 in order: it says when to copy the partitions and rebuild the RAID.
 
 ## What you need
 
@@ -114,6 +111,15 @@ DaemonSet pods and static pods (etcd, the API server) stay, which is expected. I
 drain, see the [notes for PostgreSQL](../getting-started/basic-operations.md#per-node). Pods with volumes on the ZFS pool
 stay `Pending` until the node is back.
 
+If this is a control-plane server on Hetzner bare metal, check that the Failover IP points to another server. The drain
+moves it, which takes about two minutes, and `kubectl` can hang meanwhile:
+
+```sh
+kubectl -n kube-system logs deploy/hetzner-robot-failover --tail=5
+```
+
+The last line must say that the Failover IP was updated, or that it already points to the node this Pod runs on.
+
 To go back at this point, run `kubectl uncordon <node-name>` and undo step 3.
 
 ### 5. Shut the server down
@@ -146,18 +152,31 @@ the new one should be blank.
 ### 2. Wipe the new disk
 
 > [!CAUTION]
-> These commands erase the disk, and the other disk holds the only copy of the data. Compare the serial number again
-> right before you run them.
+> This erases the disk, and the other disk holds the only copy of the data. Compare the serial number again right before
+> you run it. `Device or resource busy` means that the disk is in use, so it is the wrong one. Never add `-f` to get
+> past that message.
 
 ```sh
-wipefs -a /dev/<new-disk>
-blkdiscard -f /dev/<new-disk>
+wipefs -a /dev/<new-disk> && blkdiscard /dev/<new-disk>
 ```
 
-They remove leftovers from an earlier use of the disk. If the server is in a rescue system, reboot into the normal
-operating system afterwards.
+It removes leftovers from an earlier use of the disk. On a hard disk, `blkdiscard` fails with
+`Operation not supported`. That is fine.
+
+In a rescue system the healthy disk may not be in use, and then nothing stops you from wiping it. Wipe the disk from the
+normal operating system if the server still boots. If you used the rescue system, reboot into the normal one afterwards.
 
 ### 3. Rebuild the mirror
+
+On a Hetzner server set up by ClusterAid, first follow
+[Hetzner's guide](https://docs.hetzner.com/robot/dedicated-server/raid/exchanging-hard-disks-in-a-software-raid/) to copy
+the partition table from the healthy disk to the new one, and to add partitions 1 to 3 to the RAID. Its boot loader step
+is only for servers in legacy BIOS mode.
+[With UEFI](https://docs.hetzner.com/robot/dedicated-server/operating-systems/uefi/) the boot files are on partition 1,
+in the RAID. Then use partition 5 of the new disk here: `/dev/disk/by-id/<new-disk>-part5`.
+
+`zpool status` may show the old disk as a long number. Use that number, and ignore the `was /dev/...` next to it. The
+healthy disk can have that name now.
 
 ```sh
 zpool status <pool>
@@ -179,13 +198,30 @@ The rebuild (`resilver`) runs in the background. Repeat the last command until t
    kubectl uncordon <node-name>
    ```
 
-3. Wait for Ceph. All OSDs should be `up` and all placement groups `active+clean`. This can take three to four hours.
+3. If the failed disk held a Ceph OSD, that OSD never comes back. Find the ID that is `down` on this node, and check
+   that all others are `up`:
+
+   ```sh
+   kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd tree
+   ```
+
+   Then remove it. When the operator restarts, Rook creates a new OSD on the empty partition 6 of the new disk. See
+   [Remove an OSD](https://rook.io/docs/rook/latest/Storage-Configuration/Advanced/ceph-osd-mgmt/#remove-an-osd) in
+   Rook's documentation.
+
+   ```sh
+   kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd purge <id> --yes-i-really-mean-it
+   kubectl -n rook-ceph delete deploy rook-ceph-osd-<id>
+   kubectl -n rook-ceph rollout restart deploy/rook-ceph-operator
+   ```
+
+4. Wait for Ceph. All OSDs should be `up` and all placement groups `active+clean`. This can take three to four hours.
 
    ```sh
    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
    ```
 
-4. Only then unset `noout`, and turn the health checks on again when every Machine is ready:
+5. Only then unset `noout`, and turn the health checks on again when every Machine is ready:
 
    ```sh
    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd unset noout
@@ -193,11 +229,11 @@ The rebuild (`resilver`) runs in the background. Repeat the last command until t
    kubectl -n capi-cluster annotate mhc --all cluster.x-k8s.io/paused-
    ```
 
-5. Check everything once more, and remove the alert silences:
+6. Check everything once more, and remove the alert silences:
 
    ```sh
    kubectl get nodes                                                 # all Ready, none SchedulingDisabled
    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status   # HEALTH_OK
    ssh root@<node-ip> zpool status                                   # ONLINE, no errors
-   kubectl get pods -A --field-selector status.phase!=Running,status.phase!=Succeeded   # nothing stuck
+   kubectl get pods -A | grep -vE '([0-9]+)/\1 +Running|Completed'  # only the header
    ```
