@@ -169,9 +169,13 @@ letter. The first group is the pool AKS runs its own system pods on.
 `cloud.hetzner.bareMetal`, in camel case. `cloud.bare-metal`, with a hyphen, is something else: your own servers, see
 below.
 
-Hetzner sells different server types in different locations, so choose the worker type yourself. Set
-`cloud.hetzner.nodeGroups.hcloud[].machineType` to a type sold in your region, for example `cpx32`.
-`hcloud server-type list` shows the types and where they are sold.
+Hetzner sells different server types in different locations, and a type can be sold out. So check both types before you
+bootstrap. `hcloud server-type list` shows the types and where they are sold.
+
+| Servers | Setting under `cloud.hetzner` | Type |
+| --- | --- | --- |
+| Control plane | `controlPlane.hcloud.machineType` | `cax21` by default, an Arm type. If it's sold out, use an x86 type such as `cpx32` |
+| Workers | `nodeGroups.hcloud[].machineType` | One that is sold in your region, for example `cpx32` |
 
 Keep HCloud servers in `fsn1`, `nbg1` or `hel1`. The private network is always created in the `eu-central` zone.
 

@@ -66,9 +66,9 @@ it to your own Git server, so that your clusters keep working when GitHub is dow
 in your copy. Don't commit to the mirror's `master` branch: updates arrive there, and your settings belong in
 `kubeaid-config`.
 
-To use a mirror, set `forkURLs.kubeaid.url` in `general.yaml` to its URL. The mirror needs the
-[release tags](./post-configuration.md#step-6-configure-updates) too. If the URL is an SSH URL, Argo CD needs a second
-read-only deploy key, for the mirror. Set its file as `cluster.argoCD.deployKeys.kubeaid.privateKeyFilePath`.
+To use a mirror, set `forkURLs.kubeaid.url` in `general.yaml` to its HTTPS URL. The mirror must be readable without a
+login, because new control-plane nodes clone it too, and they have no key for it. It also needs the
+[release tags](./post-configuration.md#step-6-configure-updates).
 
 ## Git access (SSH only)
 
