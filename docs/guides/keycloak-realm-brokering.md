@@ -57,7 +57,8 @@ the users in the tenant realms. It must be a positive integer, unique across all
 > [!CAUTION]
 > The application recognises an account by this number. A user who can edit it can take over someone else's account. In
 > every tenant realm and in the hub, declare the attribute under **Realm settings > User profile** and let only
-> administrators edit it.
+> administrators edit it. The administrators of a tenant realm can still set any number for their users, so only connect
+> realms whose administrators you trust with every account in the application.
 
 `<host>` is the Keycloak base URL, for example
 `https://auth.example.com/auth`. Drop `/auth` if the chart runs without
@@ -65,8 +66,7 @@ the users in the tenant realms. It must be a positive integer, unique across all
 
 ## Step 1: Prepare the hub realm
 
-The hub is usually the realm the application already logs in against. It needs two
-realm settings and nothing else.
+The hub is usually the realm the application already logs in against. It needs these realm settings:
 
 1. **Realm settings > General**: switch **Organizations** on.
 2. **Realm settings > User profile > Create attribute**: name `app_user_id`, and
@@ -76,6 +76,8 @@ realm settings and nothing else.
 3. **Realm settings > Login**: **User registration** and **Forgot password** off.
    Nobody should get a local password in the hub; the only users here are the
    shadow accounts Keycloak creates on first brokered login.
+4. **Realm settings > Email**: your mail server. The hub sends an email to users whose address isn't verified in the
+   tenant, and to users who [already have a hub account](#users-who-already-have-a-hub-account).
 
 **Save**.
 
@@ -131,7 +133,9 @@ In the hub realm:
    - **Trust Email** on. The brokered email counts as verified when the tenant's
      token says so, and by default when it carries no `email_verified` claim.
      Without it the hub asks every new user to verify an address the tenant
-     has verified.
+     has verified. In the tenant realm, switch **Email verified** on for the users whose
+     address you know is right. The others get an email from the hub at the first login. If the
+     hub has no mail server, they see "Failed to send email" and can't log in.
    - **Hide on login page** on. Organizations do the routing, and a visible button
      per tenant would show your customer list to every visitor.
    - Sync mode: "Force", so a name changed in the tenant realm shows up in the
@@ -152,11 +156,19 @@ keeps it, so the application never sees the id change. A shadow user from before
 the importer never gets the attribute. Delete it, and the next login creates it again.
 
 The hub's first-login flow keeps its defaults. "Create User If Unique" creates the
-shadow account when the email is new to the hub. When the email already belongs to
-a local hub account, the flow falls through to "Confirm Link Existing Account", and
-the user proves ownership once (by email, or by re-authenticating with the old
-local password) before the two are linked. That is the path every pre-existing
-user takes on the first login after the move.
+shadow account when the email is new to the hub.
+
+### Users who already have a hub account
+
+The hub shows its own password form to every user who has a password there, and doesn't send them to the tenant realm.
+So after step 4, do this in the hub under **Users** for each of them:
+
+1. Open the user's **Identity provider links** tab, click **Link account** next to the tenant's provider, and enter the
+   user's ID and username from the tenant realm.
+2. On the **Credentials** tab, delete the password.
+
+You can leave out the first step if the hub has a mail server. The user then chooses "Add to existing account" at the
+next login, and confirms it with a link in an email.
 
 ## Step 4: Create an organization per tenant
 
@@ -183,9 +195,12 @@ while the tenant still has local hub accounts.
 
 After a brokered login the user is added to the organization automatically, but
 only when the email domain the tenant returned matches one of the organization's
-domains (Keycloak calls this the domain gate). Shared mailbox domains such as
-`gmail.com` therefore cannot be routed: a tenant whose staff use personal
-addresses needs a vanity login link with `kc_idp_hint=<alias>` instead of a domain.
+domains (Keycloak calls this the domain gate). If the organization has a domain, a user
+with an address from another domain can't log in through its provider.
+
+Shared mailbox domains such as `gmail.com` can't be routed. If a tenant's staff use
+personal addresses, don't create an organization for it. Give them a login link to the
+application that adds `kc_idp_hint=<alias>` to the hub's login URL.
 
 The identity-first login page tells a visitor whether a domain is known to the
 realm. This belongs to the feature and was reported as CVE-2026-4633. Keep Keycloak up to

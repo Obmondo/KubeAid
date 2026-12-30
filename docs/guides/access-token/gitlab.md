@@ -23,7 +23,7 @@ On GitLab.com they need Premium or Ultimate.
 | `read_repository` | Pulling the repository. Enough for Argo CD |
 | `write_repository` | Pulling and pushing |
 | `read_registry` | Pulling container images |
-| `write_registry` | Pushing container images |
+| `write_registry` | Pushing container images, together with `read_registry` |
 | `read_api` | Reading everything through the API |
 | `api` | Everything through the API, including creating merge requests |
 

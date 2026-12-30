@@ -7,7 +7,8 @@ A token lets Argo CD or a CI job use a private GitHub repository over HTTPS. You
 - A GitHub Actions workflow that only touches its own repository can use the built-in `GITHUB_TOKEN`.
 
 A token belongs to a user and stops working when that user leaves. For automation, create it as a separate user that
-can reach only the repositories it needs, for example `kubeaid-argocd`.
+can reach only the repositories it needs, for example `kubeaid-argocd`. Make that user a member of the organization that
+owns the repository. An outside collaborator can't select the organization for a fine-grained token.
 
 ## Create the token
 

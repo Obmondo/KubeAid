@@ -87,21 +87,19 @@ kubectl logs -n ciso-assistant deploy/ciso-assistant-backend -c backend | grep -
 
 ## Create the first administrator
 
+At the first start, the app creates an administrator with the address in `emailAdmin`, without a password. Set one:
+
 ```sh
 kubectl exec -it -n ciso-assistant deploy/ciso-assistant-backend -c backend -- \
-  poetry run python manage.py createsuperuser
+  poetry run python manage.py changepassword admin@example.com
 ```
 
-It asks for an email address and a password.
+To create an administrator with another address, use `createsuperuser` in place of `changepassword <address>`. It asks
+for the address and a password.
 
 ## Troubleshooting
 
-If you lost the password:
-
-```sh
-kubectl exec -it -n ciso-assistant deploy/ciso-assistant-backend -c backend -- \
-  poetry run python manage.py changepassword <email>
-```
+If an administrator lost the password, set a new one with `changepassword` as above.
 
 To see which administrators exist, open a Django shell with `poetry run python manage.py shell` in the same container:
 

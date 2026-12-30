@@ -11,11 +11,12 @@ To install it, set up email or create the first administrator, see the
 ## Add people
 
 1. Go to **Organization > Users > Add user**.
-2. Enter the email address and choose a role. For an administrator, choose the admin role.
-3. Save. The user gets an email with a link to set a password.
+2. Enter the email address and save. The user gets an email with a link to set a password.
+3. A new user has no rights yet. Open the user, click **Edit** and choose the **User groups**, for example
+   `Global - Administrator` for an administrator.
 
-If the email doesn't arrive, [email isn't set up](../../argocd-helm-charts/ciso-assistant/README.md#email). To change a
-role later, open the user in the same list.
+If the email doesn't arrive, [email isn't set up](../../argocd-helm-charts/ciso-assistant/README.md#email). You can also
+set a temporary password on the user's edit page. To change a user's rights later, change the groups there.
 
 ## Add evidence
 

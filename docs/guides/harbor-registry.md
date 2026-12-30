@@ -13,7 +13,8 @@ The examples use `harbor.example.com` as the registry and `demo` as the project.
 
 A project administrator adds you under **Projects** > (project) > **Members** and picks a
 [role](https://goharbor.io/docs/main/administration/managing-users/user-permissions-by-role/). You need at least
-Developer to push.
+Developer to push. If your Harbor uses Keycloak, log in to Harbor once first. The administrator can't find you before
+that.
 
 If you log in to Harbor through Keycloak, your Keycloak password doesn't work on the command line. Click your name at
 the top right, open **User Profile** and copy the **CLI secret**. That is your registry password.
@@ -47,7 +48,12 @@ buildah push harbor.example.com/demo/my-app:1.0.0
 
 Don't use a person's CLI secret in CI. Create a
 [robot account](https://goharbor.io/docs/main/working-with-projects/project-configuration/create-robot-accounts/) in the
-project that may only push and pull, and store its name and secret as CI secrets.
+project that may only push and pull, and store its name and secret as CI secrets. The name has a `$` in it, so in a
+shell put it in single quotes:
+
+```sh
+echo "$HARBOR_PASSWORD" | docker login harbor.example.com -u 'robot$demo+ci' --password-stdin
+```
 
 This workflow runs in Gitea Actions and GitHub Actions:
 
