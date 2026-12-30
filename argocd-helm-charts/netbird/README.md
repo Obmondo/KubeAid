@@ -235,9 +235,11 @@ For it to work:
   you have one.
 - coturn tolerates the taints of those nodes. Control plane nodes usually have one. Set `coturn.deployment.tolerations`,
   or the DaemonSet runs nowhere and STUN and TURN don't answer.
-- If a node reaches the internet through a floating or NAT address, `coturn.coturn.extraTurnserverConfiguration`
-  contains `external-ip=<public-ip>/<private-ip>`. Otherwise coturn advertises the address it is bound to. Copy the
-  default lines too, because your value replaces the whole text.
+- If the DNS records point at a Floating IP that is configured on the nodes, set `coturn.coturn.listeningIP` to that
+  address. Otherwise coturn answers from the node's own address, and clients drop the reply.
+- If a node reaches the internet through a NAT address, `coturn.coturn.extraTurnserverConfiguration` contains
+  `external-ip=<public-ip>/<private-ip>`. Otherwise coturn advertises the address it is bound to. Copy the default lines
+  too, because your value replaces the whole text.
 
 > [!WARNING]
 > Every enrolled peer has the same static TURN password, because `turnConfig.timeBasedCredentials` is `false`. The chart

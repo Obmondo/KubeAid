@@ -8,9 +8,30 @@ Use it when the VPN cluster has one control-plane node and you want it to surviv
 `kubectl`, `clusterctl` and `hcloud`, write access to kubeaid-config, access to the Hetzner Cloud project and to the
 DNS zone.
 
-Three cax21 (4 vCPU, 8 GB each) cost less than the single cpx32 did. The setup also uses one Floating IP and one load
-balancer, about €10 a month together (Hetzner prices, October 2026). If you change to ARM too, check first that every
-image the cluster runs has an arm64 build.
+You pay for three servers and a Floating IP. `hcloud server-type describe <type>` shows the prices. Check in the Hetzner
+Cloud Console that your location has the server type in stock, because Arm types (`cax`) often aren't. If you change to
+Arm too, check first that every image the cluster runs has an arm64 build.
+
+## Check that this page fits your cluster
+
+> [!CAUTION]
+> Use this page only if the cluster has a load balancer for the Kubernetes API. Without one, the API's DNS name points
+> at the only server, and this page replaces that server.
+
+The load balancer has the name of the cluster:
+
+```sh
+hcloud load-balancer describe <cluster-name>
+```
+
+It needs a service on port 6443 and a label selector target
+`caph-cluster-<cluster-name>=owned,machine_type=control_plane`. That is how new control-plane nodes get their traffic.
+
+A cluster that ClusterAid v0.29.5 or newer created with one control-plane node and no workers doesn't have it. Its
+`values-capi-cluster.yaml` says `type: public` under `hetzner.network`. Cluster API can't add the load balancer or the
+private network later. For such a cluster, create a
+[new VPN cluster](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/hetzner.md#vpn-clusters) with three
+control-plane nodes, and [restore](backup-restore.md) the NetBird and Keycloak databases there.
 
 > [!WARNING]
 > The old node, with the only copy of etcd on it, gets replaced. Don't skip the backups in step 1 or the delete
@@ -75,23 +96,60 @@ Floating IP that hcloud-fip-controller keeps on a healthy node; see [step 2](#2-
 
 ## 2. Get everything into git
 
-Check every app's diff in Argo CD first: everything has to be in git before the move. Then raise these PRs:
+Check every app's diff in Argo CD first: everything has to be in git before the move.
+
+Create the Floating IP for STUN/TURN, in one of the control plane's regions. Keep the name, ClusterAid looks for it:
+
+```sh
+hcloud floating-ip create --type ipv4 --home-location <region> --name <cluster-name>-coturn --enable-protection delete
+```
+
+Then raise these PRs:
 
 1. Update the cluster to the latest KubeAid release.
 2. Run Coturn as a DaemonSet. That is the default in current KubeAid releases, so only check that your values don't
    change it.
-3. The control-plane change in `values-capi-cluster.yaml`: the new machine type, `replicas: 3`, and the SSH keys of
-   everyone who needs to reach the nodes, under `global.additionalUsers`. Nodes only get these users when they're
-   created, so the keys have to be in this PR; adding them later starts another roll.
+3. The control-plane change in `values-capi-cluster.yaml`: the new machine type, three replicas, the Floating IP, and
+   the SSH keys of everyone who needs to reach the nodes. Nodes only get the address and the users when they're
+   created, so both have to be in this PR; adding them later starts another roll.
 
    ```yaml
    global:
      additionalUsers:
        - name: <user>
-         sshPublicKey: ssh-rsa AAAA... <user>
+         sshPublicKey: ssh-ed25519 AAAA... <user>
+   hetzner:
+     controlPlane:
+       hcloud:
+         machineType: cax21
+         replicas: 3
+         floatingIPs:
+           - 192.0.2.50      # the Floating IP
    ```
 
-4. Add hcloud-fip-controller for the STUN/TURN Floating IP, with a project-level Hetzner Cloud API token.
+4. The same change in the cluster's `general.yaml`. ClusterAid writes the values files from it, so with the old values
+   the next `clusteraid cluster bootstrap` would undo the move:
+
+   ```yaml
+   cluster:
+     additionalUsers:
+       - name: <user>
+         sshPublicKey: ssh-ed25519 AAAA... <user>
+   cloud:
+     hetzner:
+       controlPlane:
+         hcloud:
+           machineType: cax21
+           replicas: 3
+   ```
+
+5. Add [hcloud-fip-controller](../../argocd-helm-charts/hcloud-fip-controller/README.md) in `kube-system`. It keeps the
+   Floating IP on a healthy node. Its README has the values, with the same address, and the Secret with a Hetzner Cloud
+   API token of this project.
+
+If the cluster has workers too, keep hcloud-fip-controller and Coturn on the control-plane nodes, because only those
+have the address. Set `nodeSelector` to `node-role.kubernetes.io/control-plane: ""`, and `tolerations` for the taint
+of the same name, under `hcloud-fip-controller` and under `coturn.deployment`.
 
 ## 3. Protect what has to survive
 
@@ -116,6 +174,21 @@ kubectl -n keycloakx patch clusters.postgresql.cnpg.io keycloak-pgsql --type mer
 Merge the PRs and sync all apps except `capi-cluster`. Any sync of `capi-cluster` starts the roll.
 
 ## 5. Roll the control plane
+
+New nodes join through the API's DNS name, so it must lead to an address they can reach. After a bootstrap, the load
+balancer has only its private address. Compare the two:
+
+```sh
+dig +short <api-name>
+hcloud load-balancer describe <cluster-name>
+```
+
+If the name still has the public address, turn that on until the three nodes are `Ready`. The API is then open to the
+internet:
+
+```sh
+hcloud load-balancer enable-public-interface <cluster-name>
+```
 
 The machine template is immutable and keeps its name, so the machine type can't change in place. Pause Cluster API,
 delete the template, sync `capi-cluster`, check, then unpause:
@@ -167,29 +240,55 @@ kubectl get nodes -L node.kubernetes.io/instance-type,kubernetes.io/arch
 kubectl -n capi-cluster get machines
 ```
 
-To debug a node that doesn't come up or join, SSH into it with a key from `global.additionalUsers` and check
-cloud-init's logs:
+To debug a node that doesn't come up or join, SSH into it as root and check cloud-init's logs. Use the cluster's own SSH
+key, `cloud.hetzner.sshKeyPair` in `general.yaml`: the users from `global.additionalUsers` have no `sudo`.
 
 ```sh
-ssh <user>@<node-ip>
-sudo cloud-init status --long
-sudo less /var/log/cloud-init.log          # what cloud-init did
-sudo less /var/log/cloud-init-output.log   # output of kubeadm and the bootstrap commands
+ssh root@<node-ip>
+cloud-init status --long
+less /var/log/cloud-init.log          # what cloud-init did
+less /var/log/cloud-init-output.log   # output of kubeadm and the bootstrap commands
 ```
 
 ## 8. Finish
 
 Once the new nodes are healthy:
 
-1. Point the STUN/TURN DNS records at the Floating IP.
-2. Turn off Postgres maintenance mode:
+1. Move STUN/TURN to the Floating IP. Until the DNS change has spread, peers that can't connect directly use NetBird's
+   relay on port 443.
+
+   1. Check that the Floating IP is on one of the new servers: `hcloud floating-ip describe <cluster-name>-coturn`.
+   2. Let Coturn listen on this address, in `values-netbird.yaml`. Otherwise it answers from the node's own address, and
+      clients drop the reply.
+
+      ```yaml
+      coturn:
+        coturn:
+          listeningIP: 192.0.2.50
+      ```
+
+   3. Point the STUN/TURN DNS records at the Floating IP. Then sync `netbird` and restart Coturn:
+
+      ```sh
+      kubectl -n netbird rollout restart daemonset netbird-coturn
+      ```
+
+   A later `clusteraid cluster bootstrap` writes `values-netbird.yaml` again. In its pull request, keep `listeningIP`,
+   and leave out `extraTurnserverConfiguration`: it would replace the chart's list of networks that TURN may not reach.
+2. If you turned on the load balancer's public interface, turn it off:
+
+   ```sh
+   hcloud load-balancer disable-public-interface <cluster-name>
+   ```
+
+3. Turn off Postgres maintenance mode:
 
    ```sh
    kubectl -n netbird patch clusters.postgresql.cnpg.io netbird-pgsql --type json -p '[{"op":"remove","path":"/spec/nodeMaintenanceWindow"}]'
    kubectl -n keycloakx patch clusters.postgresql.cnpg.io keycloak-pgsql --type json -p '[{"op":"remove","path":"/spec/nodeMaintenanceWindow"}]'
    ```
 
-3. Remove delete protection from the old server, the volumes and the IP:
+4. Remove delete protection from the old server, the volumes and the IP:
 
    ```sh
    hcloud server disable-protection <old-server> delete rebuild
@@ -197,7 +296,7 @@ Once the new nodes are healthy:
    hcloud primary-ip disable-protection <public-ip> delete
    ```
 
-4. Drain and remove the old node. Cluster API drains it, and with the protection off it deletes the server. If it
+5. Drain and remove the old node. Cluster API drains it, and with the protection off it deletes the server. If it
    doesn't:
 
    ```sh
@@ -205,8 +304,8 @@ Once the new nodes are healthy:
    kubectl -n capi-cluster delete machine <old-machine>
    ```
 
-5. Sync `kube-prometheus`, so the alerts are back.
-6. Check the result:
+6. Sync `kube-prometheus`, so the alerts are back.
+7. Check the result:
 
    ```sh
    kubectl get nodes

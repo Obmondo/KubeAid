@@ -24,15 +24,24 @@ cluster.
 ## On a ClusterAid cluster
 
 `clusteraid cluster bootstrap` offers this as its last step on Hetzner bare metal and hybrid clusters. `cluster.lockdown`
-in the ClusterAid configuration decides: `true` applies it, `false` skips it, and without a value it asks.
+in `general.yaml` decides: `true` applies it, `false` skips it, and without a value it asks.
 
-It does two things:
+> [!CAUTION]
+> On a hybrid cluster, set `cluster.lockdown: false` and [turn it on by hand](#turn-it-on-by-hand). The policy needs the
+> [private network](#hybrid-clusters) first. Without it, the load balancer can't reach the API server, and the nodes
+> lose the API.
 
-1. It applies the policy to the cluster directly, with the public address of every node in `apiserverSourceCIDRs`.
+On bare metal it does two things:
+
+1. It applies the policy to the cluster directly, with the public address of every server in `apiserverSourceCIDRs`.
+   If the servers use the vSwitch, also set [`privateCIDRs`](#nodes-on-a-private-l2-vswitch) in the pull request.
 2. It opens a branch `enable-host-firewall-<cluster>` in kubeaid-config that sets `hostNetworkPolicy.enabled: true`.
 
 Merge that pull request before the next sync of the `cilium` application. Until then Git still says "off", and a sync
 removes the policy.
+
+A later `clusteraid cluster bootstrap` writes `values-cilium.yaml` again from `general.yaml`. In its pull request, keep
+your values under `hostNetworkPolicy`.
 
 ClusterAid's page on the
 [network surface of a bare-metal cluster](https://github.com/Obmondo/ClusterAid/blob/main/docs/architecture/hetzner-bare-metal-network-surface.md)
@@ -48,7 +57,9 @@ lists every open port.
 >   the public failover address, so a missing node goes `NotReady`.
 > - `allowSshFrom` has the address you connect from.
 > - `dhcpServerCIDRs` is set if [any node uses DHCP](#nodes-that-get-their-address-by-dhcp).
-> - `privateCIDRs` is set if the nodes share [a private network](#nodes-on-a-private-l2-vswitch).
+> - `privateCIDRs` is set if the nodes share [a private network](#nodes-on-a-private-l2-vswitch), and always on a
+>   [hybrid cluster](#hybrid-clusters).
+> - You can log in on the [server's console](#if-ssh-is-closed-too) of a control-plane node.
 
 1. Prepare another way to the API server, because your laptop can't reach port 6443 afterwards. Use NetBird:
 
@@ -77,7 +88,8 @@ lists every open port.
      publicPorts: [80, 443]
    ```
 
-   An IPv4 address without a mask counts as `/32`. Write IPv6 addresses with their mask, for example `2001:db8::1/128`.
+   On a hybrid cluster, add the values from [Hybrid clusters](#hybrid-clusters). An IPv4 address without a mask counts
+   as `/32`. Write IPv6 addresses with their mask, for example `2001:db8::1/128`.
 
 3. Merge it, and sync the `cilium` application.
 
@@ -107,6 +119,56 @@ kubectl delete ciliumclusterwidenetworkpolicy kubeaid-host-firewall
 ```
 
 Then set `hostNetworkPolicy.enabled: false` in Git, or the next sync puts it back.
+
+### If SSH is closed too
+
+Prepare this before you turn the policy on, because the console needs a password and the servers only have SSH keys:
+
+1. Set a long root password on a control-plane node with `passwd`. SSH must not accept it: if
+   `sshd -T | grep passwordauthentication` says `yes`, set `PasswordAuthentication no` in the SSH server's configuration
+   first.
+2. Try the login on the console. On Hetzner Cloud it's in the Cloud Console. For a dedicated server, order a
+   [KVM Console](https://docs.hetzner.com/robot/dedicated-server/maintenance/kvm-console/) in Robot.
+
+If you're locked out, log in there and delete the policy. The command talks to the API server on the node itself, which
+the policy doesn't block:
+
+```sh
+kubectl --kubeconfig /etc/kubernetes/admin.conf --server https://127.0.0.1:6443 --tls-server-name kubernetes \
+  delete ciliumclusterwidenetworkpolicy kubeaid-host-firewall
+```
+
+If the API server doesn't answer there either, etcd can't reach the other control-plane nodes. Run this on the console
+of every control-plane node, so that Cilium only reports what it would drop. Then delete the policy:
+
+```sh
+agent=$(crictl ps --name cilium-agent -q)
+id=$(crictl exec "$agent" cilium-dbg endpoint list -o jsonpath='{[?(@.status.identity.id==1)].id}')
+crictl exec "$agent" cilium-dbg endpoint config "$id" PolicyAuditMode=Enabled
+```
+
+It takes a few seconds, and lasts until the Cilium pod restarts.
+
+## Hybrid clusters
+
+The control plane runs on Hetzner Cloud, behind a load balancer that reaches the API servers from its private address.
+Cilium counts that address as outside the cluster. The cloud servers also get their addresses by DHCP. So set both lists
+before you turn the policy on:
+
+```yaml
+hostNetworkPolicy:
+  enabled: true
+  privateCIDRs:
+    - 10.0.0.0/16    # the whole Hetzner network, with the load balancer and the vSwitch subnet
+  dhcpServerCIDRs:
+    - 10.0.0.1       # the private network's gateway
+    - 172.31.1.1     # the public interface's gateway
+```
+
+The network's range is `cloud.hetzner.hcloud.hetznerNetwork.cidr` in `general.yaml`. To see the DHCP servers a cloud
+server really uses, run `journalctl -u systemd-networkd | grep 'acquired from'` on it.
+
+After the sync, `hcloud load-balancer list` must still say `healthy` for every load balancer of the cluster.
 
 ## Nodes on a private L2 (vSwitch)
 
@@ -143,6 +205,9 @@ hostNetworkPolicy:
   dhcpServerCIDRs:
     - 10.0.0.1    # gateway of 10.0.0.0/16
 ```
+
+If the server has a public address too, add the DHCP server of that interface, as for
+[hybrid clusters](#hybrid-clusters).
 
 ClusterAid doesn't set this value, so add it yourself. To test it, restart `systemd-networkd` on one node and look for
 `DHCPv4 address ... acquired` in its journal within seconds. Without the rule, Hubble shows the replies as
