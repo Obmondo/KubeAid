@@ -39,6 +39,19 @@ spec:
             - port: "3000"
               protocol: TCP
 
+    {{- $operator := (.Values.global.prometheusLinuxaid.grafana | default dict).operator | default dict }}
+    # grafana-operator → Grafana port 3000 (applies dashboards and datasources through the Grafana API).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $operator.namespace | default "grafana-operator" | quote }}
+            {{- range $key, $value := ($operator.labels | default (dict "app.kubernetes.io/name" "grafana-operator")) }}
+            {{ $key }}: {{ $value | quote }}
+            {{- end }}
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+
 # =========
 # EGRESS
 # =========
@@ -58,6 +71,17 @@ spec:
           rules:
             dns:
               - matchPattern: "*"
+
+    # Grafana plugin catalogue and plugin downloads. Grafana installs the chart's
+    # plugins from grafana.com when the pod starts; the files come from
+    # storage.googleapis.com.
+    - toFQDNs:
+        - matchName: "grafana.com"
+        - matchName: "storage.googleapis.com"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
 
     # Prometheus datasource — Grafana queries Prometheus on port 9090 to render dashboards.
     - toEndpoints:
