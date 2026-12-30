@@ -1,6 +1,7 @@
-# Rotating Hetzner Cloud Credentials
+# Rotate Hetzner credentials
 
-To rotate the HCloud token or Robot password: reseal, sync, restart consumers, verify. No bootstrap re-run is needed.
+How to change the HCloud token or the Robot password of a running cluster. You seal the new value, sync it, restart what
+uses it and check. You don't have to run bootstrap again.
 
 ## Where they live
 
@@ -11,8 +12,8 @@ reseals the old value.
 
 | Consumer | Restart |
 | --- | --- |
-| `kube-system/ccm-hetzner` (`ccm-hcloud` if its values set `nameOverride: ccm-hcloud`) | yes |
-| `kube-system/hetzner-robot-failover` | yes |
+| `kube-system/ccm-hcloud` (`hcloud` and `hybrid`) and `kube-system/ccm-hetzner` (`bare-metal` and `hybrid`) | yes |
+| `kube-system/hetzner-robot-failover`, only with a Failover IP | yes |
 | hcloud-csi controller, `egress-node-labeller` (`hcloud` only) | yes |
 | `kube-system/hcloud-fip-controller`: same token, but from its own Secret `hcloud-fip-controller-token` | yes |
 | `capi-cluster/caph-controller-manager` | no, re-reads every reconcile |
@@ -58,23 +59,23 @@ sed -i -E "s|^( +HCLOUD_API_TOKEN: ).*|\1$CT|" "$F"
 
 Nothing needs to be stopped, `hcloud-fip-controller` included: the old token stays valid until step 4.
 
-1. Create a **Read & Write** token in the Hetzner Console (project → Security → API tokens).
+1. Create a **Read & Write** token in the Hetzner Console (your project, **Security > API tokens**).
 2. Reseal with `KEY=hcloud`, and reseal the [hcloud-fip-controller token](#hcloud-fip-controller-token) in the same
    PR if the cluster runs it. Otherwise deleting the old token in step 4 breaks floating-IP failover. Then merge,
-   sync, and [verify](#verify) 1–2.
+   sync, and [verify](#verify) 1 and 2.
 3. Restart the consumers:
 
    ```bash
-   # These read the token from env vars at startup, so restart them to pick up the new value.
-   # Use ccm-hcloud instead of ccm-hetzner if that is the CCM Deployment's name.
-   kubectl -n kube-system rollout restart deployment/ccm-hetzner deployment/hetzner-robot-failover
+   # These read the token when they start. See which ones your cluster has, and restart those.
+   kubectl -n kube-system get deployment ccm-hcloud ccm-hetzner hetzner-robot-failover --ignore-not-found
+   kubectl -n kube-system rollout restart deployment/<name>
    # Only if hcloud-csi-driver reads its token from cloud-credentials.
    kubectl -n kube-system rollout restart deployment -l app=hcloud-csi-controller
    # Only if hcloud-fip-controller runs, after hcloud-fip-controller-token was resealed.
    kubectl -n kube-system rollout restart deployment/hcloud-fip-controller
    ```
 
-4. [Verify](#verify) 3–4, then delete the old token.
+4. [Verify](#verify) 3 and 4, then delete the old token.
 
 ## Robot password (brief outage)
 
@@ -89,6 +90,7 @@ nodes aren't initialized. Running workloads are unaffected.
 
    ```bash
    # Stop the CCM and the failover-IP mover; both log in to Robot from the node they run on.
+   # Leave hetzner-robot-failover out if the cluster has no Failover IP.
    # hcloud-fip-controller doesn't use Robot, so leave it running.
    kubectl -n kube-system scale deploy/ccm-hetzner deploy/hetzner-robot-failover --replicas=0
    # Pause the CAPI Cluster (name: kubectl -n capi-cluster get cluster). CAPH skips paused clusters, so it stops
@@ -96,8 +98,8 @@ nodes aren't initialized. Running workloads are unaffected.
    kubectl -n capi-cluster patch cluster <name> --type merge -p '{"spec":{"paused":true}}'
    ```
 
-3. Change the password in Robot (Settings → Web service and app settings).
-4. Merge, sync `secrets`, and wait until [verify](#verify) 1–2 pass.
+3. Change the password in Robot, under **Settings > Web service and app settings**.
+4. Merge, sync `secrets`, and wait until [verify](#verify) 1 and 2 pass.
 5. Start the callers again. They read the new password at startup, so no restart is needed.
 
    ```bash
@@ -107,7 +109,7 @@ nodes aren't initialized. Running workloads are unaffected.
    kubectl -n capi-cluster patch cluster <name> --type merge -p '{"spec":{"paused":false}}'
    ```
 
-6. [Verify](#verify) 3–4.
+6. [Verify](#verify) 3 and 4.
 
 ## Verify
 
@@ -118,7 +120,7 @@ kubectl -n kube-system get sealedsecret cloud-credentials -o jsonpath='{.status.
 kubectl -n kube-system get secret cloud-credentials -o jsonpath='{.data.hcloud}' | base64 -d | sha256sum
 kubectl -n kube-system get secret hcloud-fip-controller-token -o jsonpath='{.data.HCLOUD_API_TOKEN}' | base64 -d | sha256sum
 printf %s "$VALUE" | sha256sum
-# 3. No auth errors; every node has a provider ID
+# 3. No auth errors; every node has a provider ID. Use ccm-hcloud on hcloud clusters, check both on hybrid
 kubectl -n kube-system logs deployment/ccm-hetzner --since=10m | grep -iE 'unauthori|401|forbidden'
 kubectl -n kube-system logs deployment/hcloud-fip-controller --since=10m | grep -iE 'unauthori|401|forbidden'
 kubectl get nodes -o custom-columns='NAME:.metadata.name,ID:.spec.providerID'
