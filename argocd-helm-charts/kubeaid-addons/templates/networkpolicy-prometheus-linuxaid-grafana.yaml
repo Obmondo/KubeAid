@@ -72,6 +72,17 @@ spec:
             dns:
               - matchPattern: "*"
 
+    # Grafana plugin catalogue and plugin downloads. Grafana installs the chart's
+    # plugins from grafana.com when the pod starts; the files come from
+    # storage.googleapis.com.
+    - toFQDNs:
+        - matchName: "grafana.com"
+        - matchName: "storage.googleapis.com"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+
     # Prometheus datasource — Grafana queries Prometheus on port 9090 to render dashboards.
     - toEndpoints:
         - matchLabels:
