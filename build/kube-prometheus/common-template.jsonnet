@@ -38,8 +38,10 @@ local default_vars = import 'lib/default_vars.libsonnet';
 
 local vars = default_vars + ext_vars;
 
-local etcdMetrics = vars.etcd_metrics;
-local etcdMetricsResources = (import 'lib/etcd-metrics.libsonnet')(etcdMetrics);
+local etcdMetrics = default_vars.etcd_metrics + vars.etcd_metrics;
+// The proxy needs the etcd mixin to be of use, and isn't needed where the
+// endpoints are listed by hand.
+local etcdMetricsProxy = std.get(vars.addMixins, 'etcd', false) && std.length(etcdMetrics.endpoints) == 0;
 
 // Merge with the defaults so clusters only set what they change
 local loki = default_vars.loki + vars.loki;
@@ -1067,11 +1069,13 @@ local kp = kpBase {
   spec+: { template+: { spec+: { containers: std.map(function(c) if c.name == 'kube-state-metrics' then c { args+: ['--metric-labels-allowlist=nodes=[beta.kubernetes.io/instance-type,kubernetes.io/hostname]'] } else c, super.containers) } } },
 } else kp.kubeStateMetrics[name] for name in std.objectFields(kp.kubeStateMetrics) } +
 (
-  if vars.platform == 'kubeadm' then {
-    'etcd-service': etcdMetricsResources.service,
-    'etcd-endpointSlice': etcdMetricsResources.endpointSlice,
-    'etcd-serviceMonitor': etcdMetricsResources.serviceMonitor,
-  } else {}
+  if vars.platform == 'kubeadm' then (
+    local etcd = (import 'lib/etcd-metrics.libsonnet')(
+      etcdMetrics,
+      if etcdMetricsProxy then kp.values.common.images.kubeRbacProxy,
+    );
+    { ['etcd-' + name]: etcd[name] for name in std.objectFields(etcd) }
+  ) else {}
 ) +
 { ['kubernetes-' + name]: kp.kubernetesControlPlane[name] for name in std.objectFields(kp.kubernetesControlPlane) } +
 // Ordering matters! This next absurd object **has** to come after the inclusion

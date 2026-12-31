@@ -104,7 +104,7 @@ Push branch 'kube-prometheus-<cluster-name>-v0.16.0-20260328143022' or rebase in
 ## Further reading
 
 - [Mixins](docs/mixins.md) — adding new mixins, custom Prometheus rules
-- [Prometheus Operator Options](docs/prometheus.md) — component options, deleting metrics
+- [Prometheus Operator Options](docs/prometheus.md) — component options, etcd metrics, deleting metrics
 - [Grafana](docs/grafana.md) — custom dashboards, alertmanager secret, Keycloak, password reset, air-gapped deployment
 - [Upgrading](docs/upgrading.md) — upgrading versions, updating vendor deps, adding new versions, cleaning up
 - [Debugging & Testing](docs/debugging.md) — jsonnet debugging, lint, unit tests, e2e tests, CI

@@ -26,7 +26,7 @@
             },
             annotations: {
               summary: 'Prometheus scrapes no etcd targets, so all etcd alerts are silent.',
-              description: 'Prometheus {{ $externalLabels.prometheus }} has no etcd target matching {%s}, so no etcd metrics are collected and no etcd alert can fire. On kubeadm clusters, check that the etcd EndpointSlice in kube-system lists the control plane nodes (etcd_metrics.endpoints in the cluster vars).' % $._config.etcd_selector,
+              description: 'Prometheus {{ $externalLabels.prometheus }} has no etcd target matching {%s}, so no etcd metrics are collected and no etcd alert can fire. On kubeadm clusters, check that an etcd-metrics-proxy pod in kube-system runs on each control plane node, or, where etcd_metrics.endpoints is set in the cluster vars, that it lists the control plane nodes and etcd listens there.' % $._config.etcd_selector,
             },
           },
         ],
