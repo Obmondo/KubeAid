@@ -34,11 +34,19 @@ spec:
       admin_password: "secretroot"
   deployment:
     spec:
+      strategy:
+        type: Recreate
       template:
         spec:
+          securityContext:
+            fsGroup: 10001
           containers:
             - name: grafana
               image: grafana/grafana:{{ .Values.grafana.version }}
+          volumes:
+            - name: grafana-data
+              persistentVolumeClaim:
+                claimName: grafana-pvc
   persistentVolumeClaim:
     spec:
       accessModes:
