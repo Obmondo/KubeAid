@@ -190,8 +190,15 @@ Before enabling:
   with its own such policy needs an exception for the `jobServiceAccount`.
 - Remove any `obmondo-system-update` timer from the nodes. Its own run closes the cluster's service
   window, which stops the agent after the first node.
-- The kyverno Job quota is 100 per namespace. The agent keeps one Job per node for 24 h, so raise
-  `overrides.<ns>.resourceQuota.jobs` on clusters with close to 100 nodes.
+- Where KubeAid's kyverno chart rewrites `ghcr.io` images (`harborProxyCache` with `ghcrProject`, or
+  `pullThroughCache` with `ghcr.io` in `upstreamRegistries`), set `jobImage` to the rewritten name, for
+  example `harbor.example.com/ghcr-proxy-cache/obmondo/linuxaid-cli:<tag>`. The admission policy below
+  sees the image after the rewrite and compares it with `jobImage`, so with the `ghcr.io` name it rejects
+  every update Job.
+- With kyverno's `resourceQuotaLimitRangeGenerator` on, a namespace may hold 100 Jobs, finished ones
+  included. The update needs one per node for each service window within 24 h, plus one per node if
+  linuxaid-agents runs in the same namespace. Raise `overrides.<ns>.resourceQuota.jobs` from about 50
+  nodes. When the quota is full, the next node counts as failed and the run stops.
 
 This gives the agent `list` on nodes. In the release namespace it gives `create` and `delete` on Jobs,
 `list` on pods, and `get` and `patch` on the ConfigMap above. The agent cannot change a node object.
