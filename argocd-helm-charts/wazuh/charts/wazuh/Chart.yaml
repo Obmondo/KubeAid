@@ -1,0 +1,72 @@
+apiVersion: v2
+name: wazuh
+description: Wazuh is a free and open source security platform that unifies XDR and SIEM protection for endpoints and cloud workloads.
+type: application
+appVersion: 5.0.0
+version: 3.0.0
+annotations:
+  artifacthub.io/prerelease: "false"
+  artifacthub.io/category: security
+  artifacthub.io/changes: |
+    - kind: changed
+      description: "Wazuh 5.0.0 (manager, indexer, dashboard). Breaking: a 4.x release cannot be upgraded in place; install 3.0.0 as a new release and move agents with wazuh-migrate-identity.py (see README)"
+    - kind: changed
+      description: "Manager: /var/wazuh-manager and /etc/wazuh-manager layout, schema-validated wazuh-manager.conf from wazuh.manager values, agent HTTPS listener on 1517 (legacy 1514 kept)"
+    - kind: added
+      description: "credentials: one Secret for every component (existingSecret or values), no default or generated credentials"
+    - kind: changed
+      description: "Indexer and dashboard: writable configuration built by init containers, 5.0 security files, users admin, kibanaserver and wazuh-manager resolved by the indexer itself"
+    - kind: changed
+      description: "Indexer: network.publish_host set to the pod's DNS name under the headless nodes Service, so multi-node transport TLS passes hostname verification; default heap 2g with 3Gi request and 4Gi limit"
+    - kind: changed
+      description: "Agent DaemonSet: official wazuh/wazuh-agent:5.0.0 image, token enrollment through the master API, node monitoring (processes, packages, FIM, logs under /host), NetworkPolicy; agent.service and 4.x agent values removed"
+    - kind: fixed
+      description: "indexer.snapshot.fs.path is set as path.repo when indexer.snapshot.enabled"
+    - kind: removed
+      description: "Filebeat, archives, ruleset reload, local rules and decoders, internal options, manager syslog listener, authd.force, indexer demo users and the internalUsers overrides"
+  artifacthub.io/links: |
+    - name: application source
+      url: https://github.com/wazuh/wazuh
+    - name: kustomize source
+      url: https://github.com/wazuh/wazuh-kubernetes
+  artifacthub.io/screenshots: |
+    - title: Home Page
+      url: https://morgoved.github.io/wazuh-helm/images/dashboard.png
+    - title: Agent Deployment
+      url: https://morgoved.github.io/wazuh-helm/images/agent-deploy.png
+    - title: Threat Hunting
+      url: https://morgoved.github.io/wazuh-helm/images/threat-hunting.png
+home: https://wazuh.com/
+sources:
+  - https://github.com/morgoved/wazuh-helm
+maintainers:
+  - name: Morgoved
+    email: morgyes@gmail.com
+    url: https://github.com/morgoved
+  - name: Kaslie
+    email: jinyi_lie@yahoo.com
+    url: https://github.com/Kaslie
+  - name: Dani
+    email: andre.gomes@promptlyhealth.com
+    url: https://github.com/Ca-moes
+  - name: TrueDru
+    url: https://github.com/TrueDru
+  - name: 71g3pf4c3
+    url: https://github.com/71g3pf4c3
+  - name: ShorMario
+    url: https://github.com/ShorMario
+icon: https://morgoved.github.io/wazuh-helm/images/icon.png
+keywords:
+  - security
+  - information
+  - threat
+  - management
+  - kubernetes
+  - wazuh
+  - opendistro
+  - elasticsearch
+dependencies:
+  - name: cert-manager
+    version: 1.19.3
+    repository: https://charts.jetstack.io
+    condition: cert-manager.enabled

@@ -30,7 +30,7 @@ kubectl create secret generic openobserve-pg-credentials \
   --from-literal=LOGICAL_BACKUP_AZURE_STORAGE_ACCOUNT_KEY="<azure-storage-account-key>" \
   --from-literal=username="openobserve" \
   --from-literal=password="Batman123" \
-  --dry-run=client -o yaml | kubeseal --controller-namespace system \
+  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets \
   --controller-name sealed-secrets-controller \
   -o yaml > k8s/my-cluster/sealed-secrets/openobserve/openobserve-pg-credentials.yaml
 ```
@@ -139,7 +139,7 @@ kubectl create secret generic openobserve-credentials \
   --from-literal=KEYCLOAK_CLIENT_SECRET="<keycloak-oidc-client-secret>" \
   --from-literal=OPENOBSERVE_AUTH_TOKEN="Basic <opentelemtry-token-from-openobserve-data-sources>" \
   --from-literal=OPENOBSERVE__K8S_EVENTS_AUTH_TOKEN="Basic <opentelemtry-token-from-openobserve-data-sources>" \
-  --dry-run=client -o yaml | kubeseal --controller-namespace system \
+  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets \
   --controller-name sealed-secrets-controller \
   -o yaml --merge-into k8s/my-cluster/sealed-secrets/openobserve/openobserve-credentials.yaml
 ```
@@ -164,7 +164,7 @@ kubectl create secret generic openobserve-credentials \
 | `OPENOBSERVE__K8S_EVENTS_AUTH_TOKEN` | same as above |
 
 *All commands assume you have `kubectl`, `kubeseal` installed.
-Ensure you've access to the `system` namespace where the sealed-secrets controller runs.*
+Ensure you've access to the `sealed-secrets` namespace where the sealed-secrets controller runs.*
 
 ## Troubleshooting
 

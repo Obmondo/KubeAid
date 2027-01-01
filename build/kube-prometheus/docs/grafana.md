@@ -81,7 +81,7 @@ Seal it with your Slack URL:
 kubectl create secret generic alertmanager-main \
   --dry-run=client --namespace monitoring \
   --from-literal=slack-url='https://your-slack-channel-url' -o yaml | \
-  kubeseal --controller-namespace system --controller-name sealed-secrets \
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
   --namespace monitoring -o yaml --merge-into alertmanager-main.yaml
 ```
 
@@ -89,7 +89,7 @@ Or generate an empty sealed secret:
 
 ```sh
 kubectl create secret generic alertmanager-main --dry-run=client -o yaml | \
-  kubeseal --controller-namespace system --controller-name sealed-secrets \
+  kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller \
   --format yaml --merge-into alertmanager-main.yaml
 ```
 
@@ -141,13 +141,13 @@ kubectl create secret docker-registry harbor-pull-secret \
   --docker-server=<HARBOR_URL> \
   --docker-username=<robot-account> \
   --docker-password=<robot-token> \
-  --dry-run=client -o yaml | kubeseal --format yaml > harbor-pull-secret-sealed.yaml
+  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > harbor-pull-secret-sealed.yaml
 
 # Registry credentials for oras pull inside the init container
 kubectl create secret generic harbor-registry-credentials \
   --from-literal=username=<robot-account> \
   --from-literal=password=<robot-token> \
-  --dry-run=client -o yaml | kubeseal --format yaml > harbor-registry-credentials-sealed.yaml
+  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller --format yaml > harbor-registry-credentials-sealed.yaml
 ```
 
 Commit both sealed secret files to your kubeaid-config repo.

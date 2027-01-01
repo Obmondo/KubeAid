@@ -1,32 +1,28 @@
 # Roadmap
 
-Most of what KubeAid set out to do is shipped — the [README](./README.md#features) lists the feature set and
-[Technical Details on the Features](./docs/kubeaid/features-technical-details.md) documents the implementation
-status of each piece. This roadmap lists what is genuinely open.
+What is still open, and what we work on next. It changes as the project and its users do, and has no dates. For what
+works today, see [Feature status](./docs/kubeaid/features-technical-details.md).
 
-This reflects current priorities and will shift as the project and its users grow; it isn't a committed release
-schedule.
+## Clusters
 
-## Cluster lifecycle
+These are changes in [ClusterAid](https://github.com/Obmondo/ClusterAid), which has its own
+[roadmap](https://github.com/Obmondo/ClusterAid/blob/main/ROADMAP.md). Its
+[provider table](https://github.com/Obmondo/ClusterAid#supported-providers) shows what each command supports.
 
-- **`cluster recover` for cloud and managed control planes** — recovery is wired for self-managed AWS/Azure;
-  EKS and AKS clusters currently re-bootstrap and restore from Velero backups manually.
-- **Hetzner day-2 parity** — `cluster upgrade` and `cluster recover` for Hetzner Cloud, Bare Metal and hybrid
-  clusters are work in progress (see the
-  [kubeaid-cli provider matrix](https://github.com/Obmondo/kubeaid-cli#cloud-providers)).
-- **Day-2 `cluster sync` beyond bare metal** — reconciling config changes onto running Cluster API clusters;
-  tracked in the [kubeaid-cli roadmap](https://github.com/Obmondo/kubeaid-cli/blob/main/ROADMAP.md).
+- Recover EKS and AKS clusters. Today you bootstrap again and restore from the Velero backup by hand.
+- `cluster upgrade` and `cluster recover` on Hetzner.
+- `cluster sync` for clusters built with Cluster API. Today it applies `general.yaml` changes only to bare metal and
+  BYOH clusters.
 
-## Resilience
+## Moving and disconnected clusters
 
-- **Live cluster migration** — moving applications or whole clusters between environments (for example built on
-  Cilium Cluster Mesh), which also unlocks major upgrades via a shadow cluster with seamless switchover.
-- **Full air-gapped operation** — maintaining an in-cluster copy of every container image in use and pointing
-  all charts at it. Harbor proxy-cache with the kyverno rewrite policy covers clusters that deploy Harbor;
-  the platform-wide flow is still open.
+- Move apps, or a whole cluster, to another cluster while they keep running, for example with Cilium Cluster Mesh. That
+  would also allow a major upgrade by building a second cluster and switching over.
+- Install and run without internet access, with a copy of every container image in your own registry. Clusters that run
+  Harbor can already pull images through it with the `kyverno` chart's proxy cache policy, but Harbor still fetches an
+  image from the internet the first time.
 
-## Contributing to the roadmap
+## Take part
 
-Have a use case this doesn't cover, or want to work on one of the items above? Open an
-[issue](https://github.com/Obmondo/KubeAid/issues) — see [CONTRIBUTING.md](./CONTRIBUTING.md) for how to get
-started.
+Missing something, or want to work on one of these? Open an [issue](https://github.com/Obmondo/KubeAid/issues).
+[CONTRIBUTING.md](./CONTRIBUTING.md) explains how to send a change.

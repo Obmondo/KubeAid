@@ -1,0 +1,76 @@
+{{- if hasKey (include "netbird.enterprise.components" . | fromJson) "flow-receiver" }}
+{{- $values := .Values.enterprise.flowReceiver -}}
+{{- $env := list
+  (dict "name" "NB_FLOW_LISTEN_PORT" "value" (toString $values.container.port))
+  (dict "name" "NB_METRICS_PORT" "value" (toString $values.metrics.port))
+  (dict "name" "NB_FLOW_LOG_LEVEL" "value" $values.config.logLevel)
+  (dict "name" "NB_FLOW_ADAPTER_TYPE" "value" "nats")
+  (dict "name" "NB_FLOW_NATS_STREAM" "value" $values.config.natsStream) -}}
+{{- include "netbird.enterprise.deployment" (dict "root" . "component" "flow-receiver" "values" $values "port" $values.container.port "env" (toYaml $env)
+  "volumeMounts" (toYaml $values.volumeMounts | trimPrefix "[]") "volumes" (toYaml $values.volumes | trimPrefix "[]")) }}
+{{- include "netbird.enterprise.podExtras" (dict "root" . "component" "flow-receiver" "values" $values) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "netbird.componentName" (dict "root" . "component" "flow-receiver") }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "flow-receiver") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "flow-receiver") | nindent 4 }}
+  {{- with $values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $values.service.type }}
+  ports:
+    - name: grpc
+      port: {{ $values.service.port }}
+      targetPort: grpc
+      protocol: TCP
+      {{- with $values.service.appProtocol }}
+      appProtocol: {{ . }}
+      {{- end }}
+  selector:
+    {{- include "netbird.selectorLabels" (dict "root" . "component" "flow-receiver") | nindent 4 }}
+{{- with $values.ingress }}
+{{- if .enabled }}
+{{- $name := include "netbird.componentName" (dict "root" $ "component" "flow-receiver") }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" $ "component" "flow-receiver") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" $ "component" "flow-receiver") | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $name }}
+                port:
+                  number: {{ $values.service.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

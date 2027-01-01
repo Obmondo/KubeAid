@@ -1,0 +1,70 @@
+---
+name: Welcome
+
+# pull_request_target can comment on pull requests from forks. Never check out or run the pull request's code here.
+"on":
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  first-pull-request:
+    # Skips bots and the project's own members.
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Welcome a first-time contributor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          WELCOME: |
+            Thanks for your first pull request to KubeAid, and welcome!
+
+            A maintainer will review it, usually within a few days. The checks may wait until a maintainer starts them, which is normal for a first pull request. After the merge, your change goes out with the next release.
+          GOODBYE: |
+            Questions? Ask here, or in [#kubeaid](https://cloud-native.slack.com/archives/C0BLNEHJY8K) on the CNCF Slack ([get an invite](https://slack.cncf.io/)).
+
+            ⭐ Like KubeAid? [Give it a star](https://github.com/Obmondo/KubeAid). It helps other people find the project.
+        run: |
+          earlier=$(gh pr list --author "$AUTHOR" --state all --json number --jq "map(select(.number != $NUMBER)) | length")
+          if [ "$earlier" -gt 0 ]; then exit 0; fi
+
+          # One line per commit: how many parents it has, and if it is signed off.
+          commits=$(gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/commits" \
+            --jq '.[] | "\(.parents | length) \(.commit.message | test("(^|\n)Signed-off-by: "))"')
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files" --jq '.[].filename')
+          total=$(wc -l <<< "$commits")
+          fix=""
+
+          unsigned=$(grep -c '^1 false' <<< "$commits" || true)
+          if [ "$unsigned" -gt 0 ]; then
+            if [ "$unsigned" -eq 1 ]; then what="1 commit isn't"; else what="$unsigned commits aren't"; fi
+            rebase="git rebase --signoff HEAD~$total"
+            # With a merge commit in the branch, HEAD~N would also rewrite commits that are already on master.
+            if grep -q '^2' <<< "$commits"; then
+              rebase="git fetch https://github.com/$GH_REPO master && git rebase --signoff FETCH_HEAD"
+            fi
+            fix+="- $what signed off. Run \`$rebase\`, then \`git push --force-with-lease\`."$'\n'
+          fi
+
+          # The update job replaces a charts/ folder that Chart.yaml downloads. The others are KubeAid's own.
+          while IFS=/ read -r chart _ sub; do
+            if grep -qE "^argocd-helm-charts/$chart/Chart\.(yaml|lock)$" <<< "$files"; then continue; fi
+            source=$(curl -fsS "https://raw.githubusercontent.com/$GH_REPO/master/argocd-helm-charts/$chart/Chart.yaml" |
+              yq ".dependencies[] | select(.name == \"$sub\") | .repository" || true)
+            case "$source" in http*|oci*)
+              fix+="- \`$chart/charts/$sub\` is the upstream chart, and the next update overwrites your change there. [Change \`values.yaml\` or \`templates/\`](https://github.com/$GH_REPO/blob/master/CONTRIBUTING.md#change-a-chart) instead."$'\n' ;;
+            esac
+          done < <(grep -oP '^argocd-helm-charts/\K[a-z0-9-]+/charts/[\w.-]+(?=/)' <<< "$files" | sort -u)
+
+          {
+            echo "$WELCOME"
+            if [ -n "$fix" ]; then printf 'Before the review, please fix this:\n\n%s\n' "$fix"; fi
+            echo "$GOODBYE"
+          } | gh pr comment "$NUMBER" --body-file -

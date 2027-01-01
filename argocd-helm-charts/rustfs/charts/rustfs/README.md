@@ -5,6 +5,37 @@ RustFS helm chart supports **standalone** and **distributed** mode.
 - **Standalone mode**: one pod with one PVC (single node, single disk).
 - **Distributed mode** (**default**): multiple pods with multiple PVCs (multiple nodes, multiple disks).
 
+## Chart distribution
+
+The official RustFS Helm chart is published to both an OCI registry (GHCR) and the HTTPS Helm repository with identical chart names and versions:
+
+- **OCI registry (recommended for `Chart.yaml` dependencies and OCI mirroring)**: `oci://ghcr.io/rustfs/charts/rustfs`
+- **HTTPS Helm repository**: `https://charts.rustfs.com`
+
+### Install from OCI (GHCR)
+
+```bash
+helm install rustfs oci://ghcr.io/rustfs/charts/rustfs --version <version> \
+  -n rustfs --create-namespace
+```
+
+To declare RustFS as a subchart dependency in `Chart.yaml`:
+
+```yaml
+dependencies:
+  - name: rustfs
+    version: "<version>"
+    repository: "oci://ghcr.io/rustfs/charts"
+```
+
+### Install from HTTPS repository
+
+```bash
+helm repo add rustfs https://charts.rustfs.com
+helm repo update
+helm install rustfs rustfs/rustfs -n rustfs --create-namespace
+```
+
 ## Distributed topology
 
 The distributed topology is defined by two parameters:
@@ -133,6 +164,8 @@ Historical `RUSTFS_STARTUP_TOPOLOGY_RETRY_MAX_DELAY` values of `0` or `0ms`
 are replaced with the safe default retry cap instead of causing a busy loop or
 blocking a direct upgrade.
 
+Credential Secret changes trigger a pod rollout automatically: the chart sets a `checksum/secret` pod annotation derived from the rendered chart-managed Secret, or from the live Secret data returned by Helm lookup when `secret.existingSecret` is set. An explicit `podAnnotations` entry with the same key overrides the generated value.
+
 Upgrade the chart and RustFS image together. An older image that does not
 recognize `RUSTFS_LOCAL_ENDPOINT_HOST` retains its previous DNS-based startup
 behavior.
@@ -157,6 +190,8 @@ behavior.
 | config.rustfs.obs_environment | string | `"development"` |  |
 | config.rustfs.obs_log_directory | string | `"/logs"` | Log directory inside the RustFS container. Set to `""` to disable log PVCs and mounts. |
 | config.rustfs.region | string | `"us-east-1"` |  |
+| config.rustfs.replication.max_uploads_per_endpoint | string | `""` | Object versions each node uploads at once to one remote replication endpoint, set as `RUSTFS_REPLICATION_MAX_UPLOADS_PER_ENDPOINT`. Empty or `0` leaves uploads bounded only by the replication workers; set it for targets behind a slow link (see `docs/operations/replication-outbound-transport.md`). |
+| config.rustfs.target_store_dir | string | `""` | Absolute root for notify and audit target queues that keep the default `queue_dir`, set as `RUSTFS_TARGET_STORE_DIR`; queues move to `<root>/events` and `<root>/audit`. Empty keeps the image layout, where `/opt/rustfs/events` and `/opt/rustfs/audit` link into `/data/.rustfs`. |
 | config.rustfs.volumes | string | `""` | Explicit distributed volume topology. When empty, the chart generates the topology and normally injects `RUSTFS_LOCAL_ENDPOINT_HOST`; custom topologies must configure local endpoint identity explicitly when needed. |
 | config.rustfs.log_rotation.size | int | `"100"` | Default log rotation size mb for rustfs. |
 | config.rustfs.log_rotation.time | string | `"hour"` | Default log rotation time for rustfs. |
@@ -204,13 +239,14 @@ behavior.
 | config.rustfs.kms.vault.default_key | string | `"transit"`| The master key id for RustFS. |
 | extraEnv | list | `[]` | Extra environment variables for the RustFS container. An explicit `RUSTFS_LOCAL_ENDPOINT_HOST` or `RUSTFS_VOLUMES`, or a bounded, dynamic, or unrecognized startup mode, disables generated anchor injection. `POD_NAME` and `RUSTFS_ADDRESS` remain independent overrides. |
 | extraVolumes | list | `[]` | Extra volumes to add to the pod spec. Supported in both standalone (Deployment) and distributed (StatefulSet) modes. |
-| extraVolumeMounts | list | `[]` | Extra volume mounts to add to the RustFS container. Supported in both standalone (Deployment) and distributed (StatefulSet) modes. |
+| extraVolumeMounts | list | `[]` | Extra mounts for the RustFS container in both modes. Each pod mounts a disk-backed `emptyDir` at `/tmp` for large scanner checkpoints. Supply a writable mount at `/tmp` to use your own volume or set `emptyDir.sizeLimit`. |
 | containerSecurityContext.capabilities.drop[0] | string | `"ALL"` |  |
 | containerSecurityContext.readOnlyRootFilesystem | bool | `true` |  |
 | containerSecurityContext.runAsNonRoot | bool | `true` |  |
 | priorityClassName | string | `""` |  |
 | enableServiceLinks | bool | `false` |  |
 | extraManifests | list | `[]` | List of additional k8s manifests. |
+| extraContainers | list | `[]` | Extra containers (sidecars) added to each RustFS pod in both standalone (Deployment) and distributed (StatefulSet) modes. Expose a sidecar port with `service.extraPorts` and route an ingress path to it with `servicePort`. |
 | fullnameOverride | string | `""` |  |
 | image.rustfs.pullPolicy | string | `"IfNotPresent"` |  |
 | image.rustfs.repository | string | `"rustfs/rustfs"` | RustFS docker image repository. |
@@ -266,7 +302,7 @@ uer. `ClusterIssuer` or `Issuer`. |
 | pdb.create | bool | `false` | Enable/disable a Pod Disruption Budget creation |
 | pdb.maxUnavailable | string | `1` |  |
 | pdb.minAvailable | string | `""` |  |
-| podAnnotations | object | `{}` |  |
+| podAnnotations | object | `{}` | Annotations to add to pods. The chart also sets `checksum/secret` so credential Secret changes roll the pods; a `checksum/secret` entry here overrides the generated value. |
 | pools.enabled | bool | `false` | Enable multiple server pools (capacity expansion, distributed mode only). |
 | pools.list | list | `[]` | One entry per pool; entries may set `replicaCount` (>= 2) and `storageclass`, omitted fields inherit top-level values. Append-only. |
 | podLabels | object | `{}` |  |
@@ -294,6 +330,7 @@ uer. `ClusterIssuer` or `Issuer`. |
 | service.console.port | int | `9001` |  |
 | service.endpoint.nodePort | int | `32000` |  |
 | service.endpoint.port | int | `9000` |  |
+| service.extraPorts | list | `[]` | Extra ports added to the main Service, e.g. for a sidecar from `extraContainers`. An ingress path selects one by name with `servicePort`. |
 | serviceAccount.annotations | object | `{}` |  |
 | serviceAccount.automount | bool | `true` |  |
 | serviceAccount.create | bool | `true` |  |

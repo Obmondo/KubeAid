@@ -1,6 +1,6 @@
 # traefik
 
-![Version: 43.2.0](https://img.shields.io/badge/Version-43.2.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v3.8.1](https://img.shields.io/badge/AppVersion-v3.8.1-informational?style=flat-square)
+![Version: 43.4.0](https://img.shields.io/badge/Version-43.4.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v3.8.3](https://img.shields.io/badge/AppVersion-v3.8.3-informational?style=flat-square)
 
 A Traefik based Kubernetes ingress controller
 
@@ -77,6 +77,7 @@ Kubernetes: `>=1.30.0-0`
 | certificatesResolvers | object | `{}` | Certificates resolvers configuration. Ref: https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/ See EXAMPLES.md for more details. |
 | commonLabels | object | `{}` | Add additional label to all resources |
 | core.defaultRuleSyntax | string | `""` | Can be used to use globally v2 router syntax. Deprecated since v3.4 /!\. See https://doc.traefik.io/traefik/v3.0/migration/v2-to-v3/#new-v3-syntax-notable-changes |
+| core.strictHTTPServersTransport | bool | `false` | Puts routers in error instead of using the default TLS config on invalid servers transports. Requires traefik v3.7.22+ or v3.8.2+. |
 | core.strictTLSOptions | bool | `false` | Disables the unsafe fallback to default TLS options on conflict, mitigating [GHSA-g55h-rg46-x9c5](https://github.com/traefik/traefik/security/advisories/GHSA-g55h-rg46-x9c5). Requires traefik v3.7.11+. |
 | deployment.additionalContainers | list | `[]` | Additional containers (e.g. for metric offloading sidecars) |
 | deployment.additionalVolumes | list | `[]` | Additional volumes available for use with initContainers and additionalContainers. It supports templating. One can set it with values like name: '{{ .Release.Name }}-config' |
@@ -144,6 +145,7 @@ Kubernetes: `>=1.30.0-0`
 | hostNetwork | bool | `false` | If hostNetwork is true, runs traefik in the host network namespace To prevent unschedulable pods due to port collisions, if hostNetwork=true and replicas>1, a pod anti-affinity is recommended and will be set if the affinity is left as default. |
 | hub.aigateway.enabled | bool | `false` | Set to true in order to enable AI Gateway. Requires a valid license token. |
 | hub.aigateway.maxRequestBodySize | int | `nil` | Hard limit for the size of request bodies inspected by the gateway. Accepts a plain integer representing **bytes**. The default value is `1048576` (1 MiB). |
+| hub.aigateway.pricing.filePath | string | `""` | Path to a YAML file of custom AI model prices, mounted with `deployment.additionalVolumes` and `additionalVolumeMounts`. Requires Traefik Hub v3.22.0-ea.3 or later. |
 | hub.apimanagement.admission.annotations | object | `{}` | Set custom annotations. |
 | hub.apimanagement.admission.customWebhookCertificate | object | `{}` | Set custom certificate for the WebHook admission server. The certificate should be specified with _tls.crt_ and _tls.key_ in base64 encoding. |
 | hub.apimanagement.admission.listenAddr | string | `""` | WebHook admission server listen address. Default: "0.0.0.0:9943". |
@@ -398,6 +400,7 @@ Kubernetes: `>=1.30.0-0`
 | metrics.prometheus.service.annotations | object | `{}` |  |
 | metrics.prometheus.service.enabled | bool | `false` | Create a dedicated metrics service to use with ServiceMonitor |
 | metrics.prometheus.service.labels | object | `{}` |  |
+| metrics.prometheus.service.spec | object | `{}` | Additional entries here will be added to the dedicated metrics Service [spec](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#servicespec-v1-core), e.g. ipFamilyPolicy or ipFamilies. Cannot contain selector or ports entries. |
 | metrics.prometheus.serviceMonitor.additionalLabels | object | `{}` |  |
 | metrics.prometheus.serviceMonitor.apiVersion | string | `"monitoring.coreos.com/v1"` |  |
 | metrics.prometheus.serviceMonitor.enableHttp2 | bool | `false` |  |
@@ -583,20 +586,20 @@ Kubernetes: `>=1.30.0-0`
 | providers.kubernetesIngressNGINX.ingressClass | string | `"nginx"` | Name of the ingress class this controller satisfies |
 | providers.kubernetesIngressNGINX.ingressClassByName | bool | `false` | Define if Ingress Controller should watch for Ingress Class by Name together with Controller Class |
 | providers.kubernetesIngressNGINX.ipAllowListStrategy | object | See below | When set, the strategy is applied to every generated IPAllowList middleware. |
-| providers.kubernetesIngressNGINX.ipAllowListStrategy.depth | int | `0` | Number of trusted proxy hops to skip when extracting the client IP from the X-Forwarded-For header. 0 disables depth-based extraction. (default: 0) |
+| providers.kubernetesIngressNGINX.ipAllowListStrategy.depth | int | `nil` | Number of trusted proxy hops to skip when extracting the client IP from the X-Forwarded-For header. 0 disables depth-based extraction. (default: 0) |
 | providers.kubernetesIngressNGINX.ipAllowListStrategy.excludedIPS | list | `[]` | List of IPs to exclude when scanning the X-Forwarded-For header to find the client IP. |
-| providers.kubernetesIngressNGINX.ipAllowListStrategy.ipv6Subnet | int | `0` | IPv6 subnet size used to group IPv6 addresses when checking the allow list. 0 disables subnet grouping. |
+| providers.kubernetesIngressNGINX.ipAllowListStrategy.ipv6Subnet | int | `nil` | IPv6 subnet size used to group IPv6 addresses when checking the allow list. 0 disables subnet grouping. |
 | providers.kubernetesIngressNGINX.modsec.enabled | bool | `false` | Enable ModSec engine. Requires Traefik Hub. |
 | providers.kubernetesIngressNGINX.modsec.owaspCoreRules | bool | `false` | Enable OWASP Core Rules. |
 | providers.kubernetesIngressNGINX.modsec.snippet | string | `""` | Custom ModSec rules snippet. |
-| providers.kubernetesIngressNGINX.proxyBodySize | int | `nil` | Default maximum size of a client request body in bytes (default: 1048576) |
+| providers.kubernetesIngressNGINX.proxyBodySize | int | `nil` | Default maximum size of a client request body in bytes. 0 disables the limit (default: 1048576) |
 | providers.kubernetesIngressNGINX.proxyBufferSize | int | `nil` | Default buffer size for reading the response body in bytes (default: 8192) |
 | providers.kubernetesIngressNGINX.proxyBuffering | bool | `nil` | Defines whether to enable response buffering (default: false) |
 | providers.kubernetesIngressNGINX.proxyBuffersNumber | int | `nil` | Default number of buffers for reading a response (default: 4) |
 | providers.kubernetesIngressNGINX.proxyConnectTimeout | int | `nil` | Amount of time to wait until a connection to a server can be established. Unitless, in seconds (default: 60) |
 | providers.kubernetesIngressNGINX.proxyNextUpstream | string | `""` | Defines in which cases a request should be retried (default: "error timeout") |
 | providers.kubernetesIngressNGINX.proxyNextUpstreamTimeout | int | `nil` | Limits the total elapsed time to retry the request. Unitless, in seconds (default: 0) |
-| providers.kubernetesIngressNGINX.proxyNextUpstreamTries | int | `nil` | Limits the number of possible tries if the backend server does not reply (default: 3) |
+| providers.kubernetesIngressNGINX.proxyNextUpstreamTries | int | `nil` | Limits the number of possible tries if the backend server does not reply. 0 tries every available server (default: 3) |
 | providers.kubernetesIngressNGINX.proxyReadTimeout | int | `nil` | Amount of time between two successive read operations. Unitless, in seconds (default: 60) |
 | providers.kubernetesIngressNGINX.proxyRequestBuffering | bool | `nil` | Defines whether to enable request buffering (default: false) |
 | providers.kubernetesIngressNGINX.proxySendTimeout | int | `nil` | Amount of time between two successive write operations. Unitless, in seconds (default: 60) |
@@ -622,8 +625,12 @@ Kubernetes: `>=1.30.0-0`
 | readinessProbe.timeoutSeconds | int | `2` | The number of seconds to wait for a probe response before considering it as failed. |
 | resources | object | `{}` | [Resources](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) for `traefik` container. |
 | securityContext | object | See _values.yaml_ | [SecurityContext](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context-1) |
+| serversTransport.cipherSuites | list | `[]` | Cipher suites used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+. |
+| serversTransport.curvePreferences | list | `[]` | Key exchanges offered to backend servers. Requires traefik v3.7.22+ or v3.8.2+. |
 | serversTransport.forwardingTimeouts.readTimeout | string | 0s | Timeout for reading a response from the proxied server (v3.8+). `0` disables it. |
 | serversTransport.forwardingTimeouts.writeTimeout | string | 0s | Timeout for transmitting a request to the proxied server (v3.8+). `0` disables it. |
+| serversTransport.maxVersion | string | `nil` | Maximum TLS version used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+. |
+| serversTransport.minVersion | string | `nil` | Minimum TLS version used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+. |
 | service.additionalServices | object | `{}` | Can be used to create multiple Service. See EXAMPLES.md for more details. |
 | service.annotations | object | `{}` | Additional annotations applied to both TCP and UDP services (e.g. for cloud provider specific config) |
 | service.annotationsTCP | object | `{}` | Additional annotations for TCP service only |
@@ -636,6 +643,10 @@ Kubernetes: `>=1.30.0-0`
 | serviceAccount | object | `{"name":""}` | The service account the pods will use to interact with the Kubernetes API |
 | serviceAccountAnnotations | object | `{}` | Additional serviceAccount annotations (e.g. for oidc authentication) |
 | startupProbe | object | `{}` | Define [Startup Probe](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes) |
+| tcpServersTransport.tls.cipherSuites | list | `[]` | Cipher suites used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+. |
+| tcpServersTransport.tls.curvePreferences | list | `[]` | Key exchanges offered to TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+. |
+| tcpServersTransport.tls.maxVersion | string | `nil` | Maximum TLS version used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+. |
+| tcpServersTransport.tls.minVersion | string | `nil` | Minimum TLS version used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+. |
 | tlsOptions | object | `{}` | TLS Options are created as [TLSOption CRDs](https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/crd/tls/tlsoption/) When using `labelSelector`, you'll need to set labels on tlsOption accordingly. See EXAMPLE.md for details. |
 | tlsStore | object | `{}` | TLS Store are created as [TLSStore CRDs](https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/crd/tls/tlsstore/). This is useful if you want to set a default certificate. See EXAMPLE.md for details. |
 | tolerations | list | `[]` | Tolerations allow the scheduler to schedule pods with matching taints. |
@@ -670,4 +681,4 @@ Kubernetes: `>=1.30.0-0`
 | volumes | list | `[]` | Add volumes to the traefik pod. The volume name will be passed to tpl. This can be used to mount a cert pair or a configmap that holds a config.toml file. After the volume has been mounted, add the configs into traefik by using the `additionalArguments` list below, eg: `additionalArguments: - "--providers.file.filename=/config/dynamic.toml" - "--ping" - "--ping.entrypoint=web"` |
 
 ----------------------------------------------
-Autogenerated from chart metadata using [helm-docs v1.15.1](https://github.com/norwoodj/helm-docs/releases/v1.15.1)
+Autogenerated from chart metadata using [helm-docs v1.16.1](https://github.com/norwoodj/helm-docs/releases/v1.16.1)

@@ -1,24 +1,51 @@
-# Crossplane Compositions
+# Crossplane compositions
 
-The Crossplane providers KubeAid supports with their provider configs, the composition pipeline functions,
-and the composite APIs KubeAid models on top of them. A composite API is an XRD plus the Composition
-behind it: the cluster operator writes one small composite resource (XR) and Crossplane creates the
-managed resources it expands into.
+This chart installs the Crossplane providers KubeAid supports and the composite APIs built on them. A composite API is a
+CompositeResourceDefinition (XRD) with a
+[Composition](https://docs.crossplane.io/latest/composition/compositions/) behind it. You write one small
+[composite resource](https://docs.crossplane.io/latest/composition/composite-resources/) (XR), and Crossplane creates the
+managed resources it expands to: a Keycloak client for Grafana, the Azure identities for Velero, the Keycloak side of
+NetBird.
+
+It is separate from [`crossplane`](../crossplane/README.md), which installs the control plane, so that a new provider
+version or a change to a Composition syncs without touching the control plane.
+
+## Install
+
+Before you add the Application (see [Applications](../Readme.md)):
+
+- [`crossplane`](../crossplane/README.md) must be installed. Give this Application a higher `kubeaid.io/sync-order` and
+  the same namespace, `crossplane`.
+- The credentials Secret of each provider you enable must exist in that namespace.
+- For the Keycloak and NetBird APIs, the realm must exist already. The [`keycloakx`](../keycloakx/README.md) chart can
+  render it.
+- The Application needs a retry block. The first sync after you enable a composite API can fail on the Composition,
+  because Argo CD doesn't wait for Crossplane to create the CRD:
+
+  ```yaml
+  syncPolicy:
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+  ```
+
+## Configuration
+
+Every provider and every composite API is off by default. The three functions the Compositions run
+(`patch-and-transform`, `go-templating` and `auto-ready`) are always installed.
 
 ```yaml
 providers:
-  azure:
-    enabled: true
   keycloak:
     enabled: true
 
-azure:
-  workloadIdentityInfrastructure:
-    enabled: true
-
 keycloak:
-  obmondoKeycloakGroupsPropagation:
-    enabled: true
   argocdClient:
     enabled: true
 
@@ -27,147 +54,95 @@ netbird:
     enabled: true
 ```
 
-Every provider and every composite API is off by default. The three functions (`patch-and-transform`,
-`go-templating`, `auto-ready`) are installed with the chart, because every Composition here runs them.
-
-## Why it's a chart of its own
-
-[`crossplane`](../crossplane) installs the control plane: a cluster-wide component upgraded rarely and
-carefully. The providers and the composite APIs on top of them change far more often. Keeping them apart
-means a composition or provider-version change is one small sync which cannot disturb the control plane,
-and the core's health is not conflated with a provider package's.
-
-## Prerequisites
-
-- [`crossplane`](../crossplane) core installed in the cluster.
-- The provider each composite API composes, enabled here: `providers.azure` for the Azure APIs,
-  `providers.keycloak` for the Keycloak and NetBird ones. Nothing checks that for you — a composition
-  whose provider is missing stays unready.
-- The realm the Keycloak composite APIs are created in has to exist already; the
-  [`keycloakx`](../keycloakx) chart renders it.
-- Sync this Application after `crossplane` (a higher `kubeaid.io/sync-order`), with a sync `retry` block.
-
-## Key values / KubeAid-specific configuration
-
-| Value | Description | Default |
+| Value | What it installs | Needs |
 |---|---|---|
-| `providers.<provider>.enabled` | Install that provider's package, runtime config and provider config | `false` |
-| `azure.workloadIdentityInfrastructure.enabled` | `WorkloadIdentityInfrastructure` XRD + Composition | `false` |
-| `azure.disasterRecoveryInfrastructure.enabled` | `DisasterRecoveryInfrastructure` XRD + Composition | `false` |
-| `keycloak.obmondoKeycloakGroupsPropagation.enabled` | Obmondo's Keycloak as an upstream identity provider, propagating group membership into the realm | `false` |
-| `keycloak.argocdClient.enabled` | `ArgoCDClient` XRD + Composition | `false` |
-| `keycloak.grafanaClient.enabled` | `GrafanaClient` XRD + Composition | `false` |
-| `keycloak.openobserveClient.enabled` | `OpenObserveClient` XRD + Composition | `false` |
-| `netbird.keycloakIntegration.enabled` | `KeycloakIntegration` XRD + Composition | `false` |
+| `azure.workloadIdentityInfrastructure.enabled` | `WorkloadIdentityInfrastructure` | `providers.azure` |
+| `azure.disasterRecoveryInfrastructure.enabled` | `DisasterRecoveryInfrastructure` | `providers.azure` |
+| `keycloak.argocdClient.enabled` | `ArgoCDClient` | `providers.keycloak` |
+| `keycloak.grafanaClient.enabled` | `GrafanaClient` | `providers.keycloak` |
+| `keycloak.openobserveClient.enabled` | `OpenObserveClient` | `providers.keycloak` |
+| `keycloak.obmondoKeycloakGroupsPropagation.enabled` | `ObmondoKeycloakGroupsPropagation` | `providers.keycloak` |
+| `netbird.keycloakIntegration.enabled` | `KeycloakIntegration` | `providers.keycloak` |
+
+The chart doesn't check the last column. If the provider is missing, the composite resource stays unready.
+
+The switches only install the API. You write the composite resources yourself, in kubeaid-config, next to the manifests
+of the application that needs them.
 
 ## Providers
 
-### `azure`
-
-| Value | Description | Default |
+| Provider | Credentials Secret and key | Version |
 |---|---|---|
-| `providers.azure.credentials.secretName` / `.secretKey` | Secret (release namespace) and key with the Service Principal credentials | `azure-credentials` / `credentials` |
+| `providers.azure` | `azure-credentials`, `credentials` | fixed in the chart |
+| `providers.keycloak` | `keycloak-credentials`, `credentials` | `providers.keycloak.provider.version` |
+| `providers.scaleway` | `scaleway-credentials`, `credentials` | `providers.scaleway.provider.version` |
+| `providers.opentofu` | none | `providers.opentofu.provider.version` |
 
-The chart installs the five Azure providers (`azure-network`, `azure-storage`, `azure-managed-identity`,
-`azure-ad`, `azure-authorization`; `azure-network` also pulls in `crossplane-contrib-provider-family-azure`
-which handles authentication for the whole family) and the `default` `ProviderConfig`. The two KubeAid
-composite APIs built on them, `WorkloadIdentityInfrastructure` and `DisasterRecoveryInfrastructure`, are in
-[`crossplane-compositions`](../crossplane-compositions).
+Change the Secret with `providers.<name>.credentials.secretName` and `.secretKey`. For Azure, Keycloak and Scaleway the
+chart also creates a provider config named `default` that reads this Secret. Managed resources use it unless they name
+another one. The Keycloak and Scaleway providers run with management policies turned on.
 
-### `scaleway`
+`providers.azure` installs the packages `azure-network`, `azure-storage`, `azure-managed-identity`, `azure-ad` and
+`azure-authorization`. Crossplane adds `crossplane-contrib-provider-family-azure` by itself, which does the login for all
+of them. `providers.opentofu` installs only the provider package. Write its provider config yourself.
 
-| Value | Description | Default |
-|---|---|---|
-| `providers.scaleway.provider.version` | Version `provider-scaleway` is pinned to; the package (`xpkg.upbound.io/scaleway/provider-scaleway`) is fixed in the chart | `v0.8.0` |
-| `providers.scaleway.credentials.secretName` / `.secretKey` | Secret (release namespace) and key with the Scaleway API key | `scaleway-credentials` / `credentials` |
+### Keycloak credentials
 
-On clusters with arm64 nodes, pin a version that publishes an arm64 image. `v0.6.0` is amd64 only: on an
-arm64 node the provider pod crashloops with `exec /usr/local/bin/provider: exec format error`, the
-`Provider` stays unhealthy and the Argo CD application shows Degraded. `v0.8.0` ships amd64 and arm64.
+The client that the provider logs in with needs Keycloak's `kc-admin-api` client scope. Since Keycloak 26.8.2 the Admin
+REST API answers 401 to any token whose audience that scope doesn't set, whatever roles the token carries. Keycloak
+assigns the scope only to `admin-cli` and `security-admin-console`. Without it, every reconcile fails with
+`GET /admin/serverinfo: 401`.
 
-The provider runs with `--enable-management-policies` (a `DeploymentRuntimeConfig`), and every Scaleway
-managed resource authenticates through the `default` `ClusterProviderConfig` this chart renders next to
-the package. The buckets themselves live in [`crossplane-provider`](../crossplane-provider).
+### Scaleway on arm64
 
-### `keycloak`
+`provider-scaleway` v0.6.0 is published for amd64 only. On an arm64 node its pod crashloops with
+`exec /usr/local/bin/provider: exec format error` and the Application shows `Degraded`. Use v0.8.0 or later.
 
-| Value | Description | Default |
-|---|---|---|
-| `providers.keycloak.credentials.secretName` / `.secretKey` | Secret (release namespace) and key with the Keycloak admin credentials | `keycloak-credentials` / `credentials` |
-| `providers.keycloak.provider.version` | Version `provider-keycloak` is pinned to; the package (`xpkg.upbound.io/crossplane-contrib/provider-keycloak`) is fixed in the chart | `v2.18.0` |
+## Azure composite APIs
 
-The chart renders the provider package, the `DeploymentRuntimeConfig` that turns on management
-policies, and the `default` `ClusterProviderConfig` reading the credentials Secret from the release
-namespace. Namespaced managed resources use that `ClusterProviderConfig` unless they say otherwise, so
-nothing in the compositions sets `providerConfigRef` — if a realm ever needs a second config, that is the
-point to add it back. The Keycloak composite APIs themselves are in
-[`crossplane-compositions`](../crossplane-compositions).
+Both are claims in `azure.kubeaid.org/v1alpha1`.
 
-The `Realm` itself is rendered by the [`keycloakx`](../keycloakx) chart. Crossplane v2 managed resources
-are namespaced and resolve the Secrets they reference (client secrets, initial passwords) in their own
-namespace, which is where the apps consuming those Secrets live. That is why a Keycloak XR goes into that
-namespace — typically `keycloakx` — and not into the release namespace.
+`WorkloadIdentityInfrastructure` creates what a self-managed Azure cluster needs for workload identity:
 
-What this chart adds on top of the provider package are the composite APIs for the applications KubeAid
-deploys. The `groups` client scope, and any other Keycloak managed resource which is not part of a
-composition, live in [`crossplane-provider`](../crossplane-provider).
+- a resource group, and a storage account with the container `oidc-provider`, which serves as the OIDC issuer
+- a `Storage Blob Data Owner` role assignment on that account for your Entra ID application
+- the managed identity `capi` with the `Contributor` role on the whole subscription
+- federated credentials for the ServiceAccounts of Cluster API Provider Azure and Azure Service Operator
 
-## Composite APIs
+`DisasterRecoveryInfrastructure` creates what Velero and the sealed-secrets backup need:
 
-### `azure` composite APIs
+- the containers `velero-backups` and `sealed-secrets-backups`
+- the managed identity `velero` with the `Storage Blob Data Owner` role on the whole subscription
+- a federated credential for the `velero` ServiceAccount
 
-- `WorkloadIdentityInfrastructure` (`azure.kubeaid.org/v1alpha1`): given `subscriptionID`, `clusterName`,
-  `location`, `aadApplicationPrincipalID` and `storageAccountName`, provisions a `ResourceGroup`, a Blob
-  storage `Account` + `oidc-provider` `Container` (the OIDC issuer for workload identity), a `capi`
-  `UserAssignedIdentity` with a `Contributor` role assignment, and federated identity credentials for CAPZ
-  and Azure Service Operator.
-- `DisasterRecoveryInfrastructure` (`azure.kubeaid.org/v1alpha1`): given `subscriptionID`, `clusterName`,
-  `location` and `storageAccountName`, provisions `velero-backups` and `sealed-secrets-backups`
-  `Container`s, a `velero` `UserAssignedIdentity` with a `Storage Blob Data Owner` role assignment, and a
-  federated identity credential for the `velero` ServiceAccount.
+It uses the resource group and storage account that `WorkloadIdentityInfrastructure` creates, so apply that one first.
 
-Both run `mode: Pipeline`, both XRDs use `defaultCompositionUpdatePolicy: Manual` (composition changes need
-an explicit revision bump on existing claims), and the `ResourceGroup`, `Account` and `Container`
-resources use the `Orphan` deletion policy.
-
-### `keycloak` composite APIs
-
-#### Group scopes
-
-Consumers that authorize on group membership (the ArgoCD RBAC policy, NetBird's `jwt_groups_enabled`) read
-a `groups` claim. Where the groups come from decides which switch you want — both can be on at once, and
-they emit the same claim name:
-
-| Switch | Groups it exposes |
+| Field | Used by |
 |---|---|
-| `keycloak.groupsClientScope` (in [`crossplane-provider`](../crossplane-provider)) | Groups created in this Keycloak itself, through an `oidc-group-membership-mapper`. Renders a `ClientScope` plus its `ProtocolMapper` |
-| `keycloak.obmondoKeycloakGroupsPropagation` | Groups a user belongs to in **Obmondo's** Keycloak |
+| `subscriptionID`, `clusterName`, `location`, `storageAccountName` | both |
+| `aadApplicationPrincipalID` | `WorkloadIdentityInfrastructure` |
 
-Add a scope's name to the default scopes of the clients that need it. The `KeycloakIntegration` and
-`ArgoCDClient` composite APIs take the brokered ones in `propagatedGroupScopes` and carry the realm's own
-`groups` scope in their Composition already.
+All of them are required. The resource group, the storage account and the containers have the `Orphan` deletion policy:
+they stay in Azure when you delete the claim.
 
-Keycloak has no built-in scope for group membership. Its only built-in `groups` claim is on the optional
-`microprofile-jwt` scope, and that one carries realm **roles** (`oidc-usermodel-realm-role-mapper`), so it
-is not a substitute.
+A change to one of these Compositions doesn't reach claims that already exist, because their composition update policy
+is `Manual`. Move each claim to the new revision yourself. The Keycloak and NetBird resources follow the newest revision
+by themselves.
 
-#### Application clients
+## Keycloak composite APIs
 
-One composite API per application KubeAid deploys, all in `keycloak.kubeaid.org/v1alpha1`. The client ID,
-access type, flows, default scopes, protocol mappers and roles are fixed in the Composition; the XR
-carries only what differs per cluster — the realm, the callback URLs and the Secret with the client
-secret:
+All of them are in `keycloak.kubeaid.org/v1alpha1`. The composite resources are namespaced, and they read the Secrets
+they name from their own namespace. Create them where those Secrets are, usually `keycloakx`, and not in `crossplane`.
 
-| Composite API | Switch | What the Composition creates |
+### Application clients
+
+There is one API per application. Client ID, login flows, scopes, mappers and roles are fixed in the Composition.
+
+| API | Client ID | Claim the application reads |
 |---|---|---|
-| `ArgoCDClient` | `keycloak.argocdClient.enabled` | `argocd` confidential `Client` (`webOrigins: ["*"]`) and its `ClientDefaultScopes`. ArgoCD's RBAC matches on the `groups` claim, so the scopes carry the realm's `groups` scope plus the XR's `propagatedGroupScopes` |
-| `GrafanaClient` | `keycloak.grafanaClient.enabled` | `grafana` confidential `Client`, its `ClientDefaultScopes`, a `oidc-usermodel-client-role-mapper` emitting a top-level `roles` claim, and the `Admin` / `Editor` / `Viewer` `Role`s. KubeAid's Grafana `role_attribute_path` reads `roles[*]`, so it authorizes on client roles rather than groups |
-| `OpenObserveClient` | `keycloak.openobserveClient.enabled` | `openobserve-dex` confidential `Client` (Authorization Code only — Dex sits in front of OpenObserve), its `ClientDefaultScopes`, `ClientOptionalScopes` with `offline_access` so Dex can get a refresh token, and a mapper emitting client roles as a `role` claim |
-
-Assigning roles or group membership to users stays outside Crossplane, like realm users themselves.
-
-A cluster's XRs live next to its other Keycloak manifests, in the namespace which holds the Secrets they name. One client
-usually backs the same app on every cluster in a fleet, hence the URI lists:
+| `ArgoCDClient` | `argocd` | `groups`, matched by the Argo CD RBAC policy |
+| `GrafanaClient` | `grafana` | `roles`, with the client roles `Admin`, `Editor` and `Viewer` |
+| `OpenObserveClient` | `openobserve-dex` | `role`, with the client's roles |
 
 ```yaml
 apiVersion: keycloak.kubeaid.org/v1alpha1
@@ -176,201 +151,190 @@ metadata:
   name: argocd
   namespace: keycloakx
 spec:
-  realm: Kilroy
+  realm: example
   validRedirectUris:
-    - https://argocd.vpn.kilroy.eu/auth/callback
-    - https://argocd.private.production.htz1.kilroy.eu/auth/callback
+    - https://argocd.example.com/auth/callback
   validPostLogoutRedirectUris:
-    - https://argocd.vpn.kilroy.eu
-    - https://argocd.private.production.htz1.kilroy.eu
+    - https://argocd.example.com
   clientSecret:
     name: argocd-client-credentials
     key: clientSecret
     version: 1
-  propagatedGroupScopes:
-    - obmondo-keycloak-groups
 ```
 
-The client secret is **read** from that Secret, never generated by Keycloak, so the same Secret can be
-handed to the application. It is a write-only field in Keycloak: after rotating the Secret, bump
-`clientSecret.version` or the provider will not push the new value.
-
-#### Obmondo group propagation
-
-With `keycloak.obmondoKeycloakGroupsPropagation.enabled`, the realm delegates login to Obmondo's Keycloak
-(`https://keycloak.vpn.obmondo.com/auth/realms/obmondo` by default) as an identity broker, so Obmondo's SREs
-keep their group membership on Obmondo's side and the customer's clients see it as an ordinary `groups`
-claim. It is the `ObmondoKeycloakGroupsPropagation` composite API (`keycloak.kubeaid.org/v1alpha1`), rendering
-three objects through `patch-and-transform` (every upstream endpoint is formatted from `issuerURL`
-rather than listed in values):
-
-- an `IdentityProvider` with `providerId: keycloak-oidc` (not `oidc` — the upstream is another Keycloak),
-  every endpoint derived from `issuerURL`, `syncMode: FORCE` so the brokered user is refreshed on every
-  login, and the client credentials read from `credentialsSecret` (`obmondo-keycloak-credentials`, holding
-  `clientId` and `clientSecret`, created out of band — typically by the cluster's sealed-secrets app);
-- an `IdentityProviderMapper` (`oidc-user-attribute-idp-mapper`) storing the `groups` claim Obmondo sends
-  on the brokered user, as the `idp-groups` user attribute;
-- a `ClientScope` (`obmondo-keycloak-groups`) and its `ProtocolMapper`
-  (`oidc-usermodel-attribute-mapper`), reading that attribute back out as a multivalued `groups` claim.
-
-```yaml
-providers:
-  keycloak:
-    enabled: true
-    realm: Kilroy
-    namespace: keycloakx
-    obmondoKeycloakGroupsPropagation:
-      enabled: true
-      # Defaults worth knowing: issuerURL Obmondo's own realm URL, credentialsSecret
-      # obmondo-keycloak-credentials.
-```
-
-The identity provider's alias (`Obmondo`), the `idp-groups` user attribute and the
-`obmondo-keycloak-groups` client scope name are fixed in the Composition. The alias is part of the broker login URL
-(`/realms/<realm>/broker/Obmondo/endpoint`) that Obmondo whitelists as a redirect URI on its side, so it
-is a convention rather than a per-realm choice; renaming it recreates the identity provider and its
-mapper, and needs Obmondo to update that redirect URI. The user attribute is internal to this
-composition — the identity provider mapper writes it, the client scope's protocol mapper reads it, and
-nothing on Obmondo's side knows the name.
-
-### `netbird`
-
-NetBird is not a Crossplane provider of its own. What it brings is the Keycloak side of a NetBird
-installation, modelled as a Composition on top of the Keycloak provider — so it needs
-`providers.keycloak.enabled` here, and the realm to exist already.
-
-| Value | Description | Default |
-|---|---|---|
-| `netbird.keycloakIntegration.enabled` | Install the `KeycloakIntegration` XRD + Composition | `false` |
-
-The composite resource is written by the cluster operator, in the namespace which holds the Secrets it
-names. Its spec:
-
-| Field | Description |
+| Field | Meaning |
 |---|---|
-| `realm` | Keycloak realm which holds the objects. Required |
-| `dashboardURL` | Public URL of the NetBird dashboard. Required. Becomes the public client's root and base URL, and `<dashboardURL>/*` its redirect URIs |
-| `initialNetBirdUser.*` | Account NetBird's management service authenticates as over the Keycloak Admin API (`IDP_SERVICE_ACCOUNT_USER` / `_PASSWORD`), and the admin logs into the dashboard as — the owner of the NetBird account. Username, optional profile fields, and the Secret with its initial password |
-| `netbirdBackendClient.clientSecret.*` | Secret (`name` / `key`) with the confidential client's client secret, and the `version` to bump after rotating it. Its client ID and its `view-users` role on `realm-management` are fixed in the Composition |
-| `netbirdClientClient.propagatedGroupScopes` | Client scopes carrying groups brokered from another IdP, appended to the public client's default scopes. Its client ID (`netbird-client`) and the `api` scope are fixed in the Composition |
+| `realm` | Realm to create the client in. Required. |
+| `validRedirectUris` | Callback URLs. Required. List several when one client serves several clusters. |
+| `validPostLogoutRedirectUris` | URLs allowed after logout. `ArgoCDClient` and `GrafanaClient` only. |
+| `webOrigins` | Allowed CORS origins. `OpenObserveClient` only. |
+| `clientSecret.name` | Secret with the client secret. Required. |
+| `clientSecret.key` | Key in that Secret. Default `clientSecret`. |
+| `clientSecret.version` | Default `1`. Raise it after you change the Secret. |
+| `propagatedGroupScopes` | Extra client scopes with groups from another identity provider. `ArgoCDClient` only. |
 
-The `KeycloakIntegration` composite API (`netbird.kubeaid.org/v1alpha1`) renders nine managed resources
-through `patch-and-transform`. Each one is a static base manifest: the object names, the client IDs, the
-flows and the client-secret Secret are written out in the Composition, and only what genuinely varies per
-cluster — the realm, the namespace, the dashboard URL, the service account's profile and its password
-Secret — is patched in from the XR:
+You create the client secret, not Keycloak, so the application can use the same Secret. Keycloak never returns the
+value, so the provider can't see that the Secret changed. It pushes the new value only when you raise
+`clientSecret.version`.
 
-- the `User` NetBird's management service authenticates as over the Keycloak Admin API — also the
-  identity the admin logs into the dashboard with, which makes it the owner of the NetBird account. It
-  carries `emailVerified: true` and `requiredActions: []` so Keycloak never attaches a VERIFY_EMAIL
-  action or a profile-update step to it, and its initial password comes from
-  `idpServiceAccount.initialPasswordSecret`;
-- the confidential `Client` (`accessType: CONFIDENTIAL`, service accounts on), its `ClientDefaultScopes`,
-  an **observe-only** `Client` for the realm's built-in `realm-management`, and a
-  `ClientServiceAccountRole` granting its service account `view-users` on it — that is what lets NetBird
-  list the realm's users;
-- the public `Client` (`accessType: PUBLIC`, device-authorization and PKCE flows) with
-  `<dashboardURL>/*` as its valid redirect and post-logout redirect URIs, its `ClientDefaultScopes`, the
-  `api` `ClientScope` and the `oidc-audience-mapper` `ProtocolMapper` adding the NetBird client ID as an
-  audience — NetBird rejects tokens that are not issued for it.
+Assign roles and group membership to users in Keycloak.
 
-The client secret and the service account's initial password are **read** from Secrets in
-the XR's namespace, never generated by Keycloak, so the same Secrets can be mounted into
-NetBird itself (`IDP_CLIENT_MGMT_SECRET`, `IDP_SERVICE_ACCOUNT_PASSWORD`). The client secret is a
-write-only field in Keycloak: after rotating that Secret, bump
-`backendClient.clientSecret.version` or the provider will not push the new value.
+### The `groups` client scope
 
-Both `ClientDefaultScopes` list their scopes in the Composition itself: `email`, `profile` and Keycloak's
-built-ins (`acr`, `basic`, `web-origins`, `roles`) for the confidential client, the same plus the `api`
-and `groups` scopes for the public one.
+The clients for Argo CD and the NetBird dashboard have a client scope named `groups` in their default scopes, and
+Keycloak rejects a default scope that isn't in the realm. Keycloak has no such scope of its own. The `groups` claim in
+its built-in `microprofile-jwt` scope carries realm roles, not groups.
 
-The confidential client also gets Keycloak's built-in `kc-admin-api` scope. Since Keycloak 26.8.2 the
-Admin REST API answers 401 to any token whose audience that scope does not set, however many
-`realm-management` roles it carries, and Keycloak only assigns it to `admin-cli` and
-`security-admin-console` on its own. Without it NetBird's IdP manager cannot list the realm's users and
-the dashboard keeps loading after a successful Keycloak login. The same applies to the client
-the Keycloak provider itself logs in with: give it `kc-admin-api` by hand when you create it, or the
-provider fails every reconcile with `GET /admin/serverinfo: 401`.
-
-Scopes carrying groups **propagated from another IdP** are the exception, because Keycloak rejects a
-default scope that does not exist in the realm and which ones exist differs per cluster. They are named in
-the XR's `dashboardClient.propagatedGroupScopes` and **appended** to the public client's list — a patch
-with `policy.mergeOptions.appendSlice: true`, so the base list stays the same everywhere:
+This chart doesn't create the scope. If your realm lacks it, add these two resources next to your composite resources:
 
 ```yaml
+apiVersion: openidclient.keycloak.m.crossplane.io/v1alpha1
+kind: ClientScope
+metadata:
+  name: groups
+  namespace: keycloakx
 spec:
-  dashboardClient:
-    propagatedGroupScopes:              # must name scopes the realm actually has
-      - obmondo-keycloak-groups         # from keycloak.obmondoKeycloakGroupsPropagation
+  forProvider:
+    realmId: example
+    name: groups
+    includeInTokenScope: true
+---
+apiVersion: client.keycloak.m.crossplane.io/v1alpha1
+kind: ProtocolMapper
+metadata:
+  name: groups
+  namespace: keycloakx
+spec:
+  forProvider:
+    realmId: example
+    name: groups
+    clientScopeIdRef:
+      name: groups
+      namespace: keycloakx
+    protocol: openid-connect
+    protocolMapper: oidc-group-membership-mapper
+    config:
+      claim.name: groups
+      full.path: "false"
+      id.token.claim: "true"
+      access.token.claim: "true"
+      userinfo.token.claim: "true"
 ```
 
-A scope from any other brokered IdP goes in the same list. NetBird only acts on the claim they emit once
-`groups_propagation_enabled`, `jwt_groups_enabled` and `jwt_groups_claim_name: groups` are set on the
-NetBird account.
+### Groups from Obmondo's Keycloak
+
+If Obmondo operates your cluster, `ObmondoKeycloakGroupsPropagation` lets Obmondo's engineers log in with their own
+accounts. Your realm sends their login to Obmondo's Keycloak, and your applications see their Obmondo groups in the
+`groups` claim.
 
 ```yaml
-providers:
-  keycloak:
-    enabled: true
-    realm: Kilroy
-    namespace: keycloakx
-
-  netbird:
-    enabled: true
-    keycloakIntegration:
-      enabled: true
-      dashboardURL: https://netbird.vpn.kilroy.eu
-      idpServiceAccount:
-        email: sre@example.com
-        firstName: NetBird
-        lastName: Service
+apiVersion: keycloak.kubeaid.org/v1alpha1
+kind: ObmondoKeycloakGroupsPropagation
+metadata:
+  name: obmondo-keycloak-groups
+  namespace: keycloakx
+spec:
+  realm: example
+  issuerURL: https://<obmondo-keycloak-host>/auth/realms/<realm>
+  credentialsSecret:
+    name: obmondo-keycloak-credentials
 ```
 
-Check the result with `kubectl get keycloakintegration -n keycloakx`; `Ready=True` means every composed
-resource exists in Keycloak. The composition update policy is the default (automatic), so a values change
-reaches the existing XR on the next sync.
+All three fields are required. Obmondo gives you the issuer URL and the credentials. The Secret holds them in the keys
+`clientId` and `clientSecret`. Set `credentialsSecret.clientIdKey` and `.clientSecretKey` if yours are named differently.
 
-## How ordering works
+It creates four objects:
 
-Every object here needs a CRD it does not install itself — `apiextensions.crossplane.io` and
-`pkg.crossplane.io` come from the core in the other Application, the provider CRDs come from the
-`Provider` packages in wave 0 — so all of them carry
-`argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true`. ArgoCD ships a health check for
-`pkg.crossplane.io/Provider` which reports `Progressing` until a package is `Installed` and `Healthy`, so
-wave 1 waits for the provider CRDs.
+- an identity provider with the alias `Obmondo`, which refreshes the user on every login
+- a mapper that stores the incoming `groups` claim in the user attribute `idp-groups`
+- the client scope `obmondo-keycloak-groups`
+- a mapper in that scope that turns the attribute back into a `groups` claim
+
+Add `obmondo-keycloak-groups` to `propagatedGroupScopes` of every client that needs these groups. You can use it together
+with the `groups` scope. Both write to the same claim.
+
+The alias is part of the login URL that Obmondo allows as a redirect (`/realms/<realm>/broker/Obmondo/endpoint`), so it
+can't be changed on one side only.
+
+### netbird
+
+`KeycloakIntegration` (`netbird.kubeaid.org/v1alpha1`) creates everything [NetBird](../netbird/README.md) needs in
+Keycloak. There is no NetBird provider involved, so enable `providers.keycloak`.
+
+```yaml
+apiVersion: netbird.kubeaid.org/v1alpha1
+kind: KeycloakIntegration
+metadata:
+  name: netbird
+  namespace: keycloakx
+spec:
+  realm: example
+  dashboardURL: https://netbird.example.com
+  initialNetBirdUser:
+    username: netbird
+    email: netbird@example.com
+    firstName: NetBird
+    lastName: Service
+    initialPasswordSecret:
+      name: netbird-initial-user
+      key: password
+  netbirdBackendClient:
+    clientSecret:
+      name: netbird-backend-client
+      key: clientSecret
+      version: 1
+  netbirdClientClient:
+    propagatedGroupScopes: []
+```
+
+| Field | Meaning |
+|---|---|
+| `realm` | Realm to create the objects in. |
+| `dashboardURL` | Public URL of the NetBird dashboard. Login may redirect to anything below it. |
+| `initialNetBirdUser` | The account NetBird's management service uses to read users from Keycloak (`IDP_SERVICE_ACCOUNT_USER` and `IDP_SERVICE_ACCOUNT_PASSWORD`). You create the Secret with its password. It is also the first dashboard login, which makes it the owner of the NetBird account. |
+| `netbirdBackendClient.clientSecret` | Secret for the confidential client. NetBird uses it as `IDP_CLIENT_MGMT_SECRET`. Raise `version` after you change it. |
+| `netbirdClientClient.propagatedGroupScopes` | Extra client scopes with groups from another identity provider, such as `obmondo-keycloak-groups`. Each must exist in the realm. |
+
+It creates these nine objects:
+
+- the user, with a verified email address and no pending actions, so Keycloak never interrupts its login
+- the confidential client `netbird-backend` with its default scopes. Its service account gets the role `view-users`,
+  through an observe-only reference to Keycloak's own `realm-management` client, so that NetBird can list users.
+- the public client `netbird-client` with its default scopes, for the dashboard and the NetBird apps
+- the client scope `api` with a mapper that adds NetBird as an audience. NetBird rejects tokens without it.
+
+`netbird-backend` also gets the `kc-admin-api` scope, for the reason given in
+[Keycloak credentials](#keycloak-credentials). Without it the dashboard keeps loading after a successful login.
+
+NetBird ignores the `groups` claim until `groups_propagation_enabled`, `jwt_groups_enabled` and
+`jwt_groups_claim_name: groups` are set on the NetBird account.
+
+## Check it works
+
+```sh
+kubectl get providers.pkg.crossplane.io,functions.pkg.crossplane.io
+kubectl get keycloakintegration -n keycloakx
+```
+
+Providers and functions should be `INSTALLED` and `HEALTHY`. `READY=True` on a composite resource means that every
+object behind it exists.
+
+## Sync order
 
 | Wave | Objects |
 |---|---|
-| `0` | `Provider`, `DeploymentRuntimeConfig` and `Function` packages |
-| `1` | `ProviderConfig` / `ClusterProviderConfig`, `CompositeResourceDefinition` |
-| `2` | `Composition` |
+| 0 | Provider and function packages, provider runtime configs |
+| 1 | Provider configs, XRDs |
+| 2 | Compositions |
 
-ArgoCD has no health check for an XRD, so wave 1 → 2 orders the apply but does not wait for Crossplane to
-establish the CRD. The first sync of a newly enabled composite API can fail on the Composition and succeed
-on the retry, which is why the Application needs a retry block:
+Argo CD reports a provider as `Progressing` until it is installed and healthy, so wave 1 starts when the provider's CRDs
+exist. It has no health check for XRDs, which is why wave 2 can need the retry.
 
-```yaml
-syncPolicy:
-  retry:
-    limit: 5
-    backoff:
-      duration: 30s
-      factor: 2
-      maxDuration: 5m
-  syncOptions:
-    - CreateNamespace=true
-    - ApplyOutOfSyncOnly=true
-```
+## Upgrade from `crossplane-provider`
 
-Composite resources (XRs) are written by the cluster operator in the config repo, next to the application
-manifests which need them — this chart does not create any.
+The `crossplane-provider` chart was removed in KubeAid 38.0.0. Its Azure, Keycloak and Scaleway providers and the Azure
+composite APIs are in this chart now, under different value names. What this chart has no value for, such as
+`scaleway.buckets`, `extraResources` and the `groups` client scope, you now write as manifests in kubeaid-config.
 
-## Docs links
-
-- [Composite resources](https://docs.crossplane.io/latest/concepts/composite-resources/) and
-  [compositions](https://docs.crossplane.io/latest/concepts/compositions/)
-- [function-patch-and-transform](https://github.com/crossplane-contrib/function-patch-and-transform),
-  [function-go-templating](https://github.com/crossplane-contrib/function-go-templating)
-- [Azure hosting (CAPZ + Crossplane)](../../docs/hosting/cloud-providers.md)
-- Related: [`crossplane`](../crossplane), [`crossplane-provider`](../crossplane-provider),
-  [`keycloakx`](../keycloakx), [`netbird`](../netbird)
+Move those manifests before you remove the old Application, and don't delete it with cascade. A cascading delete also
+deletes the managed resources, and with them the real buckets and clients unless their policies forbid it.

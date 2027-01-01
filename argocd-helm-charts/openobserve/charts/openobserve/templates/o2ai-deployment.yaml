@@ -34,7 +34,7 @@ spec:
         {{- with include "openobserve.secretChecksumAnnotation" . }}
         {{- . | nindent 8 }}
         {{- end }}
-        {{- with .Values.auth.O2_AI_INTERNAL_SECRET }}
+        {{- with include "openobserve.aiInternalSecret" . }}
         checksum/o2-ai-internal-secret: {{ printf "%s-%s" $.Release.Name . | sha256sum }}
         {{- end }}
         {{- with .Values.podAnnotations.o2ai }}
@@ -81,7 +81,8 @@ spec:
                   name: {{ if .Values.externalSecret.enabled }}{{ .Values.externalSecret.name }}{{ else }}{{ include "openobserve.fullname" . }}{{ end }}
                   key: O2_MCP_PASSWORD
             {{- end }}
-            {{- if or .Values.auth.O2_AI_INTERNAL_SECRET .Values.externalSecret.enabled }}
+            {{- /* A duplicate env name fails server-side apply, so a user-set value replaces this entry. */}}
+            {{- if not (include "openobserve.o2aiExtraEnvSetsSecret" .) }}
             - name: O2_INTERNAL_API_SECRET
               valueFrom:
                 secretKeyRef:
@@ -102,6 +103,10 @@ spec:
           resources:
             {{- toYaml .Values.resources.o2ai | nindent 12 }}
           {{- if .Values.probes.o2ai.enabled }}
+          {{- with .Values.probes.o2ai.config.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with .Values.probes.o2ai.config.readinessProbe }}
           readinessProbe:
             {{- toYaml . | nindent 12 }}

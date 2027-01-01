@@ -71,7 +71,7 @@ files must always be updated together.
 
 ## Content accuracy rules
 
-- Never document a command, flag, or config key without verifying it against the kubeaid-cli source
+- Never document a command, flag, or config key without verifying it against the ClusterAid source
   or the charts in this repository. The docs have been burned by invented examples before.
 - Access management: NetBird mesh + Keycloak SSO is the default; Teleport is deprecated.
 - The kubeaid-config repository is the only repo a user must create (from the sample template);

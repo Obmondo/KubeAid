@@ -40,6 +40,19 @@ spec:
           args:
             - --leader-elect
             - --health-probe-bind-address=:8081
+            {{- if .Values.migration.execution.enabled }}
+            - --enable-migration-execution
+            - --migration-worker-image={{ include "homeassistant-operator.image" . }}
+            - --migration-worker-service-account={{ .Values.migration.execution.serviceAccount }}
+            - --migration-archive-size={{ .Values.migration.execution.archiveSize }}
+            {{- end }}
+            {{- if .Values.metrics.enabled }}
+            - --metrics-bind-address={{ .Values.metrics.bindAddress }}
+            - --metrics-secure={{ .Values.metrics.secure }}
+            {{- if and .Values.metrics.secure (or .Values.metrics.tls.secretName .Values.metrics.certManager.enabled) }}
+            - --metrics-cert-path={{ .Values.metrics.tls.certPath }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.webhook.enabled }}
             - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
             {{- end }}
@@ -52,6 +65,22 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            - name: OPERATOR_SERVICE_ACCOUNT
+              value: {{ include "homeassistant-operator.serviceAccountName" . | quote }}
+            # The short-lived worker and target-side mTLS proxy use the same
+            # image, which contains both manager and migrate-worker binaries.
+            - name: MIGRATION_WORKER_IMAGE
+              value: {{ include "homeassistant-operator.image" . | quote }}
+            # Worker Jobs and target-side onboarding proxies must pull the same
+            # image in every migration namespace.
+            - name: MIGRATION_WORKER_IMAGE_PULL_SECRETS
+              value: {{ .Values.imagePullSecrets | toJson | quote }}
+            - name: MIGRATION_EXECUTION_ENABLED
+              value: {{ .Values.migration.execution.enabled | quote }}
+            {{- if .Values.webhook.enabled }}
+            - name: MIGRATION_ISOLATION_ADMISSION_ENABLED
+              value: "true"
+            {{- end }}
             {{- if not (empty .Values.watchNamespaces) }}
             - name: WATCH_NAMESPACES
               value: {{ .Values.watchNamespaces | join "," | quote }}
@@ -70,11 +99,18 @@ spec:
             - name: WEBHOOK_SELF_MANAGE_CERT
               value: {{ not .Values.webhook.certManager.enabled | quote }}
             {{- end }}
-          {{- if .Values.webhook.enabled }}
+          {{- if or .Values.metrics.enabled .Values.webhook.enabled }}
           ports:
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+              protocol: TCP
+            {{- end }}
+            {{- if .Values.webhook.enabled }}
             - name: webhook-server
               containerPort: {{ .Values.webhook.port }}
               protocol: TCP
+            {{- end }}
           {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -92,14 +128,27 @@ spec:
             periodSeconds: 10
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if .Values.webhook.enabled }}
+          {{- if or .Values.webhook.enabled (and .Values.metrics.enabled .Values.metrics.secure (or .Values.metrics.tls.secretName .Values.metrics.certManager.enabled)) }}
           volumeMounts:
+            {{- if and .Values.metrics.enabled .Values.metrics.secure (or .Values.metrics.tls.secretName .Values.metrics.certManager.enabled) }}
+            - name: metrics-certs
+              mountPath: {{ .Values.metrics.tls.certPath }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.webhook.enabled }}
             - name: webhook-certs
               mountPath: /tmp/k8s-webhook-server/serving-certs
               readOnly: true
+            {{- end }}
           {{- end }}
-      {{- if .Values.webhook.enabled }}
+      {{- if or .Values.webhook.enabled (and .Values.metrics.enabled .Values.metrics.secure (or .Values.metrics.tls.secretName .Values.metrics.certManager.enabled)) }}
       volumes:
+        {{- if and .Values.metrics.enabled .Values.metrics.secure (or .Values.metrics.tls.secretName .Values.metrics.certManager.enabled) }}
+        - name: metrics-certs
+          secret:
+            secretName: {{ include "homeassistant-operator.metricsCertSecretName" . }}
+        {{- end }}
+        {{- if .Values.webhook.enabled }}
         # cert-controller (self-managed) and cert-manager both write the serving
         # certificate into a Secret via the API only — never to local files
         # directly. The kubelet materializes the Secret's contents onto disk here,
@@ -117,6 +166,7 @@ spec:
             {{- if not .Values.webhook.certManager.enabled }}
             optional: true
             {{- end }}
+        {{- end }}
       {{- end }}
       {{- if .Values.priorityClassName }}
       priorityClassName: {{ .Values.priorityClassName }}

@@ -1,0 +1,17 @@
+{{- if hasKey (include "netbird.enterprise.components" . | fromJson) "flow-enricher" }}
+{{- $values := .Values.enterprise.flowEnricher -}}
+{{- $env := list
+  (dict "name" "NB_METRICS_PORT" "value" (toString $values.metrics.port))
+  (dict "name" "NB_LOG_LEVEL" "value" $values.config.logLevel)
+  (dict "name" "NB_DATADIR" "value" "/var/lib/netbird")
+  (dict "name" "NB_MANAGEMENT_STORE_ENGINE" "value" "postgres")
+  (dict "name" "NB_TRAFFIC_EVENT_STORE_ENGINE" "value" "postgres")
+  (dict "name" "NB_FLOW_ADAPTER_TYPE" "value" "nats")
+  (dict "name" "NB_FLOW_NATS_STREAM" "value" .Values.enterprise.flowReceiver.config.natsStream) -}}
+{{- with $values.config.retentionPeriod }}{{- $env = append $env (dict "name" "NB_PERSISTENCE_RETENTION_PERIOD" "value" .) }}{{- end -}}
+{{- /* The image's data directory is root-owned; give it a writable one. */ -}}
+{{- $mounts := append (default list $values.volumeMounts) (dict "name" "data" "mountPath" "/var/lib/netbird") -}}
+{{- $volumes := append (default list $values.volumes) (dict "name" "data" "emptyDir" dict) -}}
+{{- include "netbird.enterprise.deployment" (dict "root" . "component" "flow-enricher" "values" $values "port" "" "env" (toYaml $env) "volumeMounts" (toYaml $mounts) "volumes" (toYaml $volumes)) }}
+{{- include "netbird.enterprise.podExtras" (dict "root" . "component" "flow-enricher" "values" $values) }}
+{{- end }}

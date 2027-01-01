@@ -1,838 +1,294 @@
-## @section NetBird Parameters
-
-## @param global.namespace Kubernetes namespace for the NetBird components.
-##
 global:
   namespace: ""
+  # Registry prefix for every image, e.g. registry.example.com.
+  imageRegistry: ""
+  compatibility:
+    openshift:
+      # Drop runAsUser, runAsGroup and fsGroup from pod security contexts, so
+      # OpenShift's restricted-v2 SCC assigns them from the namespace range.
+      # auto detects OpenShift (needs a cluster, so helm template never does),
+      # force always drops them, disabled never does.
+      adaptSecurityContext: auto
+      # Run the Red Hat certified UBI images (the -ubi tags) of the selected
+      # edition, as listed in the Red Hat Ecosystem Catalog. They run as
+      # non-root, so this also applies the rootless defaults to every component.
+      # An image.repository or image.tag you set still wins.
+      certifiedImages: false
 
-## @param nameOverride Override the name of the chart.
-##
 nameOverride: ""
-
-## @param fullnameOverride Override the full name of the chart.
-##
 fullnameOverride: ""
 
-## @section NetBird Management
+# community or enterprise. enterprise runs the enterprise images of the
+# dashboard, management and signal (the relay has no enterprise build) and sets
+# the environment they need, configured under enterprise below. Management and
+# signal run one replica each unless enterprise.highAvailability is enabled.
+edition: community
 
-management:
-  ## @param management.enabled Enable or disable NetBird management component.
-  ##
-  enabled: true
+# Enterprise edition settings, read only with edition: enterprise. See docs/enterprise.md.
+enterprise:
+  # Passed to management, signal and the flow services as NB_LICENSE_KEY.
+  # Set exactly one: value, or secretKeyRef ({name, key}) to a Secret in each
+  # of their namespaces. An inline value goes into the <fullname>-enterprise Secret.
+  licenseKey:
+    value: ""
+    secretKeyRef: {}
 
-  ## @param management.podCommand Define the arguments for the management pod.
-  ##
-  podCommand:
-    args:
-      - --port=80
-      - --log-file=console
-      - --log-level=info
-      - --disable-anonymous-metrics=false
-      - --single-account-mode-domain=netbird.selfhosted
-      - --dns-domain=netbird.selfhosted
+  # NATS for traffic flow and high availability. Traffic flow needs JetStream
+  # (nats-server --jetstream). Set urls or urlsRef.
+  nats:
+    # e.g. [nats://nats-0.nats:4222, nats://nats-1.nats:4222, nats://nats-2.nats:4222]
+    urls: []
+    # A key holding the URLs, comma-separated, in a Secret in every enterprise
+    # component's namespace.
+    urlsRef: {}
 
-  configmap: |- # Placeholder for ConfigMap data
-
-  lifecycle: {} # Define lifecycle hooks (preStop, postStart) if needed.
-
-  ## @param management.replicaCount Number of management pod replicas.
-  ##
-  replicaCount: 1
-
-  ## @param management.env Environment variables for the management pod.
-  ##
-  env: {}
-
-  ## @param management.envRaw Raw environment variables for the management pod.
-  ##
-  envRaw: []
-  #- name: NETBIRD_STORE_ENGINE_POSTGRES_DSN
-  #  valueFrom:
-  #    secretKeyRef:
-  #      name: netbird-management
-  #      key: postgresDSN
-
-  ## @param management.envFromSecret Environment variables from secrets.
-  ##
-  envFromSecret: {}
-  #ENV_VAR: secretName/secretKey
-
-  image:
-    ## @param management.image.repository Docker image repository for the management component.
-    ##
-    repository: netbirdio/management
-
-    ## @param management.image.pullPolicy Docker image pull policy.
-    ##
-    pullPolicy: IfNotPresent
-
-    ## @param management.image.tag Docker image tag. Overrides the default tag.
-    ##
-    tag: ""
-
-  ## @param management.imagePullSecrets Docker registry credentials for pulling the management image.
-  ##
-  imagePullSecrets: []
-
-  serviceAccount:
-    ## @param management.serviceAccount.create Whether to create a service account.
-    ##
-    create: true
-
-    ## @param management.serviceAccount.annotations Annotations for the service account.
-    ##
-    annotations: {}
-
-    ## @param management.serviceAccount.name Name of the service account to use.
-    ##
-    name: ""
-
-  ## @param management.deploymentAnnotations Annotations for the management deployment.
-  ##
-  deploymentAnnotations: {}
-
-  ## @param management.podAnnotations Annotations for the management pod(s).
-  ##
-  podAnnotations: {}
-
-  ## @param management.podSecurityContext Security context for the management pod(s).
-  ##
-  podSecurityContext: {}
-  # fsGroup: 2000
-
-  ## @param management.securityContext Security context for the management container.
-  ##
-  securityContext: {}
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
-
-  ## @param management.useBackwardsGrpcService Use the backwards-compatible GRPC service.
-  useBackwardsGrpcService: false
-
-  metrics:
-    ## @param signal.metrics.enabled enables/disables metrics
-    ##
+  # Management and signal run several replicas, sharing state through Redis
+  # and NATS. Needs the postgres store, the embedded IdP on postgres (or off)
+  # and management persistence off; the render says what is missing. See docs/ha.md.
+  highAvailability:
     enabled: false
-    ## @param signal.metrics.port target metrics port
-    ##
-    port: 9090
+    redis:
+      # One redis:// or rediss:// URL, password included. Standalone Redis only:
+      # no Cluster or Sentinel. Set url or urlRef.
+      url: ""
+      urlRef: {}
 
-  ## @param management.containerPort Container port for the management service.
-  ##
-  containerPort: 80
-
-  service:
-    ## @param management.service.type Service type for the management component.
-    ##
-    type: ClusterIP
-
-    ## @param management.service.port Port for the management service.
-    ##
-    port: 80
-
-    ## @param management.service.name Name for the management service port.
-    ##
-    name: http
-
-    ## @param management.service.externalIPs External IPs for the management service.
-    ##
-    externalIPs: []
-
-    ## @param management.service.annotations Annotations for the management service.
-    ##
-    annotations: {}
-
-  ## @param management.grpcContainerPort Container port for the management service.
-  ##
-  grpcContainerPort: 33073
-
-  serviceGrpc:
-    ## @param management.serviceGrpc.type Service type for the management GRPC component.
-    ##
-    type: ClusterIP
-
-    ## @param management.serviceGrpc.port Port for the management GRPC service.
-    ##
-    port: 33073
-
-    ## @param management.serviceGrpc.name Name for the management GRPC service port.
-    ##
-    name: grpc
-
-    ## @param management.serviceGrpc.externalIPs External IPs for the management GRPC service.
-    ##
-    externalIPs: []
-
-    ## @param management.serviceGrpc.annotations Annotations for the management service.
-    ##
-    annotations: {}
-
-  ingress:
-    ## @param management.ingress.enabled Enable or disable ingress for the management component.
-    ##
-    enabled: false
-
-    ## @param management.ingress.className Ingress class name.
-    ##
-    className: ""
-
-    ## @param management.ingress.annotations Annotations for the ingress resource.
-    ##
-    annotations: {}
-
-    hosts:
-      ## @param management.ingress.hosts[0].host Host for the ingress.
-      ##
-      - host: example.com
-        paths:
-          ## @param management.ingress.hosts[0].paths[0].path Path for the ingress.
-          ##
-          - path: /
-            ## @param management.ingress.hosts[0].paths[0].pathType Path type for the ingress.
-            ##
-            pathType: ImplementationSpecific
-
-    ## @param management.ingress.tls TLS settings for the ingress.
-    ##
-    tls: []
-    #  - secretName: chart-example-tls
-    #    hosts:
-    #      - chart-example.local
-
-  ingressGrpc:
-    ## @param management.ingressGrpc.enabled Enable or disable GRPC ingress.
-    ##
-    enabled: false
-
-    ## @param management.ingressGrpc.className Ingress class name for GRPC.
-    ##
-    className: ""
-
-    ## @param management.ingressGrpc.annotations Annotations for the GRPC ingress resource.
-    ##
-    annotations: {}
-
-    hosts:
-      ## @param management.ingressGrpc.hosts[0].host Host for GRPC ingress.
-      ##
-      - host: example.com
-        paths:
-          ## @param management.ingressGrpc.hosts[0].paths[0].path Path for GRPC ingress.
-          ##
-          - path: /
-            ## @param management.ingressGrpc.hosts[0].paths[0].pathType Path type for GRPC ingress.
-            ##
-            pathType: ImplementationSpecific
-
-    ## @param management.ingressGrpc.tls TLS settings for GRPC ingress.
-    ##
-    tls: []
-
-  ## @param management.resources Resource requests and limits for the management pod.
-  ##
-  resources: {}
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
-
-  ## @param management.nodeSelector Node selector for scheduling the management pod.
-  ##
-  nodeSelector: {}
-
-  ## @param management.tolerations Tolerations for scheduling the management pod.
-  ##
-  tolerations: []
-
-  ## @param management.affinity Affinity rules for scheduling the management pod.
-  ##
-  affinity: {}
-
-  persistentVolume:
-    ## @param management.persistentVolume.enabled Enable or disable persistent volume for the management pod.
-    ##
+  # Traffic flow: peers send connection events to the receiver, which queues
+  # them in NATS JetStream; the enricher stores them in the management
+  # database (postgres only). On by default; set enabled: false on both to opt out.
+  flowReceiver:
     enabled: true
-
-    ## @param management.persistentVolume.accessModes Access modes for the persistent volume.
-    ##
-    accessModes:
-      - ReadWriteOnce
-
-    ## @param management.persistentVolume.size Size of the persistent volume.
-    ##
-    size: 10Mi
-
-    ## @param management.persistentVolume.storageClass Storage Class of the persistent volume.
-    ##
-    storageClass: null
-
-    ## @param management.persistentVolume.existingPVName The name of an existing persistent volume which should be claimed and used for the management pod.
-    ##
-    existingPVName: ""
-
-  ## @param management.livenessProbe for the management component.
-  ##
-  livenessProbe:
-    failureThreshold: 3
-    initialDelaySeconds: 15
-    periodSeconds: 10
-    timeoutSeconds: 3
-    tcpSocket:
-      port: http
-
-  ## @param management.readinessProbe for the management component.
-  ##
-  readinessProbe:
-    failureThreshold: 3
-    initialDelaySeconds: 15
-    periodSeconds: 10
-    timeoutSeconds: 3
-    tcpSocket:
-      port: http
-
-  ## @param management.volumeMounts Volume mounts for the management pod.
-  volumeMounts: []
-  # - name: tmp
-  #   mountPath: /tmp
-
-  ## @param management.volumes volumes for the management pod.
-  volumes: []
-  # - name: tmp
-  #   emptyDir: {}
-
-## @section NetBird Signal
-
-signal:
-  enabled: true
-  ## @param signal.logLevel Log level for the signal component.
-  ##
-  logLevel: info
-
-  ## @param signal.replicaCount Number of signal pod replicas.
-  ##
-  replicaCount: 1
-
-  image:
-    ## @param signal.image.repository Docker image repository for the signal component.
-    ##
-    repository: netbirdio/signal
-
-    ## @param signal.image.pullPolicy Docker image pull policy for the signal component.
-    ##
-    pullPolicy: IfNotPresent
-
-    ## @param signal.image.tag Docker image tag for the signal component.
-    ##
-    tag: ""
-
-  ## @param signal.imagePullSecrets Docker registry credentials for pulling the signal image.
-  ##
-  imagePullSecrets: []
-
-  serviceAccount:
-    ## @param signal.serviceAccount.create Whether to create a service account for the signal component.
-    ##
-    create: true
-
-    ## @param signal.serviceAccount.annotations Annotations for the signal service account.
-    ##
-    annotations: {}
-
-    ## @param signal.serviceAccount.name Name of the signal service account.
-    ##
-    name: ""
-
-  ## @param signal.deploymentAnnotations Annotations for the signal deployment.
-  ##
-  deploymentAnnotations: {}
-
-  ## @param signal.podAnnotations Annotations for the signal pod(s).
-  ##
-  podAnnotations: {}
-
-  ## @param signal.podSecurityContext Security context for the signal pod(s).
-  ##
-  podSecurityContext: {}
-  # fsGroup: 2000
-
-  ## @param signal.securityContext Security context for the signal container.
-  ##
-  securityContext: {}
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
-
-  metrics:
-    ## @param signal.metrics.enabled enables/disables metrics
-    ##
-    enabled: false
-
-    ## @param signal.metrics.port target metrics port
-    ##
-    port: 9090
-
-  ## @param signal.containerPort Container port for the signal service.
-  ##
-  containerPort: 80
-
-  service:
-    ## @param signal.service.type Service type for the signal component.
-    ##
-    type: ClusterIP
-
-    ## @param signal.service.port Port for the signal service.
-    ##
-    port: 80
-
-    ## @param signal.service.name Name for the signal service port.
-    ##
-    name: grpc
-
-    ## @param signal.service.externalIPs External IPs for the signal service.
-    ##
-    externalIPs: []
-
-    ## @param signal.service.annotations Annotations for the signal service.
-    ##
-    annotations: {}
-
-  ingress:
-    ## @param signal.ingress.enabled Enable or disable ingress for the signal component.
-    ##
-    enabled: false
-
-    ## @param signal.ingress.className Ingress class name for the signal component.
-    ##
-    className: ""
-
-    ## @param signal.ingress.annotations Annotations for the signal ingress resource.
-    ##
-    annotations: {}
-
-    hosts:
-      ## @param signal.ingress.hosts[0].host Host for the signal ingress.
-      ##
-      - host: example.com
-        paths:
-          ## @param signal.ingress.hosts[0].paths[0].path Path for the signal ingress.
-          ##
-          - path: /signalexchange.SignalExchange
-            ## @param signal.ingress.hosts[0].paths[0].pathType Path type for the signal ingress.
-            ##
-            pathType: ImplementationSpecific
-
-    ## @param signal.ingress.tls TLS settings for the signal ingress.
-    ##
-    tls: []
-
-  ## @
-
-  ## param signal.resources Resource requests and limits for the signal pod.
-  resources: {}
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
-
-  ## @param signal.nodeSelector Node selector for scheduling the signal pod.
-  ##
-  nodeSelector: {}
-
-  ## @param signal.tolerations Tolerations for scheduling the signal pod.
-  ##
-  tolerations: []
-
-  ## @param signal.affinity Affinity rules for scheduling the signal pod.
-  ##
-  affinity: {}
-
-  ## @param signal.livenessProbe for the signal component.
-  ##
-
-  livenessProbe:
-    initialDelaySeconds: 5
-    periodSeconds: 5
-    tcpSocket:
-      port: grpc
-
-  ## @param signal.readinessProbe for the signal component.
-  ##
-  readinessProbe:
-    initialDelaySeconds: 5
-    periodSeconds: 5
-    tcpSocket:
-      port: grpc
-
-  ## @param signal.volumeMounts Volume mounts for the signal pod.
-  volumeMounts: []
-  # - name: tmp
-  #   mountPath: /tmp
-
-  ## @param signal.volumes volumes for the signal pod.
-  volumes: []
-  # - name: tmp
-  #   emptyDir: {}
-
-## @section NetBird Relay Parameters
-
-relay:
-  ## @param relay.enabled Enable or disable the NetBird relay component.
-  ##
-  enabled: true
-
-  ## @param relay.replicaCount Number of relay pod replicas.
-  ##
-  replicaCount: 1
-
-  ## @param relay.logLevel Log level for the relay component.
-  ##
-  logLevel: info
-
-  ## @param relay.env Environment variables for the management pod.
-  ##
-  env: {}
-
-  ## @param relay.envRaw Raw environment variables for the management pod.
-  ##
-  envRaw: []
-
-  ## @param relay.envFromSecret Environment variables from secrets.
-  ##
-  envFromSecret: {}
-  #ENV_VAR: secretName/secretKey
-
-  image:
-    ## @param relay.image.repository Docker image repository for the relay component.
-    ##
-    repository: netbirdio/relay
-
-    ## @param relay.image.pullPolicy Docker image pull policy for the relay component.
-    ##
-    pullPolicy: IfNotPresent
-
-    ## @param relay.image.tag Docker image tag for the relay component.
-    ##
-    tag: ""
-
-  ## @param relay.imagePullSecrets Docker registry credentials for pulling the relay image.
-  ##
-  imagePullSecrets: []
-
-  serviceAccount:
-    ## @param relay.serviceAccount.create Whether to create a service account for the relay component.
-    ##
-    create: true
-
-    ## @param relay.serviceAccount.annotations Annotations for the relay service account.
-    ##
-    annotations: {}
-
-    ## @param relay.serviceAccount.name Name of the relay service account.
-    ##
-    name: ""
-
-  ## @param relay.deploymentAnnotations Annotations for the relay deployment.
-  ##
-  deploymentAnnotations: {}
-
-  ## @param relay.podAnnotations Annotations for the relay pod(s).
-  ##
-  podAnnotations: {}
-
-  ## @param relay.podSecurityContext Security context for the relay pod(s).
-  ##
-  podSecurityContext: {}
-  # fsGroup: 2000
-
-  ## @param relay.securityContext Security context for the relay container.
-  ##
-  securityContext: {}
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
-
-  metrics:
-    ## @param signal.metrics.enabled enables/disables metrics
-    ##
-    enabled: false
-    ## @param signal.metrics.port target metrics port
-    ##
-    port: 9090
-
-  ## @param relay.containerPort Container port for the relay service.
-  ##
-  containerPort: 33080
-
-  service:
-    ## @param relay.service.type Service type for the relay component.
-    ##
-    type: ClusterIP
-
-    ## @param relay.service.port Port for the relay service.
-    ##
-    port: 33080
-
-    ## @param relay.service.name Name for the relay service port.
-    ##
-    name: http
-
-    ## @param relay.service.externalIPs External IPs for the relay service.
-    ##
-    externalIPs: []
-
-    ## @param relay.service.annotations Annotations for the relay service.
-    ##
-    annotations: {}
-
-  ingress:
-    ## @param relay.ingress.enabled Enable or disable ingress for the relay component.
-    ##
-    enabled: false
-
-    ## @param relay.ingress.className Ingress class name for the relay component.
-    ##
-    className: ""
-
-    ## @param relay.ingress.annotations Annotations for the relay ingress resource.
-    ##
-    annotations: {}
-
-    hosts:
-      ## @param relay.ingress.hosts[0].host Host for the relay ingress.
-      ##
-      - host: example.com
-        paths:
-          ## @param relay.ingress.hosts[0].paths[0].path Path for the relay ingress.
-          ##
-          - path: /relay
-            ## @param relay.ingress.hosts[0].paths[0].pathType Path type for the relay ingress.
-            ##
-            pathType: ImplementationSpecific
-
-    ## @param relay.ingress.tls TLS settings for the relay ingress.
-    ##
-    tls: []
-
-  ## @param relay.resources Resource requests and limits for the relay pod.
-  ##
-  resources: {}
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
-
-  ## @param relay.nodeSelector Node selector for scheduling the relay pod.
-  ##
-  nodeSelector: {}
-
-  ## @param relay.tolerations Tolerations for scheduling the relay pod.
-  ##
-  tolerations: []
-
-  ## @param relay.affinity Affinity rules for scheduling the relay pod.
-  ##
-  affinity: {}
-
-  ## @param relay.livenessProbe for the relay component.
-  ##
-  livenessProbe:
-    initialDelaySeconds: 5
-    periodSeconds: 5
-    tcpSocket:
-      port: http
-
-  ## @param relay.readinessProbe for the relay component.
-  ##
-  readinessProbe:
-    initialDelaySeconds: 5
-    periodSeconds: 5
-    tcpSocket:
-      port: http
-
-  ## @param relay.volumeMounts Volume mounts for the relay pod.
-  volumeMounts: []
-  # - name: tmp
-  #   mountPath: /tmp
-
-  ## @param relay.volumes volumes for the relay pod.
-  volumes: []
-  # - name: tmp
-  #   emptyDir: {}
-
+    # Overrides global.namespace for this component.
+    namespace: ""
+    replicaCount: 1
+    rootless: false
+    image:
+      # Empty picks ghcr.io/netbirdio/flow-receiver-cloud at the chart's version.
+      repository: ""
+      tag: ""
+      digest: ""
+      pullPolicy: IfNotPresent
+      pullSecrets: []
+    serviceAccount:
+      create: true
+      annotations: {}
+      name: ""
+      automountServiceAccountToken: false
+    deployment:
+      annotations: {}
+    pod:
+      annotations: {}
+      securityContext: {}
+    container:
+      port: 8084
+      securityContext: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    # Empty with replicaCount above 1: soft spread over zones and nodes.
+    topologySpreadConstraints: []
+    # With replicaCount above 1 only.
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+    env: {}
+    envRaw: []
+    envFromSecret: {}
+    lifecycle: {}
+    metrics:
+      port: 9090
+    config:
+      # Required while the receiver is enabled: the address peers send flows
+      # to, given to management as NB_TRAFFIC_FLOW_ADDRESS, such as
+      # https://netbird.example.com:443. Route /flow.FlowService on it to this
+      # Service. With the receiver disabled, set it to a receiver running
+      # elsewhere, and management still advertises it.
+      address: ""
+      # How often peers send flows, given to management as
+      # NB_TRAFFIC_FLOW_INTERVAL. Peers get no flow configuration without it.
+      interval: 60s
+      # The JetStream stream the receiver creates and the enricher reads.
+      natsStream: NETBIRD_FLOW_EVENTS
+      logLevel: info
+    livenessProbe:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      tcpSocket:
+        port: grpc
+    readinessProbe:
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      tcpSocket:
+        port: grpc
+    volumeMounts: []
+    volumes: []
+    service:
+      type: ClusterIP
+      port: 80
+      # gRPC through Gateway API needs HTTP/2 cleartext. Set "" to omit.
+      appProtocol: kubernetes.io/h2c
+      # Most ingress controllers ignore appProtocol. Traefik needs:
+      #   traefik.ingress.kubernetes.io/service.serversscheme: h2c
+      annotations: {}
+    ingress:
+      enabled: false
+      className: ""
+      # ingress-nginx needs:
+      #   nginx.ingress.kubernetes.io/backend-protocol: GRPC
+      annotations: {}
+      hosts:
+        - host: netbird.example.com
+          paths:
+            - path: /flow.FlowService
+              pathType: ImplementationSpecific
+      tls: []
+
+  flowEnricher:
+    enabled: true
+    namespace: ""
+    replicaCount: 1
+    rootless: false
+    image:
+      # Empty picks ghcr.io/netbirdio/flow-enricher-cloud at the chart's version.
+      repository: ""
+      tag: ""
+      digest: ""
+      pullPolicy: IfNotPresent
+      pullSecrets: []
+    serviceAccount:
+      create: true
+      annotations: {}
+      name: ""
+      automountServiceAccountToken: false
+    deployment:
+      annotations: {}
+    pod:
+      annotations: {}
+      securityContext: {}
+    container:
+      securityContext: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    topologySpreadConstraints: []
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+    env: {}
+    envRaw: []
+    envFromSecret: {}
+    lifecycle: {}
+    metrics:
+      port: 9090
+    config:
+      # How long flow events are kept, e.g. 168h. Empty keeps the enricher's default (24h).
+      retentionPeriod: ""
+      logLevel: info
+      # The datastore encryption key, which must match management's
+      # (backend.split.management.config.dataStoreEncryptionKey). Empty uses
+      # management's; set it here when management runs outside this release.
+      dataStoreEncryptionKey: ""
+      # References a key in a Secret in the enricher's namespace. Mutually exclusive with dataStoreEncryptionKey.
+      dataStoreEncryptionKeyRef: {}
+    livenessProbe:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      tcpSocket:
+        port: metrics
+    readinessProbe:
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      tcpSocket:
+        port: metrics
+    volumeMounts: []
+    volumes: []
+
+# The dashboard is always deployed. It is stateless and can be scaled independently.
 dashboard:
-  ## @param dashboard.enabled Enable or disable the NetBird dashboard component.
-  ##
   enabled: true
-
-  ## @param management.podCommand Define the arguments for the management pod.
-  ##
-  podCommand:
-    args: []
-    #  - sed -i 's/listen \[\:\:\]\:80 default_server\;//g' /etc/nginx/http.d/default.conf && /usr/bin/supervisord -c /etc/supervisord.conf
-
-  ## @param replicaCount Number of replicas to deploy
+  # Overrides global.namespace for this component.
+  namespace: ""
   replicaCount: 1
+  # Restricted Pod Security Standard defaults, merged under pod and container
+  # securityContext, container port 8080, and the -rootless variant of the
+  # default image tag. A tag or digest you set is used as written, so it must
+  # name a rootless image (v2.103.0-rootless). The root filesystem stays
+  # writable: the image rewrites its nginx config and html at start-up. See
+  # examples/rootless.
+  rootless: false
 
   image:
-    ## @param image.repository image repository
-    repository: netbirdio/dashboard
-
-    ## @param image.pullPolicy image pull policy
+    # Empty picks the edition's image: netbirdio/dashboard, or ghcr.io/netbirdio/dashboard-cloud with edition: enterprise.
+    repository: ""
+    # Empty picks the edition's version; see the README for the defaults.
+    tag: ""
+    # Pins the image by digest (sha256:...) and ignores tag when set.
+    digest: ""
     pullPolicy: IfNotPresent
-
-    ## @param image.tag image tag (immutable tags are recommended)
-    tag: "v2.13.1"
-
-  ## @param imagePullSecrets image pull secrets
-  imagePullSecrets: []
+    pullSecrets: []
 
   serviceAccount:
-    ## @param dashboard.serviceAccount.create Specifies whether a service account should be
-    ## created
     create: true
-
-    ## @param dashboard.serviceAccount.annotations Annotations to add to the service account
     annotations: {}
-
-    ## @param serviceAccount.name The name of the service account to use.
-    # If not set and create is true, a name is generated using the fullname
-    # template
     name: ""
+    # NetBird does not call the Kubernetes API, so the pods need no
+    # token. Set true if a webhook or sidecar in the pod needs one.
+    automountServiceAccountToken: false
 
-  ## @param dashboard.podAnnotations Annotations for pods
-  ## ref:
-  ## https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
-  podAnnotations: {}
-
-  ## Configure Pods Security Context
-  ## ref:
-  ## https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
-  ## @param podSecurityContext
-  podSecurityContext: {}
-  # fsGroup: 2000
-
-  ## Configure Container Security Context
-  ## ref:
-  ## https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
-  ## @param dashboard.securityContext
-  securityContext: {}
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
-
-  ## @param dashboard.containerPort
-  containerPort: 80
-
-  service:
-    ## @param dashboard.service.type Service type for the dashboard component.
-    ##
-    type: ClusterIP
-
-    ## @param dashboard.service.port Port for the dashboard service.
-    ##
-    port: 80
-
-    ## @param dashboard.service.name Name for the dashboard service port.
-    ##
-    name: http
-
-    ## @param dashboard.service.externalIPs External IPs for the dashboard service.
-    ##
-    externalIPs: []
-    
-    ## @param dashboard.service.annotations Annotations for the dashboard service.
-    ##
+  deployment:
     annotations: {}
 
-  ingress:
-    ## @param dashboard.ingress.enabled
-    enabled: false
-
-    ## @param dashboard.ingress.className
-    className: ""
-
-    ## @param dashboard.ingress.annotations
+  pod:
     annotations: {}
-    # kubernetes.io/tls-acme: "true"
+    # Keys set here replace the rootless defaults; null removes one.
+    securityContext: {}
 
-    hosts:
-      ## @param dashboard.ingress.hosts[0].host
-      - host: chart-example.local
-        ## @param dashboard.ingress.hosts[0].host
-        paths:
-          ## @param dashboard.ingress.hosts[0].paths[0].path
-          - path: /
-            ## @param dashboard.ingress.hosts[0].paths[0].pathType
-            pathType: ImplementationSpecific
+  container:
+    # null: 8080 when rootless, 80 otherwise.
+    port: null
+    cmd:
+      command: []
+      args: []
+    # Keys set here replace the rootless defaults; null removes one.
+    securityContext: {}
 
-    ## @param dashboard.ingress.tls
-    tls: []
-    #  - secretName: chart-example-tls
-    #    hosts:
-    #      - chart-example.local
-
-  ## @param dashboard.resources
   resources: {}
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
-
-  ## @param dashboard.nodeSelector
   nodeSelector: {}
-
-  ## @param dashboard.tolerations
   tolerations: []
-
-  ## @param dashboard.affinity
   affinity: {}
 
-  ## @param dashboard.env
-  ##
   env: {}
-
-  ## @param dashboard.envRaw
-  ##
   envRaw: []
-
-  ## @param dashboard.envFromSecret
-  ##
   envFromSecret: {}
-  #ENV_VAR: secretName/secretKey
+  lifecycle: {}
 
-  lifecycle: {} # Define lifecycle hooks (preStop, postStart) if needed.
+  config:
+    api:
+      httpEndpoint: ""
+      grpcEndpoint: ""
+    auth:
+      audience: netbird-dashboard
+      clientId: netbird-dashboard
+      clientSecret: ""
+      # References a key in a Secret in this component's namespace. Mutually exclusive with clientSecret.
+      clientSecretRef: {}
+      authority: ""
+      useAuth0: false
+      supportedScopes: "openid profile email groups"
+      # Empty follows the IdP: /nb-auth and /nb-silent-auth with the embedded IdP,
+      # the dashboard defaults (/#callback, /#silent-callback) otherwise.
+      redirectUri: ""
+      silentRedirectUri: ""
+      tokenSource: accessToken
 
-  ## @param dashboard.livenessProbe for the dashboard component.
-  ##
   livenessProbe:
     periodSeconds: 5
     httpGet:
       path: /
       port: http
 
-  ## @param dashboard.readinessProbe for the dashboard component.
-  ##
   readinessProbe:
     initialDelaySeconds: 5
     periodSeconds: 5
@@ -840,66 +296,602 @@ dashboard:
       path: /
       port: http
 
-  ## @param dashboard.volumeMounts Volume mounts for the dashboard pod.
   volumeMounts: []
-  # - name: tmp
-  #   mountPath: /tmp
-
-  ## @param dashboard.volumes volumes for the dashboard pod.
   volumes: []
-  # - name: tmp
-  #   emptyDir: {}
-## @section NetBird Extra Manifests to be included in the chart
 
-extraManifests: {}
-# - apiVersion: v1
-#   kind: ServiceAccount
-#   .....
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+    externalIPs: []
 
-## @section Prometheus metrics
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: dashboard.netbird.example.com
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls: []
+
+backend:
+  split:
+    management:
+      enabled: true
+      # Overrides global.namespace for this component.
+      namespace: ""
+      replicaCount: 1
+      # Restricted Pod Security Standard defaults, merged under pod and container
+      # securityContext: non-root user 65532 with fsGroup, a read-only root
+      # filesystem with an emptyDir on /tmp, and container port 8080.
+      # See examples/rootless.
+      rootless: false
+
+      image:
+        # Empty picks the edition's image: netbirdio/management, or ghcr.io/netbirdio/management-cloud with edition: enterprise.
+        repository: ""
+        # Empty picks the edition's version; see the README for the defaults.
+        tag: ""
+        # Pins the image by digest (sha256:...) and ignores tag when set.
+        digest: ""
+        pullPolicy: IfNotPresent
+        pullSecrets: []
+
+      serviceAccount:
+        create: true
+        annotations: {}
+        name: ""
+        # NetBird does not call the Kubernetes API, so the pods need no
+        # token. Set true if a webhook or sidecar in the pod needs one.
+        automountServiceAccountToken: false
+
+      deployment:
+        annotations: {}
+
+      pod:
+        annotations: {}
+        # Keys set here replace the rootless defaults; null removes one.
+        securityContext: {}
+
+      container:
+        # null: 8080 when rootless, 80 otherwise.
+        port: null
+        cmd:
+          command: []
+          # Extra arguments, appended after the flags from server.
+          args: []
+        # Keys set here replace the rootless defaults; null removes one.
+        securityContext: {}
+
+      # Management server flags.
+      server:
+        # Management runs in single-account mode by default: every user joins
+        # one account with this domain. Set "" to turn the mode off.
+        singleAccountModeDomain: netbird.selfhosted
+        dnsDomain: netbird.selfhosted
+        disableLegacyPort: true
+
+      # Deployment strategy. Empty uses Recreate when persistence is enabled,
+      # because a ReadWriteOnce volume cannot attach to two pods.
+      strategy: {}
+
+      resources: {}
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
+      # Empty with replicaCount above 1: soft spread over zones and nodes.
+      topologySpreadConstraints: []
+
+      # With replicaCount above 1 only.
+      podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 1
+
+      env: {}
+      envRaw: []
+      envFromSecret: {}
+      lifecycle: {}
+
+      # enabled renders the <fullname>-<component>-metrics ClusterIP Service (and
+      # the ServiceMonitor, when metrics.serviceMonitor.enabled); the server
+      # serves metrics on this port either way.
+      metrics:
+        enabled: false
+        port: 9090
+
+      log:
+        level: info
+        file: console
+
+      livenessProbe:
+        initialDelaySeconds: 10
+        periodSeconds: 10
+        tcpSocket:
+          port: http
+
+      # Management opens its port only once it has started, so a TCP connection
+      # to it is a readiness check. For an HTTP check through the embedded IdP,
+      # see "Probes and TLS" in docs/configuration.md.
+      readinessProbe:
+        initialDelaySeconds: 5
+        periodSeconds: 5
+        tcpSocket:
+          port: http
+
+      volumeMounts: []
+      volumes: []
+
+      service:
+        type: ClusterIP
+        port: 80
+        # appProtocol of the main port, empty as in 1.x: it carries gRPC and
+        # HTTP/1.1. The <fullname>-management-grpc (h2c) and -http Services
+        # name one protocol each, for controllers that read appProtocol.
+        appProtocol: ""
+        annotations: {}
+        # Annotations of the -grpc and -http Services, which the chart's
+        # ingresses point at: settings your ingress controller reads from a
+        # backend Service go here, not in annotations above.
+        grpcAnnotations: {}
+        httpAnnotations: {}
+        externalIPs: []
+
+      # Where management keeps its activity events (the audit log): sqlite, in
+      # the data directory, or postgres, in the main store's database, which
+      # needs storeConfig.engine: postgres. Empty: postgres with enterprise.highAvailability.enabled,
+      # sqlite otherwise. With persistence off, sqlite events are lost on every
+      # restart. Events already in sqlite are not moved; see docs/ha.md.
+      activityEventStore:
+        engine: ""
+
+      persistence:
+        enabled: true
+        mountPath: /var/lib/netbird
+        # Mounts a volume at mountPath. Turn it off, together with enabled, to
+        # keep the data directory that ships inside the image: an air-gapped
+        # management image carrying the geolocation databases, for example.
+        # The image's directory must then already be writable by the container.
+        mount: true
+        accessModes:
+          - ReadWriteOnce
+        size: 1Gi
+        storageClass: ""
+        existingClaim: ""
+        annotations: {}
+
+      # Management still uses its established JSON schema. The chart serializes
+      # this object and expands secret fields at process start.
+      config:
+        # Each entry may set passwordRef instead of password.
+        stuns: []
+        turnConfig:
+          # Each entry may set passwordRef instead of password.
+          turns: []
+          credentialsTTL: 12h
+          secret: ""
+          # References a key in a Secret in this component's namespace. Mutually exclusive with secret.
+          secretRef: {}
+          timeBasedCredentials: false
+        relay:
+          addresses:
+            - rels://netbird.example.com:443
+          credentialsTTL: 24h
+          # Authentication is shared with backend.split.relay.config.authSecret.
+        signal:
+          proto: https
+          uri: netbird.example.com:443
+          username: ""
+          password: null
+          # References a key in a Secret in this component's namespace. Mutually exclusive with password.
+          passwordRef: {}
+        reverseProxy:
+          # With more than one proxy in front of management: the proxies whose
+          # X-Forwarded-For entries are skipped to find the client.
+          trustedHTTPProxies: []
+          trustedHTTPProxiesCount: 0
+          # The addresses management takes X-Forwarded-For from: the proxy in
+          # front of it, e.g. the ingress controller's pods. Empty trusts every
+          # client, so any client can choose its own address. See "Client
+          # addresses behind a proxy" in docs/installation.md.
+          trustedPeers: []
+          accessLogRetentionDays: 0
+          accessLogCleanupIntervalHours: 0
+        datadir: /var/lib/netbird
+        # Required: base64-encoded 32-byte AES key (openssl rand -base64 32), or set dataStoreEncryptionKeyRef.
+        dataStoreEncryptionKey: ""
+        # References a key in a Secret in this component's namespace. Mutually exclusive with dataStoreEncryptionKey.
+        dataStoreEncryptionKeyRef: {}
+        storeConfig:
+          # sqlite or postgres. NetBird 0.82.0 removed mysql; migrate to postgres on 0.81.x first.
+          engine: sqlite
+          # Required for postgres. Mutually exclusive with dsnRef.
+          dsn: ""
+          # References a key in a Secret in this component's namespace.
+          dsnRef: {}
+        idpManagerConfig:
+          managerType: none
+        embeddedIdp:
+          enabled: true
+          issuer: https://netbird.example.com/oauth2
+          storage:
+            type: sqlite3
+            config:
+              file: /var/lib/netbird/idp.db
+              dsn: ""
+              # References a key in a Secret in this component's namespace. Mutually exclusive with dsn.
+              dsnRef: {}
+          localAuthDisabled: false
+          signKeyRefreshEnabled: true
+          mfaSessionMaxLifetime: ""
+          mfaSessionIdleTimeout: ""
+          mfaSessionRememberMe: false
+          # Required when enabled: set this value or sessionCookieEncryptionKeyRef.
+          sessionCookieEncryptionKey: ""
+          # References a key in a Secret in this component's namespace. Mutually exclusive with sessionCookieEncryptionKey.
+          sessionCookieEncryptionKeyRef: {}
+          dashboardRedirectURIs:
+            - https://dashboard.netbird.example.com/nb-auth
+            - https://dashboard.netbird.example.com/nb-silent-auth
+          cliRedirectURIs:
+            - http://localhost:53000/
+            - http://localhost:54000/
+          dashboardPostLogoutRedirectURIs:
+            - https://dashboard.netbird.example.com/
+          grantTypes: []
+          owner:
+            email: ""
+            # Hashed at render time. Without cluster access (helm template, Argo
+            # CD) every render gets a new hash; use passwordRef there.
+            password: ""
+            # The referenced value must be a bcrypt hash. Mutually exclusive with password.
+            passwordRef: {}
+            username: ""
+        agentNetwork:
+          # Effective on NetBird 0.77.0+; ignored by 0.74.0.
+          pricingDefaultsFile: ""
+
+      overrideConfig: ""
+
+      ingress:
+        # <fullname>-management, to the -http Service: the API, the embedded
+        # IdP and the WebSocket proxy, over HTTP/1.1.
+        http:
+          enabled: false
+          className: ""
+          annotations: {}
+          hosts:
+            - host: netbird.example.com
+              paths:
+                - path: /api
+                  pathType: ImplementationSpecific
+                - path: /oauth2
+                  pathType: ImplementationSpecific
+                - path: /ws-proxy/management
+                  pathType: ImplementationSpecific
+          tls: []
+        # <fullname>-management-grpc, to the -grpc Service. Most controllers
+        # need an annotation for gRPC.
+        grpc:
+          enabled: false
+          className: ""
+          annotations: {}
+          hosts:
+            - host: netbird.example.com
+              paths:
+                - path: /management.ManagementService
+                  pathType: ImplementationSpecific
+                - path: /management.ProxyService
+                  pathType: ImplementationSpecific
+          tls: []
+
+    signal:
+      enabled: true
+      # Overrides global.namespace for this component.
+      namespace: ""
+      replicaCount: 1
+      # Restricted Pod Security Standard defaults, merged under pod and container
+      # securityContext: non-root user 65532 with fsGroup, a read-only root
+      # filesystem, and container port 10000. See examples/rootless.
+      rootless: false
+
+      image:
+        # Empty picks the edition's image: netbirdio/signal, or ghcr.io/netbirdio/signal-cloud with edition: enterprise.
+        repository: ""
+        # Empty picks the edition's version; see the README for the defaults.
+        tag: ""
+        # Pins the image by digest (sha256:...) and ignores tag when set.
+        digest: ""
+        pullPolicy: IfNotPresent
+        pullSecrets: []
+
+      serviceAccount:
+        create: true
+        annotations: {}
+        name: ""
+        # NetBird does not call the Kubernetes API, so the pods need no
+        # token. Set true if a webhook or sidecar in the pod needs one.
+        automountServiceAccountToken: false
+
+      deployment:
+        annotations: {}
+
+      pod:
+        annotations: {}
+        # Keys set here replace the rootless defaults; null removes one.
+        securityContext: {}
+
+      container:
+        # null: 10000 when rootless, 80 otherwise.
+        port: null
+        cmd:
+          command: []
+          args: []
+        # Keys set here replace the rootless defaults; null removes one.
+        securityContext: {}
+
+      resources: {}
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
+      # Empty with replicaCount above 1: soft spread over zones and nodes.
+      topologySpreadConstraints: []
+
+      # With replicaCount above 1 only.
+      podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 1
+
+      env: {}
+      envRaw: []
+      envFromSecret: {}
+      lifecycle: {}
+
+      # enabled renders the <fullname>-<component>-metrics ClusterIP Service (and
+      # the ServiceMonitor, when metrics.serviceMonitor.enabled); the server
+      # serves metrics on this port either way.
+      metrics:
+        enabled: false
+        port: 9090
+
+      config:
+        letsencryptDomain: ""
+        letsencryptEmail: ""
+        letsencryptDataDir: ""
+        certFile: ""
+        certKey: ""
+        logLevel: info
+        logFile: console
+        # Effective on NetBird 0.77.0+; ignored by 0.74.0.
+        pprofAddress: ""
+
+
+      livenessProbe:
+        initialDelaySeconds: 5
+        periodSeconds: 5
+        tcpSocket:
+          port: grpc
+
+      readinessProbe:
+        initialDelaySeconds: 5
+        periodSeconds: 5
+        tcpSocket:
+          port: grpc
+
+      volumeMounts: []
+      volumes: []
+
+      service:
+        type: ClusterIP
+        port: 80
+        # appProtocol of the main port, empty as in 1.x: it carries gRPC and
+        # HTTP/1.1. The <fullname>-signal-grpc (h2c) and -http Services name
+        # one protocol each, for controllers that read appProtocol.
+        appProtocol: ""
+        annotations: {}
+        # Annotations of the -grpc and -http Services, which the chart's
+        # ingresses point at: settings your ingress controller reads from a
+        # backend Service go here, not in annotations above.
+        grpcAnnotations: {}
+        httpAnnotations: {}
+        externalIPs: []
+
+      ingress:
+        # <fullname>-signal, as in 1.x, to the -grpc Service. Most controllers
+        # need an annotation for gRPC.
+        grpc:
+          enabled: false
+          className: ""
+          annotations: {}
+          hosts:
+            - host: netbird.example.com
+              paths:
+                - path: /signalexchange.SignalExchange
+                  pathType: ImplementationSpecific
+          tls: []
+        # <fullname>-signal-http, to the -http Service: the WebSocket proxy,
+        # over HTTP/1.1.
+        http:
+          enabled: false
+          className: ""
+          annotations: {}
+          hosts:
+            - host: netbird.example.com
+              paths:
+                - path: /ws-proxy/signal
+                  pathType: ImplementationSpecific
+          tls: []
+
+    relay:
+      enabled: true
+      # Overrides global.namespace for this component.
+      namespace: ""
+      # Above 1 requires config.exposedAddressTemplate.
+      replicaCount: 1
+      # Restricted Pod Security Standard defaults, merged under pod and container
+      # securityContext: non-root user 65532 with fsGroup and a read-only root
+      # filesystem. See examples/rootless.
+      rootless: false
+
+      image:
+        # Empty picks the edition's image: netbirdio/relay, which both editions run.
+        repository: ""
+        # Empty picks the edition's version; see the README for the defaults.
+        tag: ""
+        # Pins the image by digest (sha256:...) and ignores tag when set.
+        digest: ""
+        pullPolicy: IfNotPresent
+        pullSecrets: []
+
+      serviceAccount:
+        create: true
+        annotations: {}
+        name: ""
+        # NetBird does not call the Kubernetes API, so the pods need no
+        # token. Set true if a webhook or sidecar in the pod needs one.
+        automountServiceAccountToken: false
+
+      deployment:
+        annotations: {}
+
+      pod:
+        annotations: {}
+        # Keys set here replace the rootless defaults; null removes one.
+        securityContext: {}
+
+      container:
+        port: 33080
+        cmd:
+          command: []
+          args: []
+        # Keys set here replace the rootless defaults; null removes one.
+        securityContext: {}
+
+      resources: {}
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
+      # Empty in per-pod mode: soft spread over zones and nodes.
+      topologySpreadConstraints: []
+
+      # Per-pod mode with replicaCount above 1 only.
+      podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 1
+
+      env: {}
+      envRaw: []
+      envFromSecret: {}
+      lifecycle: {}
+
+      config:
+        # No path: clients connect to /relay over WebSocket whatever the path,
+        # and try QUIC at the host and port, which a path breaks.
+        # Clients with NB_RELAY_TRANSPORT=prefer-quic wait ~5s per dial when QUIC is off.
+        exposedAddress: rels://netbird.example.com:443
+        # Per-pod mode, e.g. rels://relay-%d.netbird.example.com:443; see docs/configuration.md.
+        exposedAddressTemplate: ""
+        # Required: set this value or authSecretRef.
+        authSecret: ""
+        # References a key in a Secret in this component's namespace. Mutually exclusive with authSecret.
+        authSecretRef: {}
+        log:
+          level: info
+          file: console
+        # enabled renders the <fullname>-relay-metrics ClusterIP Service (and the
+        # ServiceMonitor, when metrics.serviceMonitor.enabled); the relay serves
+        # metrics on this port either way.
+        metrics:
+          enabled: false
+          port: 9090
+        health:
+        # The health endpoint is served inside the pod only; no Service carries it.
+          port: 9000
+        # Effective on NetBird 0.77.0+; ignored by 0.74.0.
+        trustedProxies: ""
+        letsencrypt:
+          email: ""
+          dataDir: ""
+          domains: []
+          awsRoute53: false
+        tls:
+          certFile: ""
+          keyFile: ""
+        stun:
+          enabled: false
+          ports:
+            - 3478
+          logLevel: info
+
+
+      livenessProbe:
+        initialDelaySeconds: 5
+        periodSeconds: 10
+        tcpSocket:
+          port: http
+
+      readinessProbe:
+        initialDelaySeconds: 5
+        periodSeconds: 5
+        tcpSocket:
+          port: http
+
+      volumeMounts: []
+      volumes: []
+
+      service:
+        type: ClusterIP
+        port: 33080
+        annotations: {}
+        externalIPs: []
+        # Also expose QUIC on UDP at the same port. The relay serves QUIC only
+        # with its own TLS: config.tls or config.letsencrypt. Peers reach it
+        # only at an address without a path, such as rels://relay.example.com:443.
+        quic: false
+        # Also expose config.stun.ports (UDP), so one LoadBalancer serves the
+        # relay and STUN. Needs config.stun.enabled; stunService must stay
+        # disabled.
+        stun: false
+        # The load balancer implementation to use, for type LoadBalancer, e.g.
+        # service.k8s.aws/nlb. Empty leaves it to the cluster default.
+        loadBalancerClass: ""
+
+      stunService:
+        enabled: false
+        type: LoadBalancer
+        # The load balancer implementation to use, for type LoadBalancer.
+        loadBalancerClass: ""
+        annotations: {}
+        externalIPs: []
+        loadBalancerIP: ""
+        externalTrafficPolicy: Cluster
+        # Fixed node ports for type NodePort, by STUN port, e.g. {"3478": 30478}.
+        nodePorts: {}
+
+      ingress:
+        enabled: false
+        className: ""
+        annotations: {}
+        hosts:
+          - host: netbird.example.com
+            paths:
+              - path: /relay
+                pathType: ImplementationSpecific
+        tls: []
+
+extraManifests: []
 
 metrics:
-  ## Prometheus Operator ServiceMonitor configuration
-  ##
   serviceMonitor:
-    ## @param metrics.serviceMonitor.enabled if `true`, creates a Prometheus Operator ServiceMonitor (also requires `metrics.enabled` to be `true`)
-    ##
     enabled: false
-    ## @param metrics.serviceMonitor.namespace Namespace in which Prometheus is running
-    ##
     namespace: ""
-    ## @param metrics.serviceMonitor.annotations Additional custom annotations for the ServiceMonitor
-    ##
     annotations: {}
-    ## @param metrics.serviceMonitor.labels Extra labels for the ServiceMonitor
-    ##
     labels: {}
-    ## @param metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name in Prometheus
-    ##
     jobLabel: ""
-    ## @param metrics.serviceMonitor.honorLabels honorLabels chooses the metric's labels on collisions with target labels
-    ##
     honorLabels: false
-    ## @param metrics.serviceMonitor.interval Interval at which metrics should be scraped.
-    ## ref: https://github.com/coreos/prometheus-operator/blob/master/Documentation/api.md#endpoint
-    ## e.g:
-    ## interval: 10s
-    ##
     interval: ""
-    ## @param metrics.serviceMonitor.scrapeTimeout Timeout after which the scrape is ended
-    ## ref: https://github.com/coreos/prometheus-operator/blob/master/Documentation/api.md#endpoint
-    ## e.g:
-    ## scrapeTimeout: 10s
-    ##
     scrapeTimeout: ""
-    ## @param metrics.serviceMonitor.metricRelabelings Specify additional relabeling of metrics
-    ##
     metricRelabelings: []
-    ## @param metrics.serviceMonitor.relabelings Specify general relabeling
-    ##
     relabelings: []
-    ## @param metrics.serviceMonitor.selector Prometheus instance selector labels
-    ## selector:
-    ##   prometheus: my-prometheus
-    ##
     selector: {}

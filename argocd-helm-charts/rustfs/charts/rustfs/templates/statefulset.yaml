@@ -5,6 +5,7 @@
 {{- $poolsEnabled := and .Values.pools .Values.pools.enabled }}
 {{- $generatedVolumes := empty .Values.config.rustfs.volumes }}
 {{- $localEndpointHostAutoInject := empty .Values.secret.existingSecret }}
+{{- $initContainerResources := .Values.initContainer.resources | default dict -}}
 {{- with .Values.localEndpointHost }}
 {{- if and (hasKey . "autoInject") (ne .autoInject nil) }}
 {{- if not (kindIs "bool" .autoInject) }}
@@ -36,6 +37,7 @@
 {{- end -}}
 
 {{- if .Values.mode.distributed.enabled }}
+{{- $tmpVolumeName := include "rustfs.tmpVolumeName" . }}
 {{- $pools := include "rustfs.pools" . | fromJsonArray }}
 {{- range $pool := $pools }}
 {{- $drivesPerNode := int $pool.drives }}
@@ -86,10 +88,8 @@ spec:
         {{- with $.Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- with $.Values.podAnnotations }}
       annotations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- include "rustfs.podAnnotations" $ | nindent 8 }}
     spec:
       serviceAccountName: {{ include "rustfs.serviceAccountName" $ }}
       enableServiceLinks: {{ $.Values.enableServiceLinks }}
@@ -182,6 +182,8 @@ spec:
               mkdir -p /mnt/rustfs/logs
               chmod 755 /mnt/rustfs/logs
               {{- end }}
+          resources:
+            {{- toYaml $initContainerResources | nindent 12 }}
           volumeMounts:
             {{- if $dataPvcEnabled }}
             {{- if gt $drivesPerNode 1 }}
@@ -238,6 +240,10 @@ spec:
             {{- toYaml $.Values.resources | nindent 12 }}
           {{- include "rustfs.probes" $ | nindent 10 }}
           volumeMounts:
+            {{- with $tmpVolumeName }}
+            - name: {{ . }}
+              mountPath: /tmp
+            {{- end }}
             {{- if or $.Values.mtls.enabled $tlsEnabled }}
             - name: tls-material
               mountPath: /opt/tls
@@ -262,8 +268,15 @@ spec:
               mountPath: /data
             {{- end }}
             {{- end }}
-      {{- if or $.Values.mtls.enabled $tlsEnabled $.Values.extraVolumes }}
+        {{- with $.Values.extraContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- if or $tmpVolumeName $.Values.mtls.enabled $tlsEnabled $.Values.extraVolumes }}
       volumes:
+        {{- with $tmpVolumeName }}
+        - name: {{ . }}
+          emptyDir: {}
+        {{- end }}
         {{- if or $.Values.mtls.enabled $tlsEnabled }}
         - name: tls-material
           projected:

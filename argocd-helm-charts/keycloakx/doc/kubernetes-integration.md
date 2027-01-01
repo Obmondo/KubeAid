@@ -1,178 +1,108 @@
-# Kubernetes Client & Cluster Integration
+# Use Keycloak logins for kubectl
 
-This document covers installing `krew` and `oidc-login`, configuring the Kubernetes client in Keycloak, setting up local `kubeconfig` authentication, and configuring Keycloak group-based Kubernetes RBAC.
+KubeAid clusters with NetBird don't need this page. There, people log in to NetBird with Keycloak and get their
+kubeconfig from `netbird kubernetes write-kubeconfig <cluster>`. See
+[Log in with another Keycloak](keycloak-to-keycloak-idp.md#step-7-kubernetes-access-through-the-clusterproxy) for how
+groups become permissions.
 
----
+Use this page if the API server itself should accept Keycloak logins. You need administrator access to the realm, and to
+the API server's configuration on every control-plane node.
 
-## Table of Contents
-- [Prerequisites: Krew & oidc-login](#prerequisites-krew--oidc-login)
-- [Setup the Kubernetes Client in Keycloak](#setup-the-kubernetes-client-in-keycloak)
-- [Setup the Client Side (kubectl oidc-login & kubeconfig)](#setup-the-client-side-kubectl-oidc-login--kubeconfig)
-- [Create Keycloak Group based Cluster RBAC authorization](#create-keycloak-group-based-cluster-rbac-authorization)
+The examples use the realm `<realm>` on `https://keycloak.example.com`.
 
----
+## Setup the Kubernetes client in Keycloak
 
-## Prerequisites: Krew & oidc-login
+1. Log in to the admin console with your personal account and choose the realm. Don't use `master`.
+2. Go to **Clients > Create client**. Choose the type **OpenID Connect** and the client ID `kubernetes`.
+3. Leave **Client authentication** off. The login runs on people's laptops, where a secret can't be kept. Leave
+   **Standard flow** on and turn the others off.
+4. Under **Valid redirect URIs**, add `http://localhost:8000` and `http://localhost:18000`, and save.
+5. Put the groups in the token. Open the client's **Client scopes** tab > `kubernetes-dedicated` >
+   **Add mapper > By configuration > Group Membership**:
 
-### Install krew plugin manager
+   | Setting | Value |
+   | --- | --- |
+   | Name | `groups` |
+   | Token Claim Name | `groups` |
+   | Full group path | off |
+   | Add to ID token | on |
 
-Reference docs:
-- <https://krew.sigs.k8s.io/docs/user-guide/setup/install/>
-- <https://krew.sigs.k8s.io/docs/user-guide/quickstart>
+6. Create a group under **Groups**, for example `sre`. Add people under **Users** > the user >
+   **Groups > Join Group**.
 
-```sh
-(
-  set -x; cd "$(mktemp -d)" &&
-  OS="$(uname | tr '[:upper:]' '[:lower:]')" &&
-  ARCH="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/\(arm\)\(64\)\?.*/\1\2/' -e 's/aarch64$/arm64/')" &&
-  curl -fsSLO "https://github.com/kubernetes-sigs/krew/releases/latest/download/krew.tar.gz" &&
-  tar zxvf krew.tar.gz &&
-  KREW=./krew-"${OS}_${ARCH}" &&
-  "$KREW" install krew
-)
+## Configure the API server
+
+Add these flags to `kube-apiserver` on every control-plane node:
+
+```text
+--oidc-issuer-url=https://keycloak.example.com/auth/realms/<realm>
+--oidc-client-id=kubernetes
+--oidc-groups-claim=groups
 ```
 
-Amend your shell configuration file (e.g. `~/.bashrc` or `~/.zshrc`):
+A mistake here can stop the API server. Change one node, wait until it's back, and then do the next. The issuer must be
+exactly the `issuer` in the realm's `.well-known/openid-configuration`.
 
-```sh
-export PATH="${KREW_ROOT:-$HOME/.krew}/bin:$PATH"
+## Create Keycloak group based cluster RBAC authorization
+
+Give the group a role. `view` can read most things, `cluster-admin` can do everything:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sre-admin
+subjects:
+  - kind: Group
+    name: sre
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: cluster-admin
+  apiGroup: rbac.authorization.k8s.io
 ```
 
-### Install the oidc-login client
+To give a role to one person instead, use a subject of `kind: User`. With the flags above, the name is the issuer URL,
+`#` and the user's ID in Keycloak: `https://keycloak.example.com/auth/realms/<realm>#<user-id>`.
 
-```sh
-kubectl krew install oidc-login
-```
+## Setup the client side
 
-Details about setup:
-- <https://github.com/int128/kubelogin/blob/master/docs/setup.md>
+Each person does this once.
 
----
+1. Install [krew](https://krew.sigs.k8s.io/docs/user-guide/setup/install/), the plugin manager of `kubectl`, and then
+   the [oidc-login](https://github.com/int128/kubelogin) plugin:
 
-## Setup the Kubernetes Client in Keycloak
+   ```sh
+   kubectl krew install oidc-login
+   ```
 
-* Log into the keycloak server using your personal admin user
-* Go to the `<customer_name>` realm
-* Go to clients and click on `Create`.
-* Provide the `Client ID` as `kubernetes`, leave `Client Protocol` as `openid-connect`, `Root URL` as blank, and click on save.
-* In the "Kubernetes" client details find "Valid redirect URLs" and add `http://localhost` and click "Save".
-* Enable Role/Group membership to be included in the tokens:
-  * Mappers -> Add Builtin
-  * Enable `groups` checkbox
-  * Click `Add selected`
+2. Test the login. A browser opens, and the command prints the token's content. `groups` must be in it:
 
----
+   ```sh
+   kubectl oidc-login setup \
+     --oidc-issuer-url=https://keycloak.example.com/auth/realms/<realm> \
+     --oidc-client-id=kubernetes
+   ```
 
-## Setup the Client Side (kubectl oidc-login & kubeconfig)
+3. Add the user to the kubeconfig:
 
-* Run the setup command:
+   ```sh
+   kubectl config set-credentials oidc \
+     --exec-interactive-mode=Never \
+     --exec-api-version=client.authentication.k8s.io/v1 \
+     --exec-command=kubectl \
+     --exec-arg=oidc-login \
+     --exec-arg=get-token \
+     --exec-arg=--oidc-issuer-url=https://keycloak.example.com/auth/realms/<realm> \
+     --exec-arg=--oidc-client-id=kubernetes
+   ```
 
-    ```sh
-    export KEYCLOAK_URL="https://keycloak.your.domain.com/auth/realms/master"
-    export CLIENT_ID=kubernetes
-    export CLIENT_SECRET=kubernetes
+4. Try it, and then make it the user of the current context:
 
-    kubectl oidc-login setup --oidc-issuer-url=$KEYCLOAK_URL --oidc-client-id=$CLIENT_ID --oidc-client-secret=$CLIENT_SECRET
-    ```
+   ```sh
+   kubectl --user=oidc auth whoami
+   kubectl config set-context --current --user=oidc
+   ```
 
-* Bind a cluster role:
-  1. After running the setup command above, use the output to configure your clusterrolebinding (adjust `<your-username>` accordingly).
-  2. The URL must match the output of the setup command.
-
-        ```sh
-        kubectl create clusterrolebinding <your-username>-oidc-cluster-admin --clusterrole=cluster-admin --user='$KEYCLOAK_URL#<your-keycloak-userID>'
-        ```
-
-* Set up the Kubernetes API server (add to `kube-apiserver` configuration):
-
-    ```raw
-    --oidc-issuer-url=$KEYCLOAK_URL
-    --oidc-client-id=$CLIENT_ID
-    ```
-
-    > *Note*: Kubernetes admin should have already configured this via puppet/kops.
-
-* Set up `kubeconfig`:
-
-  1. Add the OIDC user using `kubectl`:
-
-      ```bash
-      kubectl config set-credentials oidc \
-        --exec-api-version=client.authentication.k8s.io/v1beta1 \
-        --exec-command=kubectl \
-        --exec-arg=oidc-login \
-        --exec-arg=get-token \
-        --exec-arg=--oidc-issuer-url=$KEYCLOAK_URL \
-        --exec-arg=--oidc-client-id=$CLIENT_ID \
-        --exec-arg=--oidc-client-secret=$CLIENT_SECRET
-      ```
-
-  2. Alternatively, directly add the configuration snippet into your `kubeconfig`:
-
-      ```yaml
-      users:
-      - name: oidc
-        user:
-          exec:
-            apiVersion: client.authentication.k8s.io/v1beta1
-            args:
-            - oidc-login
-            - get-token
-            - --oidc-issuer-url=$KEYCLOAK_URL
-            - --oidc-client-id=$CLIENT_ID
-            - --oidc-client-secret=$CLIENT_SECRET
-            command: kubectl
-            env: null
-            provideClusterInfo: false
-      ```
-
-  3. Set the `oidc` user for the current context:
-
-      ```bash
-      kubectl config set-context --user oidc $(kubectl config get-contexts -o name)
-      ```
-
-* Verify cluster access:
-
-  ```bash
-  kubectl get nodes
-  ```
-
----
-
-## Create Keycloak Group based Cluster RBAC authorization
-
-* Log into Keycloak as admin
-* Go to your client (`kubernetes` in this case)
-* In your client, navigate to `Mappers` & click `Create`
-* Create a new mapper as shown below:
-
-  ![new mapper](../static/mapper.png)
-
-* Create the groups in Keycloak:
-  1. From [Keycloak homepage](https://keycloak.your.domain.com/auth/admin/master/console/), go to [groups](https://keycloak.your.domain.com/auth/admin/master/console/#/realms/master/groups) and click `New`
-  2. Provide the group's name and click save.
-
-* Add users to the group:
-  1. Go to [users](https://keycloak.your.domain.com/auth/admin/master/console/#/realms/master/users) and click `View all users`
-  2. Select the user and navigate to `Groups`
-  3. Select the target group from the `Available Groups` table and click `Join`
-
-* Create the RBAC policy in the Kubernetes cluster:
-
-    ```yaml
-    apiVersion: rbac.authorization.k8s.io/v1
-    kind: ClusterRoleBinding
-    metadata:
-      name: sre-admin
-    subjects:
-    - kind: Group
-      name: <Keycloak groups name>
-      apiGroup: rbac.authorization.k8s.io
-    roleRef:
-      kind: ClusterRole
-      name: <clusterRole name that you want to map the group to>
-      apiGroup: rbac.authorization.k8s.io
-    ```
-
-* Refresh your `id-token` retrieved from Keycloak.
+`whoami` lists the groups. If one is missing,
+[delete the cached token](operations-maintenance.md#kubectl-keeps-using-an-old-token) and log in again.

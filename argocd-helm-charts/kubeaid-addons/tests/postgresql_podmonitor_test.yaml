@@ -1,0 +1,41 @@
+suite: postgresql pod monitor
+release:
+  name: test
+  namespace: app
+values:
+  - values/postgresql.yaml
+set:
+  global.postgresql.monitoring.enablePodMonitor: true
+templates:
+  - templates/postgresql-podMonitor.yaml
+tests:
+  - it: selects the pods of the cluster
+    asserts:
+      - isKind:
+          of: PodMonitor
+      - equal:
+          path: metadata.name
+          value: app
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            cnpg.io/cluster: app-pgsql
+
+  - it: selects the pods of a recovered cluster, which keeps its name
+    set:
+      global.postgresql.recover.enabled: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: app
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            cnpg.io/cluster: app-pgsql
+
+  - it: renders nothing when the pod monitor is off
+    set:
+      global.postgresql.monitoring.enablePodMonitor: false
+    asserts:
+      - hasDocuments:
+          count: 0

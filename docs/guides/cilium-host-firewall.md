@@ -16,7 +16,7 @@ When enabled, the policy:
 - Allows DHCP replies (68/UDP) only from the listed DHCP servers
 - Allows HTTP (80) and HTTPS (443) plus ICMP from the world
 
-The policy is **disabled by default**. There is no standalone `kubeaid-cli cluster lockdown`
+The policy is **disabled by default**. There is no standalone `clusteraid cluster lockdown`
 subcommand; you enable it by setting `hostNetworkPolicy.enabled: true` in your per-cluster Cilium
 values overlay (see Configuration below) and rolling it out via ArgoCD.
 
@@ -94,7 +94,7 @@ hostNetworkPolicy:
     - "10.0.0.1"                # Gateway of the 10.0.0.0/16 Hetzner Cloud network
 ```
 
-`kubeaid-cli` does not set this value; add it to your per-cluster Cilium values overlay. To confirm the
+ClusterAid does not set this value; add it to your per-cluster Cilium values overlay. To confirm the
 rule works, restart `systemd-networkd` on one node and check that the journal logs
 `DHCPv4 address ... acquired` within seconds. Without the rule, Hubble shows the replies as
 `POLICY_DENIED` ingress drops from the DHCP server's port 67 to UDP port 68 on the node.
@@ -111,7 +111,7 @@ is attached to the host endpoint).
 
 After the cluster is bootstrapped and the management cluster has pivoted to the workload cluster,
 apply the same `hostNetworkPolicy.enabled: true` values change and let ArgoCD sync it. Note that
-`kubeaid-cli`'s interactive config prompt separately exposes a `lockdown` field that gets rendered
+ClusterAid's interactive config prompt separately exposes a `lockdown` field that gets rendered
 into the generated `cluster.lockdown` setting — that's unrelated config plumbing, not a trigger for
 this policy.
 

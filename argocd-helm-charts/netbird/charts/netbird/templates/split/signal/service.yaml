@@ -1,0 +1,30 @@
+{{- if .Values.backend.split.signal.enabled }}
+{{- $values := .Values.backend.split.signal -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "netbird.componentName" (dict "root" . "component" "signal") }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "signal") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "signal") | nindent 4 }}
+  {{- with $values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $values.service.type }}
+  ports:
+    - name: grpc
+      port: {{ $values.service.port }}
+      targetPort: grpc
+      protocol: TCP
+      {{- with $values.service.appProtocol }}
+      appProtocol: {{ . }}
+      {{- end }}
+  selector:
+    {{- include "netbird.selectorLabels" (dict "root" . "component" "signal") | nindent 4 }}
+  {{- with $values.service.externalIPs }}
+  externalIPs:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

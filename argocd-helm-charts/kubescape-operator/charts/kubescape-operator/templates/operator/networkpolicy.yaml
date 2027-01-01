@@ -1,4 +1,5 @@
 {{- $components := fromYaml (include "components" .) }}
+{{- $gates := fromYaml (include "capabilities.gates" .) }}
 {{- if and .Values.global.networkPolicy.enabled $components.operator.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -45,6 +46,31 @@ spec:
               {{- include "kubescape-operator.selectorLabels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.kubevuln.name) | nindent 14 }}
 {{ tpl (.Files.Get "assets/api-server-egress-rules.yaml") . | indent 4 }}
 {{ tpl (.Files.Get "assets/common-egress-rules.yaml") . | indent 4 }}
+    {{- if eq $gates.effectiveCapabilities.sbomExport "enable" }}
+    {{- $dtrack := urlParse .Values.sbomExport.dependencyTrack.url }}
+    {{- $dtrackPort := ternary 80 443 (eq $dtrack.scheme "http") }}
+    {{- if regexMatch ":[0-9]+$" $dtrack.host }}
+    {{- $dtrackPort = int (regexFind "[0-9]+$" $dtrack.host) }}
+    {{- end }}
+    {{- $dtrackPorts := list }}
+    {{- range prepend (.Values.sbomExport.dependencyTrack.egressPorts | default list) $dtrackPort }}
+    {{- if and (ne (int .) 443) (not (has (int .) $dtrackPorts)) }}
+    {{- $dtrackPorts = append $dtrackPorts (int .) }}
+    {{- end }}
+    {{- end }}
+    {{- with $dtrackPorts }}
+    # the SBOM export uploads to Dependency-Track; port 443 is already open above.
+    - ports:
+        {{- range . }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+      {{- with $.Values.sbomExport.dependencyTrack.egressTo }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+    {{- end }}
     {{- if $components.synchronizer.enabled }}
     # the operator posts admission alerts and registry-scan statuses to the synchronizer (httpExporterConfig).
     - to:
@@ -57,9 +83,28 @@ spec:
     {{- end }}
   {{- end }}
   {{- if eq .Values.capabilities.admissionController "enable" }}
+  {{- $ingressFrom := .Values.operator.admissionWebhooks.networkPolicy.ingressFrom | default list }}
   ingress:
+    # The kube-apiserver source address is not reliably constrainable by a Pod or
+    # namespace selector, so by default this rule is unrestricted (no `from`).
+    # operator.admissionWebhooks.networkPolicy.ingressFrom, when set, narrows it.
     - ports:
       - port: admission-port
         protocol: TCP
+      {{- with $ingressFrom }}
+      {{- include "kubescape-operator.validateIngressPeers" (dict "peers" . "path" "operator.admissionWebhooks.networkPolicy.ingressFrom") }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- if eq .Values.capabilities.sandboxGateway "enable" }}
+    # The node controllers' intermediate requests. They come from the host network, so a pod selector does not match them.
+    - ports:
+      - port: gateway-issuer
+        protocol: TCP
+      {{- with .Values.sandboxGateway.issuer.networkPolicy.ingressFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
   {{- end }}
 {{- end }}

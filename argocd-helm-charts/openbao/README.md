@@ -1,12 +1,14 @@
 # OpenBao
 
-The upstream [openbao chart](https://github.com/openbao/openbao-helm), with
-nothing added. Everything is set per cluster under `openbao:` in the cluster's
-values. This README shows how to run it with high availability on Raft,
-unsealing with a static key, initialization, Kubernetes auth for clients and
-backups. Requires OpenBao 2.6.0 or later.
+[OpenBao](https://openbao.org) is the open source fork of HashiCorp Vault. It stores secrets and gives them to
+workloads that prove who they are. This is the
+[upstream chart](https://github.com/openbao/openbao-helm) with nothing added. All values go under `openbao:`.
 
-The examples assume release `openbao` in namespace `openbao`.
+The upstream defaults are not a production setup. Follow this page from top to bottom for one: three replicas that
+unseal themselves, Kubernetes logins for workloads, and backups. It needs OpenBao 2.6.0 or later.
+
+Install it as described in [adding an application](../Readme.md). The examples assume an Application named `openbao` in
+the namespace `openbao`.
 
 ## High availability with Raft
 
@@ -67,6 +69,9 @@ Clients should use `openbao-active`: standbys answer reads themselves and can be
 slightly behind. The StatefulSet uses `OnDelete`, so a config change reaches a
 pod only when the pod is deleted.
 
+The example has no TLS (`tls_disable = 1`), so secrets cross the cluster network in plain text unless your CNI encrypts
+it.
+
 ## Unsealing with a static key
 
 A replica starts sealed. With the static seal it unseals itself from a key file,
@@ -77,7 +82,7 @@ sealed-secret named `openbao-unseal`, with the key file named
 ```sh
 openssl rand -out unseal-1.key 32
 kubectl create secret generic openbao-unseal -n openbao --dry-run=client -o yaml \
-  --from-file=unseal-1.key=unseal-1.key | kubeseal -o yaml > openbao-unseal.yaml
+  --from-file=unseal-1.key=unseal-1.key | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller -o yaml > openbao-unseal.yaml
 ```
 
 Mount it and add the seal to the Raft config above:
@@ -96,7 +101,7 @@ openbao:
     ha:
       raft:
         config: |
-          # ... as above, plus:
+          # The value replaces the whole text, so repeat the config from above here, and add:
           seal "static" {
             current_key_id = "1"
             current_key    = "file:///openbao/secrets/unseal-1.key"
@@ -165,7 +170,7 @@ initialize "kubernetes-auth" {
 }
 ```
 
-Add a request that leaves you a way in, e.g. an admin policy and a Kubernetes
+Add a request that leaves you a way in, for example an admin policy and a Kubernetes
 auth role or an OIDC method, or nobody can log in once the root token is
 revoked. The recovery key above lets static key rotation work; its share is not
 returned.

@@ -7,11 +7,7 @@ metadata:
   {{- if not $instanceName }}
   {{- fail "global.postgresql.instanceName is required and cannot be empty" }}
   {{- end }}
-  {{- if .Values.global.postgresql.recover.enabled }}
-  name: {{ $instanceName }}-recover
-  {{- else }}
   name: {{ $instanceName }}
-  {{- end }}
   namespace: {{ .Release.Namespace }}
 spec:
   namespaceSelector:
@@ -19,7 +15,7 @@ spec:
       - {{ .Release.Namespace }}
   selector:
     matchLabels:
-      cnpg.io/cluster: {{ if ((.Values.global.postgresql).recover).enabled }}{{ .Values.global.postgresql.instanceName }}-pgsql-recover{{ else }}{{ .Values.global.postgresql.instanceName }}-pgsql{{ end }}
+      cnpg.io/cluster: {{ $instanceName }}-pgsql
   podMetricsEndpoints:
     - port: metrics
       path: /metrics

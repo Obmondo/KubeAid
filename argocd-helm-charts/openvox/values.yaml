@@ -94,7 +94,12 @@ puppetserver:
           EOL
 
           mkdir -p /etc/puppetlabs/code/prometheus-dropzone
-          chown puppet:puppet /etc/puppetlabs/code/prometheus-dropzone
+          # Only as root (images before 8.19). Running as the puppet uid, mkdir already
+          # made it the owner, and chown to the image's "puppet" user (64604 from 8.19)
+          # would fail and abort the entrypoint.
+          if [ "$(id -u)" = 0 ]; then
+            chown puppet:puppet /etc/puppetlabs/code/prometheus-dropzone
+          fi
         configure_external_nodes.sh: |-
           #!/bin/bash
           set -e

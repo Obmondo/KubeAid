@@ -42,9 +42,17 @@ spec:
         - port: http
           protocol: TCP
     {{- if or .Values.kubescape.serviceMonitor.enabled (eq .Values.configurations.prometheusAnnotations "enable") }}
-    # Allow Prometheus to scrape metrics (ServiceMonitor or prometheus.io annotations), from any namespace
+    {{- $scrapeFrom := .Values.kubescape.networkPolicy.prometheusIngressFrom | default list }}
+    # Allow Prometheus to scrape metrics (ServiceMonitor or prometheus.io annotations).
+    # The rule is unrestricted by default; kubescape.networkPolicy.prometheusIngressFrom,
+    # when set, narrows it to the listed peers.
     - ports:
         - port: http
           protocol: TCP
+      {{- with $scrapeFrom }}
+      {{- include "kubescape-operator.validateIngressPeers" (dict "peers" . "path" "kubescape.networkPolicy.prometheusIngressFrom") }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     {{- end }}
 {{- end }}

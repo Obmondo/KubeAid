@@ -7,6 +7,7 @@
 {{- $dataVolumeEnabled := or .Values.mode.standalone.existingClaim.dataClaim (not (empty .Values.storageclass.dataStorageSize)) }}
 
 {{- if .Values.mode.standalone.enabled }}
+{{- $tmpVolumeName := include "rustfs.tmpVolumeName" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -38,10 +39,8 @@ spec:
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- with .Values.podAnnotations }}
       annotations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- include "rustfs.podAnnotations" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "rustfs.serviceAccountName" . }}
       {{- with include "chart.imagePullSecrets" . }}
@@ -95,6 +94,8 @@ spec:
               mkdir -p /mnt/rustfs/logs
               chmod 755 /mnt/rustfs/logs
               {{- end }}
+          resources:
+            {{- toYaml .Values.initContainer.resources | nindent 12 }}
           volumeMounts:
             {{- if $dataVolumeEnabled }}
             - name: data
@@ -134,6 +135,10 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- include "rustfs.probes" . | nindent 10 }}
           volumeMounts:
+            {{- with $tmpVolumeName }}
+            - name: {{ . }}
+              mountPath: /tmp
+            {{- end }}
             {{- if or .Values.mtls.enabled $tlsEnabled }}
             - name: tls-material
               mountPath: /opt/tls
@@ -151,7 +156,14 @@ spec:
             - name: data
               mountPath: /data
             {{- end }}
+        {{- with .Values.extraContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       volumes:
+      {{- with $tmpVolumeName }}
+        - name: {{ . }}
+          emptyDir: {}
+      {{- end }}
       {{- with .Values.extraVolumes }}
       {{- toYaml . | nindent 8 }}
       {{- end }}

@@ -82,3 +82,12 @@ Kubescape pod directly, allow it with your own NetworkPolicy, or opt out with:
   --set global.networkPolicy.enabled=false
 See https://github.com/kubescape/helm-charts/blob/main/docs/features/network-policies.md
 {{- end }}
+{{- if include "fenceRetirement.enabled" . }}
+
+Exec restart fence uninstall lift is enabled (nodeAgent.sandboxPolicy.fenceRetirement.enabled).
+Uninstall with: helm uninstall {{ .Release.Name }} -n {{ .Release.Namespace }} --timeout 360s
+Helm v3.22.1 or newer is required. Never use --no-hooks unless a reboot or break-glass follows.
+Fence objects:{{ range $arch, $digest := fromYaml (include "fenceRetirement.digests" .) }} {{ $arch }}={{ $digest }}{{ end }} (stored in {{ .Release.Name }}-fence-release).
+An upgrade that changes it denies exec in Strict pods on each node until that node reboots or is
+replaced: roll the node groups (README, Changing the fence object).
+{{- end }}

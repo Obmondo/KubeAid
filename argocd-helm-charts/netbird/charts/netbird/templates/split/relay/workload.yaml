@@ -1,0 +1,189 @@
+{{- if .Values.backend.split.relay.enabled }}
+{{- $values := .Values.backend.split.relay -}}
+{{- $name := include "netbird.componentName" (dict "root" . "component" "relay") -}}
+{{- $credentialsName := printf "%s-credentials" $name -}}
+{{- $authSecretRef := default dict $values.config.authSecretRef -}}
+{{- $perPod := include "netbird.relay.perPod" . -}}
+apiVersion: apps/v1
+kind: {{ ternary "StatefulSet" "Deployment" (eq $perPod "true") }}
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "relay") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "relay") | nindent 4 }}
+  {{- with $values.deployment.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $values.replicaCount }}
+  {{- if $perPod }}
+  serviceName: {{ include "netbird.componentName" (dict "root" . "component" "relay-headless") }}
+  podManagementPolicy: Parallel
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "netbird.selectorLabels" (dict "root" . "component" "relay") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/credentials: {{ include "netbird.credentialsChecksum" (dict "root" . "data" (dict "authSecret" $values.config.authSecret "authSecretRef" $authSecretRef)) }}
+        {{- with $values.pod.annotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "netbird.selectorLabels" (dict "root" . "component" "relay") | nindent 8 }}
+    spec:
+      {{- with $values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "netbird.serviceAccountName" (dict "root" . "component" "relay" "values" $values) }}
+      automountServiceAccountToken: {{ $values.serviceAccount.automountServiceAccountToken | default false }}
+      securityContext:
+        {{- include "netbird.securityContext" (dict "root" . "rootless" $values.rootless "kind" "backendPod" "securityContext" $values.pod.securityContext) | nindent 8 }}
+      containers:
+        - name: relay
+          image: {{ include "netbird.image" (dict "root" . "component" "relay" "image" $values.image) | quote }}
+          imagePullPolicy: {{ $values.image.pullPolicy }}
+          {{- with $values.container.cmd.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args:
+            - --listen-address=:{{ $values.container.port }}
+            {{- if $perPod }}
+            - --exposed-address={{ replace "%d" "$(RELAY_POD_INDEX)" $values.config.exposedAddressTemplate }}
+            {{- else }}
+            - --exposed-address={{ $values.config.exposedAddress }}
+            {{- end }}
+            - --metrics-port={{ $values.config.metrics.port }}
+            - --log-level={{ $values.config.log.level }}
+            - --log-file={{ $values.config.log.file }}
+            - --health-listen-address=:{{ $values.config.health.port }}
+            - --enable-stun={{ $values.config.stun.enabled }}
+            - --stun-log-level={{ $values.config.stun.logLevel }}
+            {{- if $values.config.stun.ports }}
+            - --stun-ports={{ join "," $values.config.stun.ports }}
+            {{- end }}
+            {{- with $values.config.letsencrypt.email }}
+            - --letsencrypt-email={{ . }}
+            {{- end }}
+            {{- with $values.config.letsencrypt.dataDir }}
+            - --letsencrypt-data-dir={{ . }}
+            {{- end }}
+            {{- if $values.config.letsencrypt.domains }}
+            - --letsencrypt-domains={{ join "," $values.config.letsencrypt.domains }}
+            {{- end }}
+            {{- if $values.config.letsencrypt.awsRoute53 }}
+            - --letsencrypt-aws-route53=true
+            {{- end }}
+            {{- with $values.config.tls.certFile }}
+            - --tls-cert-file={{ . }}
+            {{- end }}
+            {{- with $values.config.tls.keyFile }}
+            - --tls-key-file={{ . }}
+            {{- end }}
+            {{- with $values.container.cmd.args }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- include "netbird.securityContext" (dict "root" . "rootless" $values.rootless "kind" "backendContainer" "securityContext" $values.container.securityContext) | nindent 12 }}
+          env:
+            - name: NB_AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  {{- if $authSecretRef }}
+                  {{- include "netbird.secretKeyRef" (dict
+                    "ref" $authSecretRef
+                    "value" $values.config.authSecret
+                    "path" "backend.split.relay.config.authSecretRef"
+                  ) | nindent 18 }}
+                  {{- else }}
+                  name: {{ $credentialsName }}
+                  key: relay-auth-secret
+                  {{- end }}
+            {{- $reserved := list "NB_AUTH_SECRET" }}
+            {{- with $values.config.trustedProxies }}
+            {{- $reserved = append $reserved "NB_TRUSTED_PROXIES" }}
+            - name: NB_TRUSTED_PROXIES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $perPod }}
+            {{- $reserved = append $reserved "RELAY_POD_INDEX" }}
+            - name: RELAY_POD_INDEX
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['apps.kubernetes.io/pod-index']
+            {{- end }}
+            {{- include "netbird.env" (dict "values" $values "reserved" $reserved) | nindent 12 }}
+          {{- with $values.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $values.container.port }}
+              protocol: TCP
+            {{- if $values.service.quic }}
+            {{- $tlsArgs := join " " (default list $values.container.cmd.args) }}
+            {{- if not (or (and $values.config.tls.certFile $values.config.tls.keyFile) $values.config.letsencrypt.domains (contains "--tls-cert-file" $tlsArgs) (contains "--letsencrypt-domains" $tlsArgs)) }}
+            {{- fail "backend.split.relay.service.quic needs relay TLS: set config.tls.certFile and keyFile, or config.letsencrypt.domains" }}
+            {{- end }}
+            {{- /* The client's QUIC dialer reads everything after rels:// as host and port, so a path makes it fail and fall back to WebSocket, which always uses /relay. */}}
+            {{- $field := ternary "exposedAddressTemplate" "exposedAddress" (eq $perPod "true") }}
+            {{- $address := toString (index $values.config $field) }}
+            {{- if (urlParse (replace "%d" "0" $address)).path }}
+            {{- fail (printf "backend.split.relay.config.%s %q has a path, which turns QUIC off: clients dial QUIC at the host and port only, and WebSocket at /relay whatever the path; remove the path" $field $address) }}
+            {{- end }}
+            - name: quic
+              containerPort: {{ $values.container.port }}
+              protocol: UDP
+            {{- end }}
+            - name: metrics
+              containerPort: {{ $values.config.metrics.port }}
+              protocol: TCP
+            - name: health
+              containerPort: {{ $values.config.health.port }}
+              protocol: TCP
+            {{- if $values.config.stun.enabled }}
+            {{- range $values.config.stun.ports }}
+            - name: stun-{{ . }}
+              containerPort: {{ . }}
+              protocol: UDP
+            {{- end }}
+            {{- end }}
+          {{- with $values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          {{- with $values.volumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $values.volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "netbird.topologySpreadConstraints" (dict "root" . "component" "relay" "values" $values "spread" $perPod) }}
+      {{- . | trim | nindent 6 }}
+      {{- end }}
+{{- end }}

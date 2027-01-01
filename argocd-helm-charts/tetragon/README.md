@@ -40,6 +40,21 @@ Upstream chart: [https://helm.cilium.io/](https://github.com/cilium/tetragon) (s
   Tetragon integrates naturally with Cilium (same vendor), which KubeAid
   already uses as the CNI.
 
+## Secrets in command lines
+
+Tetragon's events include full command lines, so a password passed as an argument
+would end up in the logs. KubeAid sets `tetragon.tetragon.redactionFilters` to
+replace the usual forms with `*****`:
+
+- flags such as `--password` and `--token`, and `NAME_TOKEN=...` assignments
+- authorization headers and logins in URLs
+- the secret in `mysql -p...`, `curl -u`, `redis-cli -a`, `sshpass -p`,
+  `mc alias set`, `vault login` and `vault operator unseal`
+
+They can't catch every form, for example `docker login -p`, so still pass secrets
+through the environment, a file or stdin. A cluster that sets its own
+`redactionFilters` replaces the whole list, and `""` turns redaction off.
+
 ## TracingPolicies shipped by KubeAid
 
 Tetragon ships **no** TracingPolicy of its own. Without one it is a firehose of
@@ -98,8 +113,9 @@ cluster before adding.
 
 ## Configuration
 
-All values are kept at upstream defaults; override them under the `tetragon:`
-key in your cluster's values file. See the
+All values are kept at upstream defaults, except `crds.installMethod` and the
+[redaction filters](#secrets-in-command-lines); override them under the
+`tetragon:` key in your cluster's values file. See the
 [upstream values](https://github.com/cilium/tetragon/blob/main/install/kubernetes/tetragon/values.yaml)
 and the [Tetragon docs](https://tetragon.io/docs/) for details.
 

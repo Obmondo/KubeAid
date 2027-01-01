@@ -1,0 +1,123 @@
+{{- /*
+Wazuh API RBAC rules from git (rbacRules, see README.md). A PostSync Job applies them through
+the manager API, like the subchart's ruleset-reload Job. The subchart's defaults are only
+visible through .Subcharts, so image, names and the API credentials match it exactly.
+*/ -}}
+{{- if .Values.rbacRules }}
+{{- $sub := .Subcharts.wazuh }}
+{{- $fullname := include "wazuh.fullname" $sub }}
+{{- $w := $sub.Values.wazuh }}
+{{- $credSecret := include "wazuh.credentials.secretName" $sub }}
+{{- $job := .Values.rbacRulesJob }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-rbac-rules
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-rbac-rules
+data:
+  rbac-rules.py: |
+    {{- .Files.Get "files/rbac-rules.py" | nindent 4 }}
+  rules.json: |
+    {{- .Values.rbacRules | toPrettyJson | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fullname }}-rbac-rules
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-rbac-rules
+  annotations:
+    helm.sh/hook: post-install,post-upgrade,post-rollback
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: {{ $job.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app: {{ $fullname }}-rbac-rules
+      annotations:
+        checksum/rules: {{ .Values.rbacRules | toJson | sha256sum }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- if $w.images.imagePullSecrets.enabled }}
+      imagePullSecrets:
+      {{- range $w.images.imagePullSecrets.secret }}
+        - name: {{ . }}
+      {{- end }}
+      {{- end }}
+      containers:
+        - name: rbac-rules
+          image: "{{ $w.images.repository }}:{{ $w.images.tag }}"
+          imagePullPolicy: {{ $w.images.pullPolicy }}
+          command:
+            - /var/wazuh-manager/framework/python/bin/python3
+            - /opt/rbac-rules/rbac-rules.py
+          env:
+            - name: WAZUH_API_URL
+              value: "https://{{ $fullname }}:55000"
+            # Wazuh 5.0: the API superuser, from the chart's credentials Secret.
+            - name: API_USERNAME
+              value: wazuh
+            - name: API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecret }}
+                  key: WAZUH_MANAGER_API_PASSWORD
+            - name: RULES_FILE
+              value: /opt/rbac-rules/rules.json
+            - name: RULE_PREFIX
+              value: {{ $job.rulePrefix | quote }}
+            - name: TIMEOUT_SECONDS
+              value: {{ $job.timeoutSeconds | quote }}
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml $job.resources | nindent 12 }}
+          volumeMounts:
+            - name: rbac-rules
+              mountPath: /opt/rbac-rules
+              readOnly: true
+      volumes:
+        - name: rbac-rules
+          configMap:
+            name: {{ $fullname }}-rbac-rules
+{{- if $w.master.networkPolicy.enabled }}
+---
+# NetworkPolicies add up: this lets the Job reach the API next to the subchart's own policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-rbac-rules
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-rbac-rules
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $fullname }}-manager
+      node-type: master
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 55000
+      from:
+        - podSelector:
+            matchLabels:
+              app: {{ $fullname }}-rbac-rules
+{{- end }}
+{{- end }}

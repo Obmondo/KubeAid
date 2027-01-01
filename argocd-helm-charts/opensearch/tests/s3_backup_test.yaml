@@ -1,0 +1,19 @@
+suite: opensearch snapshots
+templates:
+  - templates/s3-backup-cronjob.yaml
+set:
+  backup.enable: true
+tests:
+  - it: runs the snapshot jobs with KubeAid's curator image
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: ghcr.io/obmondo/opensearch-curator:v1.3.0
+
+  - it: keeps an image that's set
+    set:
+      backup.image: registry.example.com/curator:1
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: registry.example.com/curator:1

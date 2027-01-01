@@ -1,31 +1,34 @@
-# Security Policy
+# Security policy
 
-## Reporting a Vulnerability
+## Report a vulnerability
 
-Please **do not** open a public GitHub issue for security vulnerabilities.
+Please don't open a public issue.
 
-Report it privately via
-[GitHub Security Advisories](https://github.com/Obmondo/KubeAid/security/advisories/new)
-for this repository. A maintainer (see [MAINTAINERS.md](MAINTAINERS.md)) will
-acknowledge the report, work with you to understand and validate the impact,
-and coordinate a fix and disclosure timeline before any public advisory goes
-out.
+Report it through [GitHub Security Advisories](https://github.com/Obmondo/KubeAid/security/advisories/new), or by email
+to [info@obmondo.com](mailto:info@obmondo.com). Include:
 
-If you'd rather not use GitHub, you can also report security issues directly
-to [info@obmondo.com](mailto:info@obmondo.com).
+- the chart or file, and the KubeAid release
+- what an attacker can do, and what they need for it
+- the steps or values that show the problem
 
-## Supported Versions
+A [maintainer](MAINTAINERS.md) confirms that we have it, works out the impact with you, and agrees with you on the fix
+and on when to publish it.
 
-KubeAid delivers updates on the `master` branch — clusters are kept current by
-pulling the latest state into your mirror; there are no long-term-support
-branches. Security fixes for the charts and defaults land on `master` as part
-of the regular update cycle — please update your mirror before reporting an
-issue that may already be fixed.
+## What it covers
 
-## Scope
+This policy covers what is written in this repository: the wrapper charts in `argocd-helm-charts/`, their default
+values and templates, the monitoring build and the scripts.
 
-This policy covers the contents of this repository: the Helm chart wrappers in
-`argocd-helm-charts/`, their default values, and the Jsonnet-based monitoring
-configuration. Vulnerabilities in the upstream applications packaged by these
-charts should be reported to those projects directly — though we track their
-releases and ship updated chart versions as part of the regular update cycle.
+Report a vulnerability in an upstream application or chart to that project. If KubeAid still ships the vulnerable
+version after a fix is out, open a normal issue or pull request here.
+
+For ClusterAid, use [its own policy](https://github.com/Obmondo/ClusterAid/blob/main/SECURITY.md).
+
+## Supported versions
+
+Security fixes go to `master` and reach clusters with the next [release](https://github.com/Obmondo/KubeAid/releases).
+There are no long-term support branches, so older releases don't get them. Before you report a problem, check that it
+still exists on `master`.
+
+To move a cluster to a new release, see
+[Update the KubeAid release of a cluster](./docs/operations/update-kubeaid-argocd-apps.md).

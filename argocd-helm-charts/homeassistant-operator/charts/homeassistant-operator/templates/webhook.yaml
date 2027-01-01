@@ -67,6 +67,134 @@ metadata:
     cert-manager.io/inject-ca-from: {{ printf "%s/%s" $ns $certName }}
   {{- end }}
 webhooks:
+  # This boundary is deliberately independent of webhook.failurePolicy: a
+  # skipped validation would let any Pod creator mount the worker key.
+  - name: vmigrationisolationpods.ha.homeassistant.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchConditions:
+      - name: references-migration-credentials
+        expression: >-
+          (has(object.spec.imagePullSecrets) && object.spec.imagePullSecrets.exists(s, s.name.startsWith('migration-proxy-'))) ||
+          (has(object.spec.volumes) && object.spec.volumes.exists(v,
+            (has(v.secret) && v.secret.secretName.startsWith('migration-proxy-')) ||
+            (has(v.projected) && has(v.projected.sources) && v.projected.sources.exists(s, has(s.secret) && s.secret.name.startsWith('migration-proxy-'))))) ||
+          object.spec.containers.exists(c,
+            (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name.startsWith('migration-proxy-'))) ||
+            (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name.startsWith('migration-proxy-')))) ||
+          (has(object.spec.initContainers) && object.spec.initContainers.exists(c,
+            (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name.startsWith('migration-proxy-'))) ||
+            (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name.startsWith('migration-proxy-'))))) ||
+          (has(object.spec.ephemeralContainers) && object.spec.ephemeralContainers.exists(c,
+            (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name.startsWith('migration-proxy-'))) ||
+            (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name.startsWith('migration-proxy-')))))
+    clientConfig:
+      service:
+        name: {{ $svcName }}
+        namespace: {{ $ns }}
+        path: /validate-migration-isolation
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["pods/ephemeralcontainers"]
+  - name: vmigrationisolationcredentials.ha.homeassistant.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchConditions:
+      - name: reserved-credential-name
+        expression: "(request.operation == 'DELETE' ? oldObject.metadata.name : object.metadata.name).startsWith('migration-proxy-')"
+    clientConfig:
+      service:
+        name: {{ $svcName }}
+        namespace: {{ $ns }}
+        path: /validate-migration-isolation
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["secrets", "configmaps"]
+  - name: vmigrationisolationworkloads.ha.homeassistant.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchConditions:
+      - name: references-migration-credentials
+        expression: >-
+          (has(object.spec.template.spec.imagePullSecrets) && object.spec.template.spec.imagePullSecrets.exists(s, s.name.startsWith('migration-proxy-'))) ||
+          (has(object.spec.template.spec.volumes) && object.spec.template.spec.volumes.exists(v,
+            (has(v.secret) && v.secret.secretName.startsWith('migration-proxy-')) ||
+            (has(v.projected) && has(v.projected.sources) && v.projected.sources.exists(s, has(s.secret) && s.secret.name.startsWith('migration-proxy-'))))) ||
+          object.spec.template.spec.containers.exists(c,
+            (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name.startsWith('migration-proxy-'))) ||
+            (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name.startsWith('migration-proxy-')))) ||
+          (has(object.spec.template.spec.initContainers) && object.spec.template.spec.initContainers.exists(c,
+            (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name.startsWith('migration-proxy-'))) ||
+            (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name.startsWith('migration-proxy-'))))) ||
+          (has(object.spec.template.spec.ephemeralContainers) && object.spec.template.spec.ephemeralContainers.exists(c,
+            (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name.startsWith('migration-proxy-'))) ||
+            (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name.startsWith('migration-proxy-')))))
+    clientConfig:
+      service:
+        name: {{ $svcName }}
+        namespace: {{ $ns }}
+        path: /validate-migration-isolation
+    rules:
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["jobs"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["statefulsets"]
+  - name: vhomeassistantmigration-v1alpha1.kb.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    clientConfig:
+      service:
+        name: {{ $svcName }}
+        namespace: {{ $ns }}
+        path: /validate-ha-homeassistant-io-v1alpha1-homeassistantmigration
+    rules:
+      - apiGroups: ["ha.homeassistant.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["homeassistantmigrations"]
+  # Execution history is controller-owned. This webhook must remain fail-closed
+  # independently of the general CR validation failure policy.
+  - name: vmigrationexecution.ha.homeassistant.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    matchConditions:
+      - name: migration-history-or-evidence
+        expression: >-
+          request.resource.resource != 'configmaps' ||
+          (object != null && has(object.metadata.labels) && 'ha.homeassistant.io/migration-uid' in object.metadata.labels) ||
+          (oldObject != null && has(oldObject.metadata.labels) && 'ha.homeassistant.io/migration-uid' in oldObject.metadata.labels)
+    clientConfig:
+      service:
+        name: {{ $svcName }}
+        namespace: {{ $ns }}
+        path: /validate-migration-execution
+    rules:
+      - apiGroups: ["ha.homeassistant.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["UPDATE"]
+        resources: ["homeassistantmigrations", "homeassistantmigrations/status"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["configmaps"]
   - name: vhomeassistant-v1.kb.io
     admissionReviewVersions: ["v1"]
     sideEffects: None

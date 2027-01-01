@@ -1,26 +1,17 @@
-# Azure Workload Identity Webhook
+# Azure workload identity webhook
 
-Wrapper chart for the upstream [`workload-identity-webhook`](https://azure.github.io/azure-workload-identity/charts)
-chart (pinned to `1.6.0`, appVersion `v1.6.0`), the mutating admission webhook that projects an Azure AD federated
-token into pods annotated for [Azure Workload Identity](https://azure.github.io/azure-workload-identity/docs/),
-letting them authenticate to Azure APIs without stored credentials.
+[Azure workload identity](https://azure.github.io/azure-workload-identity/docs/) lets pods log in to Azure without a
+stored password. This webhook adds the token and the environment variables for it to pods with the label
+`azure.workload.identity/use: "true"`.
 
-## Why it's in KubeAid
+ClusterAid installs it on self-managed Azure clusters, in the namespace `azure-workload-identity-system`, and writes the
+tenant ID. Crossplane creates the managed identities and the OIDC issuer, see
+[Azure composite APIs](../crossplane-compositions/README.md#azure-composite-apis). AKS has workload identity built in, so
+don't install it there.
 
-Rendered for **self-managed (CAPZ) Azure clusters** (`AzureSpecificNonSecretTemplateNames`), where it's part of
-the self-managed workload-identity machinery alongside Crossplane, the storage-account OIDC provider, and
-user-assigned managed identities (UAMIs). **AKS** clusters skip it — `AzureAKSSpecificNonSecretTemplateNames` is
-empty because AKS provides workload identity natively via its own OIDC issuer.
+If you install it yourself, set the tenant ID. The chart doesn't render without it:
 
-## Key values / KubeAid-specific configuration
-
-Upstream values live under the `workload-identity-webhook:` key.
-
-- `azureTenantID` is set by `kubeaid-cli` from the cluster's Azure config (`.AzureConfig.TenantID`) — required so
-  the webhook can validate/exchange tokens against the right AAD tenant.
-
-## Docs links
-
-- Upstream chart & docs: <https://azure.github.io/azure-workload-identity/docs/>
-- Upstream project: <https://github.com/Azure/azure-workload-identity>
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+```yaml
+workload-identity-webhook:
+  azureTenantID: <tenant-id>
+```

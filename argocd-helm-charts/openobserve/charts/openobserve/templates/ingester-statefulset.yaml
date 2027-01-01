@@ -39,13 +39,15 @@ spec:
         {{- with include "openobserve.secretChecksumAnnotation" . }}
         {{- . | nindent 8 }}
         {{- end }}
-        {{- with .Values.auth.O2_AI_INTERNAL_SECRET }}
+        {{- with include "openobserve.aiInternalSecret" . }}
         checksum/o2-ai-internal-secret: {{ printf "%s-%s" $.Release.Name . | sha256sum }}
         {{- end }}
         {{- if and .Values.enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY (not .Values.externalSecret.enabled) }}
         checksum/master-encryption-key: {{ printf "%s-%s" $.Release.Name .Values.enterprise.parameters.ZO_MASTER_ENCRYPTION_KEY | sha256sum }}
         {{- end }}
+        {{- if not ($.Values.reportServerSecret).existingSecret }}
         checksum/report-server-secret: {{ printf "%s-%s" $.Release.Name (include "openobserve.reportServerSecret" $) | sha256sum }}
+        {{- end }}
       labels:
         {{- include "openobserve.selectorLabels" . | nindent 8 }}
         role: ingester
@@ -58,11 +60,13 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "openobserve.serviceAccountName" . }}
-      {{- /* The preStop drain hook (autoscaling.ingester.enabled) polls for up to ~16 minutes.
+      {{- /* The preStop drain hook polls for up to ~16 minutes. It runs with HPA autoscaling
+             (autoscaling.ingester.enabled) or on its own (ingester.drainOnShutdown.enabled).
              Without a pod-level grace period Kubernetes kills the pod after 30s. */}}
+      {{- $ingesterDrain := or .Values.autoscaling.ingester.enabled (dig "drainOnShutdown" "enabled" false .Values.ingester) }}
       {{- if .Values.ingester.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ .Values.ingester.terminationGracePeriodSeconds }}
-      {{- else if .Values.autoscaling.ingester.enabled }}
+      {{- else if $ingesterDrain }}
       terminationGracePeriodSeconds: 1200
       {{- end }}
       securityContext:
@@ -144,7 +148,7 @@ spec:
             successThreshold: {{ .Values.probes.ingester.config.startupProbe.successThreshold | default 1 }}
             failureThreshold: {{ .Values.probes.ingester.config.startupProbe.failureThreshold | default 3 }}
           {{- end }}
-          {{- if .Values.autoscaling.ingester.enabled }}
+          {{- if $ingesterDrain }}
           lifecycle:
             preStop:
               exec:

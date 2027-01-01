@@ -1,80 +1,73 @@
-# Operations, Maintenance & Disaster Recovery
+# Keycloak backup, restore and troubleshooting
 
-This document covers upgrading Keycloak, disaster recovery procedures (realm exports/imports), database migrations (Zalando to CNPG Postgres), troubleshooting, and helpful references.
+To upgrade, see [Upgrade Keycloak](keycloak.md).
 
----
+## Disaster recovery
 
-## Table of Contents
-- [Disaster Recovery](#disaster-recovery)
-- [Migrating Keycloak from Zalando to CNPG](#migrating-keycloak-from-zalando-to-cnpg)
-- [Troubleshooting](#troubleshooting)
-- [Good Reads & References](#good-reads--references)
+Everything that Keycloak knows is in its PostgreSQL database: realms, users, passwords, clients and keys. The backup of
+that database is the only full backup. Set it up as in the [README](../README.md#configuration), and restore it with the
+steps for CloudNativePG:
 
----
+- [from a physical backup](../../cloudnative-pg/readme.md#restore-a-physical-backup), up to a point in time
+- [from a dump](../../cloudnative-pg/readme.md#restore-a-logical-backup)
 
-## Disaster Recovery
+> [!CAUTION]
+> Don't delete the Argo CD application to "reset" Keycloak. Argo CD then also deletes the PostgreSQL Cluster, and
+> CloudNativePG deletes its volumes with it.
 
-Keycloak recovery and reconfiguration can be done by exporting and importing realm settings:
+### Copy the settings of a realm
 
-### Manual Realm Export / Import via Web UI
-* Log in to Keycloak as admin
-* Go to `https://<keycloak-url>/auth/admin/master/console/#/realms/master/partial-export`
-* Toggle `Export groups and roles` -> **ON**
-* Toggle `clients` -> **ON**
-* Click **Export**
+A partial export is useful to compare settings or to copy them to another realm. It has no users, and secrets are
+masked, so it's no backup.
 
-This downloads the realm configuration as a `.json` file, which can later be imported via `https://<keycloak-url>/auth/admin/master/console/#/realms/master/partial-import`.
-
-### Recovery via ArgoCD
-Alternatively, deleting the Keycloak application in ArgoCD UI will retain the PVC/PV. When re-syncing the root app and Keycloak next, it attaches to the existing PVC/PV and restores state to the previous checkpoint.
-
----
+1. Choose the realm, and go to **Realm settings > Action > Partial export**.
+2. Turn on **Include groups and roles** and **Include clients**, and click **Export**.
+3. To import, go to **Realm settings > Action > Partial import** in the other realm.
+4. Set the client secrets again.
 
 ## Migrating Keycloak from Zalando to CNPG
 
-Keycloak stores operational state in a PostgreSQL database. Backing up and restoring the `keycloak` database transfers all state to CloudNativePG (CNPG).
+Older clusters have Keycloak's database in the Zalando operator. The steps to move it are in
+[Migrating PostgreSQL from the Zalando operator to CloudNativePG](../../cloudnative-pg/zalando-to-cnpg-migration.md).
+For Keycloak, use these names:
 
-> **⚠️ WARNING:** This migration requires scheduled service downtime. Ensure back-ups are created before proceeding.
+| | Name |
+| --- | --- |
+| Namespace | `keycloakx` |
+| Application to stop | StatefulSet `keycloakx` |
+| Database and owner | `keycloak` |
+| New cluster | `keycloak-pgsql` |
+| New address | `keycloak-pgsql-rw` |
 
-### Migration Procedure:
-1. Point the Keycloak Helm chart to a feature branch or tag enabling the CNPG cluster resource in ArgoCD. Disable Zalando PGSQL in `values.yaml`.
-2. Sync the `kind: Cluster` resource from ArgoCD UI (creates a clean CNPG database instance).
-3. Do **not** sync the Keycloak StatefulSet yet.
-4. Shell into the existing Zalando PGSQL pod and dump the `keycloak` database:
-    ```sh
-    pg_dump -d keycloak -U keycloak -f keycloak_db.dump
-    ```
-5. Copy `keycloak_db.dump` from Zalando pod to local machine.
-6. Copy `keycloak_db.dump` from local machine to destination CNPG pod.
-7. Shell into the CNPG pod and restore the database dump:
-    ```sh
-    psql -d keycloak < keycloak_db.dump
-    ```
-8. Sync the Keycloak StatefulSet from ArgoCD UI and monitor database migrations.
-9. Verify Keycloak becomes healthy on the new CNPG database cluster.
-
----
+Nobody can log in during the move, so plan a service window. Create the new cluster and copy the data before you sync
+the `keycloakx` StatefulSet. If Keycloak starts on the empty database, it creates new tables there and the import fails.
 
 ## Troubleshooting
 
-### Resetting OIDC Cache & Cluster Role Bindings
-If experiencing authentication state or token errors:
+### Nobody can log in as administrator
 
-```bash
-# Clear local OIDC token cache
-rm -rf ~/.kube/cache/oidc-login
+Another administrator in the `master` realm can set a new password. If there is none, Keycloak can create a temporary
+one with `kc.sh bootstrap-admin user`. All Keycloak pods must be stopped for that. Follow
+[Keycloak's guide](https://www.keycloak.org/server/bootstrap-admin-recovery). Changing the Secret `keycloak-admin`
+doesn't help, because it's only read on the first start.
 
-# Remove existing clusterrolebinding and recreate via setup steps
-kubectl delete clusterrolebinding <your-username>-oidc-cluster-admin
+### `kubectl` keeps using an old token
+
+After a change to groups or roles, delete the cached token and log in again:
+
+```sh
+kubectl oidc-login clean
 ```
 
----
+Older versions of the plugin don't have this command. Delete the directory instead:
 
-## Good Reads & References
+```sh
+rm -rf ~/.kube/cache/oidc-login
+```
 
-* [GitHub as Identity Provider in Keycloak](https://medium.com/keycloak/github-as-identity-provider-in-keyclaok-dca95a9d80ca)
-* [Keycloak Identity Brokering Video Tutorial](https://www.youtube.com/watch?v=duawSV69LDI)
-* [Keycloak as Identity Broker and Identity Provider](https://medium.com/keycloak/keycloak-as-an-identity-broker-an-identity-provider-af1b150ea94)
-* [PostgreSQL Backup & Restore Documentation](https://www.postgresql.org/docs/current/backup-dump.html#BACKUP-DUMP-RESTORE)
-* [Keycloak-to-Keycloak Identity Brokering Walkthrough](keycloak-to-keycloak-idp.md)
-* [Keycloak Upgrade Guide](keycloak.md)
+If access is still denied, compare the name in the binding with the one the API server sees:
+
+```sh
+kubectl auth whoami
+kubectl get clusterrolebindings -o wide | grep <name>
+```

@@ -95,3 +95,23 @@ concatenation.
 {{- define "homeassistant-operator.validatingWebhookConfigurationName" -}}
 {{- printf "%s-validating-webhook-configuration" (include "homeassistant-operator.fullname" .) }}
 {{- end }}
+
+{{- define "homeassistant-operator.metricsServiceName" -}}
+{{- printf "%s-metrics-service" (include "homeassistant-operator.fullname" . | trunc 47 | trimSuffix "-") }}
+{{- end }}
+
+{{- define "homeassistant-operator.metricsCertSecretName" -}}
+{{- if .Values.metrics.tls.secretName }}
+{{- .Values.metrics.tls.secretName }}
+{{- else }}
+{{- printf "%s-metrics-server-cert" (include "homeassistant-operator.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{- define "homeassistant-operator.metricsCertificateName" -}}
+{{- printf "%s-metrics-serving-cert" (include "homeassistant-operator.fullname" .) }}
+{{- end }}
+
+{{- define "homeassistant-operator.metricsIssuerName" -}}
+{{- printf "%s-metrics-selfsigned-issuer" (include "homeassistant-operator.fullname" .) }}
+{{- end }}

@@ -1,52 +1,53 @@
 # Cluster API Operator
 
-The [Cluster API Operator](https://github.com/kubernetes-sigs/cluster-api-operator) manages the lifecycle of
-Cluster API (CAPI) providers declaratively: instead of running `clusterctl init` by hand, you declare
-`CoreProvider` / `BootstrapProvider` / `ControlPlaneProvider` / `InfrastructureProvider` custom resources and the
-operator installs and upgrades the matching CAPI controllers.
+The [Cluster API Operator](https://github.com/kubernetes-sigs/cluster-api-operator) installs and upgrades the
+controllers of [Cluster API](https://cluster-api.sigs.k8s.io/). You declare a provider as a Kubernetes resource instead
+of running `clusterctl init`.
 
-This is a KubeAid wrapper around the upstream
-[cluster-api-operator chart](https://github.com/kubernetes-sigs/cluster-api-operator/tree/main/hack/charts)
-(version 0.30.1).
+This chart installs the Cluster API core, the kubeadm bootstrap provider and the kubeadm control-plane provider. The
+infrastructure provider for your cloud, and the cluster itself, come from [`capi-cluster`](../capi-cluster/README.md).
 
-## Why it's in KubeAid
+## Install
 
-KubeAid provisions clusters through Cluster API. On the management cluster, `kubeaid-cli` deploys this chart as
-the `cluster-api-operator` Argo CD app and syncs it before the [`capi-cluster`](../capi-cluster) app — it installs
-the CAPI machinery (core, kubeadm bootstrap and kubeadm control-plane providers) that `capi-cluster`'s Cluster and
-Machine resources are reconciled by.
+ClusterAid installs this chart on every cluster it creates with Cluster API, before `capi-cluster`. It writes the
+namespace of the three providers, and `configSecret: cloud-credentials` on clouds that need a static credential. Azure
+uses workload identity and BYOH has no cloud API, so they don't get one.
 
-## Key values / KubeAid-specific configuration
+[cert-manager](../cert-manager/README.md) must run first. It issues the certificate of the operator's webhook.
 
-Upstream values go under the `cluster-api-operator:` key. The wrapper pins:
+If you install it yourself, deploy it to the same namespace as `capi-cluster`, with `CreateNamespace=true` in the
+Application. The providers have `createNamespace: false`.
+
+- [Credentials for AWS](./docs/aws.md)
+- [Credentials for Hetzner](./docs/hetzner.md)
+
+## Configuration
+
+Upstream values go under `cluster-api-operator:`. Set the same namespace on all three providers:
 
 ```yaml
 cluster-api-operator:
   core:
     cluster-api:
-      version: v1.13.8
+      namespace: capi-cluster
   bootstrap:
     kubeadm:
-      version: v1.13.8
+      namespace: capi-cluster
   controlPlane:
     kubeadm:
-      version: v1.13.8
+      namespace: capi-cluster
+  configSecret:
+    name: cloud-credentials
+    namespace: capi-cluster
 ```
 
-All three set `createNamespace: false` — the namespace is created by the Argo CD Application
-(`CreateNamespace=true`), not by the operator.
+The provider versions are pinned in [`values.yaml`](./values.yaml). Keep the three equal, and read the
+[version table](../capi-cluster/README.md#versions) before you change them.
 
-`kubeaid-cli` overlays per-cluster values from your kubeaid-config repo
-(`argocd-apps/values-cluster-api-operator.yaml`): it sets each provider's `namespace` to the cluster's
-`capi-cluster-<...>` namespace and, on providers that use static credentials (i.e. not Azure Workload Identity),
-points `configSecret` at the `cloud-credentials` Secret there.
+## Check it works
 
-Infrastructure providers (Hetzner, AWS, Azure, ...) are not listed here; they are brought in per cluster via the
-[`capi-cluster`](../capi-cluster) chart and its provider subcharts.
+```sh
+kubectl get coreproviders,bootstrapproviders,controlplaneproviders,infrastructureproviders -A
+```
 
-## Docs links
-
-- Provider-specific setup notes in this chart: [docs/aws.md](./docs/aws.md), [docs/hetzner.md](./docs/hetzner.md)
-- Example Argo CD Application: [examples/argocd-application.yaml](./examples/argocd-application.yaml)
-- Upstream: <https://github.com/kubernetes-sigs/cluster-api-operator>
-- Cluster API book: <https://cluster-api.sigs.k8s.io/>
+Every provider should be `READY`.

@@ -63,6 +63,13 @@ spec:
                 description: AWS contains additional options for AWS applications.
                 nullable: true
                 properties:
+                  account_id:
+                    description: account_id is the AWS account ID that this app belongs
+                      to. It is used to resolve account-relative AWS role ARNs (eg
+                      "role/DatabaseAdmin") in a role's aws_role_arns into absolute
+                      ARNs scoped to this app's account.  If unset, the aws_account_id
+                      label on the app will be used instead.
+                    type: string
                   external_id:
                     description: ExternalID is the AWS External ID used when assuming
                       roles in this app.
@@ -318,6 +325,15 @@ spec:
                           discovering it from the MCP server, and do not check its
                           issuer against the URL.
                         type: string
+                      authorization_params:
+                        additionalProperties:
+                          type: string
+                        description: AuthorizationParams are extra query parameters
+                          clients add to the authorization request, for providers
+                          that need more than the standard ones, such as access_type=offline
+                          to get a refresh token.
+                        nullable: true
+                        type: object
                       callback_port:
                         description: CallbackPort is the local port of the OAuth callback
                           registered with the OAuth provider. Mutually exclusive with

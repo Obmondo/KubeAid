@@ -10,9 +10,9 @@ This chart deploys an OpenTelemetry Collector stack (agent DaemonSet + gateway S
 │  • Pod/container logs     (filelog receiver)        │
 │  • Node host metrics      (hostmetrics receiver)    │
 │  • Pod/container metrics  (kubeletstats receiver)   │
-└──────────────────────────┬──────────────────────────┘
-                           │ OTLP
-┌──────────────────────────▼──────────────────────────┐
+└─────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────┐
 │  Gateway StatefulSet (1 replica)                    │
 │  • Kubernetes events       (k8sobjects/events)      │
 │  • Kubernetes object state (k8sobjects/*)           │
@@ -27,13 +27,17 @@ This chart deploys an OpenTelemetry Collector stack (agent DaemonSet + gateway S
 │    └─ prometheus-autodiscovery (annotated pods)     │
 │  • Distributed traces      (otlp receiver)          │
 │  • Service graph: built by OpenObserve from traces  │
-└──────────────────────────┬──────────────────────────┘
-                           │ OTLP HTTP
-              ┌────────────▼────────────┐
+└─────────────────────────────────────────────────────┘
+
+     Agents and gateway each send OTLP HTTP to
+              ┌─────────────────────────┐
               │   OpenObserve Cloud     │
               │   api.openobserve.ai    │
               └─────────────────────────┘
 ```
+
+The agents can send their metrics through the gateway instead: see
+[Agent metrics through the gateway](../README.md#agent-metrics-through-the-gateway).
 
 ## OpenObserve Streams
 

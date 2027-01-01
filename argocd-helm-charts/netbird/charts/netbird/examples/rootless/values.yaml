@@ -1,0 +1,22 @@
+# Runs every component under the restricted Pod Security Standard.
+# Layer this file over your own values:
+#   helm upgrade --install netbird ./charts/netbird -f my-values.yaml -f ./charts/netbird/examples/rootless/values.yaml
+dashboard:
+  # Uses the image tag's -rootless variant, which runs as 10001:0 on 8080.
+  rootless: true
+
+backend:
+  split:
+    management:
+      rootless: true
+    signal:
+      rootless: true
+    relay:
+      rootless: true
+
+# The enterprise flow services; read only with edition: enterprise.
+enterprise:
+  flowReceiver:
+    rootless: true
+  flowEnricher:
+    rootless: true

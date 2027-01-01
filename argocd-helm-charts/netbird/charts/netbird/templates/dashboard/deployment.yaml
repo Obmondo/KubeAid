@@ -1,0 +1,92 @@
+{{- if .Values.dashboard.enabled }}
+{{- $values := .Values.dashboard -}}
+{{- $name := include "netbird.componentName" (dict "root" . "component" "dashboard") -}}
+{{- $port := include "netbird.containerPort" (dict "root" . "values" $values "rootlessPort" 8080) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "dashboard") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "dashboard") | nindent 4 }}
+  {{- with $values.deployment.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "netbird.selectorLabels" (dict "root" . "component" "dashboard") | nindent 6 }}
+  template:
+    metadata:
+      {{- with $values.pod.annotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "netbird.selectorLabels" (dict "root" . "component" "dashboard") | nindent 8 }}
+    spec:
+      {{- with $values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "netbird.serviceAccountName" (dict "root" . "component" "dashboard" "values" $values) }}
+      automountServiceAccountToken: {{ $values.serviceAccount.automountServiceAccountToken | default false }}
+      securityContext:
+        {{- include "netbird.securityContext" (dict "root" . "rootless" $values.rootless "kind" "pod" "securityContext" $values.pod.securityContext) | nindent 8 }}
+      containers:
+        - name: dashboard
+          image: {{ include "netbird.image" (dict "root" . "component" "dashboard" "image" $values.image "tagSuffix" (ternary "-rootless" "" (and (eq $values.rootless true) (not (include "netbird.certifiedImages" .))))) | quote }}
+          imagePullPolicy: {{ $values.image.pullPolicy }}
+          {{- with $values.container.cmd.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $values.container.cmd.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "netbird.securityContext" (dict "root" . "rootless" $values.rootless "kind" "container" "securityContext" $values.container.securityContext) | nindent 12 }}
+          env:
+            {{- include "netbird.dashboardEnv" . | nindent 12 }}
+          {{- with $values.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+              protocol: TCP
+          {{- with $values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          {{- with $values.volumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $values.volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

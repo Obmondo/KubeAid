@@ -1,298 +1,342 @@
-# Postgres-operator
+# Postgres operator (Zalando)
 
-[Zalando's postgres-operator](https://github.com/zalando/postgres-operator) manages Postgres instances, including
-high-availability setups with master and multiple replicas, automatic failover, and backups of data to offsite
-storage.
+[Zalando's postgres-operator](https://github.com/zalando/postgres-operator) runs PostgreSQL clusters with failover and
+backups. KubeAid keeps it for clusters that already use it. For a new database, use
+[`cloudnative-pg`](../cloudnative-pg/readme.md), which is what ClusterAid uses for its own databases.
 
-## Why it's in KubeAid, and the relationship with cloudnative-pg
+To move a database over, follow [From Zalando to CloudNativePG](../cloudnative-pg/zalando-to-cnpg-migration.md).
 
-KubeAid also ships a [`cloudnative-pg`](../cloudnative-pg/readme.md) chart (CNPG). New clusters provisioned by
-`kubeaid-cli` deploy `cloudnative-pg`, not `postgres-operator` — there is no `kubeaid-cli` template for
-`postgres-operator`. This chart exists for clusters and application charts (e.g. keycloakx) that were provisioned
-before that switch, or that haven't migrated yet. See
-[Migrating Zalando PGSQL to CNPG Postgres](../keycloakx/doc/operations-maintenance.md#migrating-keycloak-from-zalando-to-cnpg)
-for a worked migration example, and [CNPG backup and restore](../cloudnative-pg/readme.md#backup-and-recovery) for
-the CNPG-side equivalent of the backup/restore procedures below.
+## Configuration
 
-Example [postgres-cluster](./examples/postgres-cluster.yaml)
+A database cluster is a `postgresql` resource, see [this example](./examples/postgres-cluster.yaml). Operator values go
+under the key `postgres-operator`. There is an [example for AWS](./examples/aws.yaml) with an IAM role, a WAL bucket and
+load balancers.
 
-### how to setup a postgresql cluster instance on diff providers
+`networkpolicies: true` adds Calico policies that close the operator's namespace. They need that namespace in the
+top-level value `namespace`. Leave them off on a cluster with Cilium.
 
-* [AWS](./examples/aws.yaml)
-* Setup the values files for baremetal server
-  NOTE: currently its not possible to setup the secret directly in postgres operator which will pass
-  the env variable to backup pods. [More info](https://github.com/zalando/postgres-operator/pull/2097)
-  * [Physical](./examples/baremetal.yaml)
-  * Create the secret for accessing self-hosted s3
+### WAL archive to your own S3 storage
 
-  ```sh
-  kubectl create secret generic $postgres-cluster-name-postgres-pod-env -n $namspace-where-is-your-postgres-cluster-deployed --dry-run=client --from-literal=AWS_SECRET_ACCESS_KEY=boolol -o yaml | kubeseal --controller-namespace system --controller-name sealed-secrets -o yaml > /path/to/sealed-secret/dir/$postgres-cluster-postgres-pod-env.yaml
-  ```
+1. Create the bucket and an access key for it.
 
-  * Setup the s3 profile
+2. Set the bucket in the values. The chart writes them to the ConfigMap `postgres-pod-env`, and
+   `pod_environment_configmap` tells the operator to use it for all clusters:
 
-  ```raw
-  # cat ~/.aws/config
-  [profile obmondo] -> you can give any name to your profile
-  region = us-east-1
-  ```
+   ```yaml
+   s3:
+     endpoint: https://s3.example.com
+     bucket: my-postgres-backups
+     access_key_id: my-access-key
 
-  ```raw
-  # cat ~/.aws/credentials
-  [obmondo]
-  aws_access_key_id = your_key_id
-  aws_secret_access_key = your_secret_key
-  ```
+   postgres-operator:
+     configKubernetes:
+       pod_environment_configmap: <operator-namespace>/postgres-pod-env
+   ```
 
-  ```sh
-  export AWS_PROFILE=obmondo
-  ```
+   The region is always `eu-west-1`. If your storage refuses that, set `AWS_REGION` next to the secret key in step 4.
 
-  * Create the bucket manually (`my-postgres-backups` below is an example name — pick your own per cluster)
+3. Put the secret key in a Secret in the namespace of the database:
 
-  ```sh
-  # aws s3api create-bucket --bucket my-postgres-backups --region eu-west-1 --endpoint-url=https://s3.example.com
-  {
-    "Location": "/my-postgres-backups"
-  }
+   ```sh
+   kubectl create secret generic <cluster>-postgres-pod-env -n <namespace> --dry-run=client \
+     --from-literal=AWS_SECRET_ACCESS_KEY=<secret-key> -o yaml \
+     | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller -o yaml \
+     > <cluster>-postgres-pod-env.yaml
+   ```
 
-  # aws s3api list-buckets --region eu-west-1 --endpoint-url=https://s3.example.com
-  ```
+4. Use it in the `postgresql` resource:
 
-  * Add the secret in the respective values files
+   ```yaml
+   spec:
+     env:
+       - name: AWS_SECRET_ACCESS_KEY
+         valueFrom:
+           secretKeyRef:
+             name: <cluster>-postgres-pod-env
+             key: AWS_SECRET_ACCESS_KEY
+   ```
 
-  ```yaml
-  postgresql:
-    access_secret: keycloakx-pgsql-postgres-pod-env
-  ```
+5. The pods restart. If one doesn't, restart the replica yourself.
 
-  * The postgres cluster pod should be restarted, if not you can safely reboot the secondary node
-
-  ```sh
-  envdir "/run/etc/wal-e.d/env" wal-g backup-list
-  ```
-
-  * To start a manual backup, get a shell access to postgres cluster pod, [more info](https://postgres-operator.readthedocs.io/en/latest/administrator/#wal-archiving-and-physical-basebackups)
-
-  ```sh
-  su - postgres
-  envdir "/run/etc/wal-e.d/env" /scripts/postgres_backup.sh "/home/postgres/pgdata/pgroot/data"
-  ```
-
-## Troubleshooting
-
-* `PersistentVolume is filling up`
-  or
-  `FATAL:  could not write lock file "postmaster.pid": No space left on device`
-
-  * Increase the [volume size](https://postgres-operator.readthedocs.io/en/latest/user/#increase-volume-size)
-
-## Notes
-
-* Depending on the chart, check what database env variables are getting used, and provide those values through the
-consuming chart's `values.yaml` (e.g. `../keycloakx/values.yaml`).
-
-* Create the `postgresql.yaml` file in `templates` directory of the umbrella chart, so postgres-operator will use
-that to manage the instance.
-
-> The `keycloak`/`mattermost-team-edition` chart directories and `templates/postgresql.yaml` examples this section
-> used to link to no longer exist in this repo (charts were renamed/restructured — see `keycloakx` and
-> `mattermost-operator`, neither of which currently ships a `postgresql.yaml` template). Check `keycloakx`'s or
-> `mattermost-operator`'s current chart for whether it still manages its own Postgres instance this way, or has
-> moved to `cloudnative-pg`.
+This makes a base backup each day at 10:02 UTC and keeps the last five.
 
 ## Backup
 
-CronJobs for postgresql logical backup cronjob template can be found [here](./examples/backup-template/postgresql-logical-backup.yaml).
+### WAL archive
 
-## Restore Postgres DB using pg dump
+Run these in the database pod. The first lists the base backups, the second makes one now:
 
-1. change the DELETE to RETAIN on pv (find pv from the respective pvc)
-2. Delete the claim reference from the above pv
-3. run a test pod
+```sh
+su - postgres
+envdir "/run/etc/wal-e.d/env" wal-g backup-list
+envdir "/run/etc/wal-e.d/env" /scripts/postgres_backup.sh "/home/postgres/pgdata/pgroot/data"
+```
 
-    ```yaml
-    apiVersion: v1
-    kind: Pod
-    metadata:
-      name: ubuntu
-    spec:
-      containers:
-      - name: jammy
-        image: docker.io/ubuntu:jammy
-        command: ["/bin/sleep", "7d"]
-        imagePullPolicy: IfNotPresent
-        env:
-        volumeMounts:
-          - mountPath: /var/tmp
-            name: pgdata
-      restartPolicy: Always
-      volumes:
-        - name: pgdata
-          persistentVolumeClaim:
-            claimName: pgdata-mattermost-pgsql-1
-    ```
+### Logical backup
 
-4. Copy date from mountpath to your local system
+The operator can make a dump of all databases with `pg_dumpall` for clusters with `enableLogicalBackup: true`, see the
+[operator docs](https://postgres-operator.readthedocs.io/en/latest/administrator/#logical-backups). Set the bucket
+first, the default is only a placeholder:
 
-    ```shell
-    # Here the test pod ubuntu is running in mattermost namespace
-    kubectl cp mattermost/ubuntu:/var/tmp/pgroot .
-    ```
+```yaml
+postgres-operator:
+  configLogicalBackup:
+    logical_backup_s3_bucket: my-postgres-backups
+    logical_backup_s3_endpoint: https://s3.example.com
+    logical_backup_s3_region: eu-west-1
+    logical_backup_cronjob_environment_secret: <secret>   # AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+```
 
-5. change the postgresql.conf (on your local system, wherever you have copied)
-    and change the lines as below.
-
-    ```text
-
-    #extwlist.custom_path
-    #extwlist.extensions
-
-    shared_preload_libraries = 'pg_stat_statements'
-
-    hba_file = '/var/lib/postgresql/data/pg_hba.conf'
-    ident_file = '/var/lib/postgresql/data/pg_ident.conf'
-    #recovery_target = ''
-    #recovery_target_lsn = ''
-    #recovery_target_name = ''
-    #recovery_target_time = ''
-    #recovery_target_timeline = 'latest'
-    #recovery_target_xid = ''
-    #restore_command = 'envdir "/run/etc/wal-e.d/env" timeout "0" /scripts/restore_command.sh "%f" "%p"'
-    ```
-
-6. Generate a dummy cert and copy it into the `/pgroot/data`
-
-    ```shell
-    # command to generate a dummy cert
-    openssl req -new -newkey rsa:2048 -sha256 -days 365 -nodes -x509 -keyout server.key -out server.crt
-    ```
-
-7. Run the postgresql docker image with the data copied from the pv
-
-    ```shell
-    docker run  -d --name=postgres -e POSTGRES_PASSWORD=mysecret -e PGDATA=/var/lib/postgresql/data -e POSTGRES_USER=postgres  -v /home/ashish/playground/mattermost-01/pgroot/data:/var/lib/postgresql/data postgres:12 -c ssl=on -c ssl_cert_file=/var/lib/postgresql/data/server.crt -c ssl_key_file=/var/lib/postgresql/data/server.key
-    ```
-
-    Upon successful start of the postgresql docker container, export the data from the container
-    and import it into a new postgres-operator instance.
-
-    ```shell
-    # This will export the data from the docker container
-    docker exec -it postgres pg_dump -c -U mattermost > backup.sql
-
-    # This would copy the backup.sql to the mattermost-pgsql-0 instance
-    kubectl cp backup.sql mattermost/mattermost-pgsql-0:/home/postgres/pgdata
-    ```
-
-8. Drop the existing DB from the psql instance and import the data from the `backup.sql`
-    Make sure mattermost-teams pods is not running otherwise it will not allow you to remove the db
-    from the psql instance.
-
-    ```shell
-    kubectl exec -n mattermost -it mattermost-pgsql-0 -- su postgres
-    psql -d mattermost < backup.sql
-    ```
-
-## Restore Postgres DB using WALG from s3
-
-1. Get clone time stamp run the command `cat postres.yaml.matter | kubectl apply -n mattermost -f -`
-  on the yaml file below (cluster name `keycloakx-pgsql` and bucket `kcm-postgres-backups` below are examples —
-  substitute your own)
-
-  ```yaml
-  # Here we are restoring the keycloakx-pgsql instance
-
-  apiVersion: acid.zalan.do/v1
-  kind: postgresql
-  metadata:
-    name: keycloakx-pgsql
-    labels:
-      velero.io/exclude-from-backup: "true"
-  spec:
-  env:
-  - name: AWS_SECRET_ACCESS_KEY
-    valueFrom:
-      secretKeyRef:
-        name: keycloakx-pgsql-postgres-pod-env
-        key: AWS_SECRET_ACCESS_KEY
-  - name: CLONE_USE_WALG_RESTORE
-    value: "true"
-  - name: CLONE_AWS_REGION
-    value: eu-west-1
-  - name: CLONE_AWS_ACCESS_KEY_ID
-    value: kcm
-  - name: CLONE_AWS_SECRET_ACCESS_KEY
-    value: xxxxxx123
-  - name: CLONE_METHOD
-    value: CLONE_WITH_WALG
-  - name: CLONE_AWS_ENDPOINT
-    value: https://s3.example.com
-  - name: CLONE_WAL_S3_BUCKET
-    value: kcm-postgres-backups
-  - name: CLONE_WALG_BUCKET_SCOPE_SUFFIX
-  - name: CLONE_TARGET_TIME
-    value: "2023-02-07T10:02:12+00:00"
-  - name: CLONE_SCOPE
-    value: keycloakx-pgsql
-  databases:
-    keycloakx: keycloakx
-  preparedDatabases:
-    keycloakx: {}
-  enableMasterLoadBalancer: false
-  numberOfInstances: 1
-  postgresql:
-    version: "12"
-  teamId: keycloakx
-  users:
-    keycloakx:
-    - superuser
-  clone:
-    cluster: "keycloakx-pgsql"  # Inplace restore when having the same cluster name as the source
-    timestamp: "2023-02-07T10:02:12+00:00"  # timezone required (offset relative to UTC, see RFC 3339 section 5.6)
-  volume:
-    size: 8Gi
-  ```
-
-  Run a fresh postgres cluster and run this on the new postgres instance
-
-  ```shell
-  envdir "/run/etc/wal-e.d/env" wal-g backup-list
-  ```
-
-  Remove the cluster that you have installed and the data will be recovered from the s3 bucket
+There is also a [CronJob template](./examples/backup-template/postgresql-logical-backup.yaml) to copy into a chart. It is
+written for a CloudNativePG cluster of Mattermost, so change the names.
 
 ## Restore logical dump made by postgres-operator
 
-* The automatic logical dumps made by postgres-operator use `pg_dumpall` to generate a dump. This is different
-  from `pg_dump` because it generates a dump of postgres not a single database. It includes postgres permissions,
-  users, all databases, and more items. However when restoring we just need a single database, not the
-    entire state of postgres.
+`pg_dumpall` writes the roles and all databases into one file. You usually want one database out of it.
 
-1. Download and extract a logical dump Ex: timestamp.sql.gz made by postgres-operator from the s3 bucket to local.
-2. Copy this to your database instance in Kubernetes and restore.
+> [!CAUTION]
+> Don't load the whole file into a running cluster. It writes into every database that it finds there, and gives all
+> roles their old passwords. Take out one database as shown here, and stop the app first.
 
-      ```shell
-      kubectl cp mattermost_dump.sql.gz mattermost/mattermost-pgsql-0:/home/postgres/pgdata
-      # Extract the file
-      gzip -d mattermost_dump.sql.gz
-      psql --host=localhost --port=5432 --username=postgres --password --dbname=mattermost < mattermost_dump.sql
-      ```
+1. Download the dump from the bucket. The name is a timestamp, `<timestamp>.sql.gz`.
 
-## Known ArgoCD Drift
+2. Take out the database you need. `grep` lists all of them:
 
-### CustomResourceDefinition caBundle and status
+   ```shell
+   gunzip <timestamp>.sql.gz
+   grep '^-- Database "' <timestamp>.sql
+   sed -n '/^-- Database "mydb" dump$/,/^-- PostgreSQL database dump complete$/p' <timestamp>.sql > mydb.sql
+   ```
 
-Kubernetes automatically populates the `caBundle` field in CRD conversion webhook configurations and updates the `status` subresource. These fields are not managed by the Helm chart and cause permanent `OutOfSync` on `CustomResourceDefinition` resources.
+3. `mydb.sql` creates the database itself. If `mydb` exists, rename it first, so you still have it:
 
-Add `ignoreDifferences` to your ArgoCD Application:
+   ```shell
+   kubectl exec -it -n <namespace> <cluster>-0 -- su postgres -c psql
+   ```
+
+   ```sql
+   ALTER DATABASE mydb RENAME TO mydb_old;
+   ```
+
+4. Load the dump. `kubectl cp` can cut a file short without an error, so compare the checksums first:
+
+   ```shell
+   sha256sum mydb.sql
+   kubectl cp mydb.sql <namespace>/<cluster>-0:/home/postgres/pgdata/mydb.sql
+   kubectl exec -n <namespace> <cluster>-0 -- sha256sum /home/postgres/pgdata/mydb.sql
+   kubectl exec -it -n <namespace> <cluster>-0 -- su postgres -c \
+     'psql -v ON_ERROR_STOP=1 -f /home/postgres/pgdata/mydb.sql'
+   ```
+
+   If `mydb` exists, `psql` stops before it changes anything. The operator creates the databases in `spec.databases`
+   again when they are missing. If that happened, drop the empty `mydb` and load the dump again.
+
+   The roles in the dump must exist. The operator creates the ones in `spec.users`.
+
+5. Check the data, start the app, and delete `mydb.sql` from the pod. Drop `mydb_old` when you no longer need it.
+
+## Restore Postgres DB using WALG from s3
+
+This starts a cluster from the WAL archive, at a point in time that you choose.
+
+> [!CAUTION]
+> For a restore under the same name you have to delete the cluster first. Keep its volume until the restore is checked:
+> set the PV to `Retain`, or restore under another name.
+
+1. List the backups in a running pod, and check that one is older than the time you want:
+
+   ```shell
+   envdir "/run/etc/wal-e.d/env" wal-g backup-list
+   ```
+
+   If the cluster is gone, list the bucket. Every complete backup has a file that ends in `_backup_stop_sentinel.json`,
+   with the time it finished:
+
+   ```shell
+   aws s3 ls --endpoint-url https://s3.example.com \
+     s3://my-postgres-backups/spilo/keycloakx-pgsql/wal/16/basebackups_005/
+   ```
+
+   Don't start an empty cluster under the old name to look. Within a minute it writes its own backup into the same
+   folder, which a restore can then pick, and it overwrites WAL files of the old cluster.
+
+   The path is for a bucket from the `s3` values. If you set the operator's `wal_s3_bucket` instead, the UID of the old
+   `postgresql` resource comes after the cluster name, and the restore needs it as `clone.uid`.
+
+2. Keep the old volumes, then delete the old cluster:
+
+   ```shell
+   kubectl get pvc -n <namespace> | grep keycloakx-pgsql
+   kubectl patch pv <pv-name> -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+   kubectl delete postgresql keycloakx-pgsql -n keycloakx
+   ```
+
+   Check that the PVCs are gone too. If one is left, the new cluster starts with the old data and restores nothing.
+
+3. Create the cluster with a `clone` section. `timestamp` needs a time zone. The `CLONE_` variables are the ones of the
+   source:
+
+   ```yaml
+   apiVersion: acid.zalan.do/v1
+   kind: postgresql
+   metadata:
+     name: keycloakx-pgsql
+     namespace: keycloakx
+     labels:
+       velero.io/exclude-from-backup: "true"
+   spec:
+     teamId: keycloakx
+     numberOfInstances: 1
+     postgresql:
+       version: "16"          # the version of the source
+     volume:
+       size: 8Gi
+     users:
+       keycloakx:
+         - superuser
+     databases:
+       keycloakx: keycloakx
+     enableMasterLoadBalancer: false
+     clone:
+       cluster: keycloakx-pgsql       # the same name as above restores in place
+       timestamp: "2026-02-07T10:02:12+00:00"
+     env:
+       - name: AWS_SECRET_ACCESS_KEY
+         valueFrom:
+           secretKeyRef:
+             name: keycloakx-pgsql-postgres-pod-env
+             key: AWS_SECRET_ACCESS_KEY
+       - name: CLONE_AWS_SECRET_ACCESS_KEY
+         valueFrom:
+           secretKeyRef:
+             name: keycloakx-pgsql-postgres-pod-env
+             key: AWS_SECRET_ACCESS_KEY
+       - name: CLONE_AWS_ACCESS_KEY_ID
+         value: my-access-key
+       - name: CLONE_AWS_ENDPOINT
+         value: https://s3.example.com
+       - name: CLONE_AWS_REGION
+         value: eu-west-1
+       - name: CLONE_METHOD
+         value: CLONE_WITH_WALG
+       - name: CLONE_USE_WALG_RESTORE
+         value: "true"
+       - name: CLONE_SCOPE
+         value: keycloakx-pgsql
+       - name: CLONE_WAL_S3_BUCKET
+         value: my-postgres-backups
+       - name: CLONE_WAL_BUCKET_SCOPE_SUFFIX
+         value: ""
+       - name: CLONE_TARGET_TIME
+         value: "2026-02-07T10:02:12+00:00"
+   ```
+
+4. Follow the restore with `kubectl logs -f keycloakx-pgsql-0 -n keycloakx`, then check the data.
+
+5. Remove `clone` and the `CLONE_` variables from the manifest in Git, and delete the old PVs when you no longer need
+   them.
+
+## Restore Postgres DB from an old volume
+
+Use this if there is no backup, but the volume still exists. It copies the data directory to your machine, starts
+PostgreSQL on the copy, and makes a dump.
+
+1. Keep the volume. Do this before anything else:
+
+   ```shell
+   kubectl patch pv <pv-name> -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+   ```
+
+   If its PVC is gone, the PV is `Released`. Remove the old claim with
+   `kubectl patch pv <pv-name> --type json -p '[{"op":"remove","path":"/spec/claimRef"}]'`, and create a PVC with
+   `volumeName: <pv-name>`.
+
+2. Check that no database pod uses the volume, then mount it in a test pod:
+
+   ```yaml
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: pgdata-copy
+     namespace: mattermost
+   spec:
+     containers:
+       - name: ubuntu
+         image: docker.io/ubuntu:noble
+         command: ["/bin/sleep", "7d"]
+         volumeMounts:
+           - mountPath: /var/tmp
+             name: pgdata
+     volumes:
+       - name: pgdata
+         persistentVolumeClaim:
+           claimName: pgdata-mattermost-pgsql-1
+   ```
+
+3. Copy the data directory to your machine, and work only on this copy:
+
+   ```shell
+   kubectl exec -n mattermost pgdata-copy -- du -sh /var/tmp/pgroot
+   kubectl cp mattermost/pgdata-copy:/var/tmp/pgroot ./pgroot
+   du -sh ./pgroot
+   ```
+
+4. In `pgroot/data/postgresql.conf`, comment out what only exists in the operator's image, and change the paths:
+
+   ```text
+   #extwlist.custom_path
+   #extwlist.extensions
+   shared_preload_libraries = 'pg_stat_statements'
+   hba_file = '/var/lib/postgresql/data/pg_hba.conf'
+   ident_file = '/var/lib/postgresql/data/pg_ident.conf'
+   #recovery_target = ''
+   #recovery_target_lsn = ''
+   #recovery_target_name = ''
+   #recovery_target_time = ''
+   #recovery_target_timeline = 'latest'
+   #recovery_target_xid = ''
+   #restore_command = 'envdir "/run/etc/wal-e.d/env" timeout "0" /scripts/restore_command.sh "%f" "%p"'
+   ```
+
+5. The configuration wants a TLS certificate. Make a temporary one:
+
+   ```shell
+   openssl req -new -newkey rsa:2048 -sha256 -days 365 -nodes -x509 -subj /CN=localhost \
+     -keyout pgroot/data/server.key -out pgroot/data/server.crt
+   sudo chown -R 999:999 pgroot/data
+   sudo chmod 600 pgroot/data/server.key
+   ```
+
+6. Start PostgreSQL with the version in `pgroot/data/PG_VERSION`, and make the dump:
+
+   ```shell
+   docker run -d --name postgres -e POSTGRES_PASSWORD=<password> -e PGDATA=/var/lib/postgresql/data \
+     -v "$PWD/pgroot/data:/var/lib/postgresql/data" postgres:<version> \
+     -c ssl=on -c ssl_cert_file=/var/lib/postgresql/data/server.crt \
+     -c ssl_key_file=/var/lib/postgresql/data/server.key
+   docker logs postgres
+   docker exec postgres pg_dump --create -U mattermost mattermost > backup.sql
+   ```
+
+7. Look into `backup.sql` before you go on. The last comment in it must be `PostgreSQL database dump complete`.
+
+8. Stop the app. Then rename the old database and load the dump, as in
+   [steps 3 to 5 of the logical restore](#restore-logical-dump-made-by-postgres-operator).
+
+## Troubleshooting
+
+### `No space left on device`
+
+The volume is full if PostgreSQL logs `could not write lock file "postmaster.pid": No space left on device`, or if you
+get the alert that the PersistentVolume is filling up.
+[Increase the volume size](https://postgres-operator.readthedocs.io/en/latest/user/#increase-volume-size) in the
+`postgresql` resource.
+
+### Argo CD shows the CRDs as out of sync
+
+Kubernetes fills in `caBundle` and `status` in the CRDs. Ignore them in the Application:
 
 ```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: postgres-operator
-  namespace: argocd
 spec:
   ignoreDifferences:
     - group: apiextensions.k8s.io
@@ -300,20 +344,6 @@ spec:
       jsonPointers:
         - /spec/conversion/webhook/clientConfig/caBundle
         - /status
-  sources:
-    - repoURL: https://github.com/Obmondo/KubeAid.git
-      path: argocd-helm-charts/postgres-operator
-      targetRevision: HEAD
-      helm:
-        valueFiles:
-          - $values/k8s/<cluster>/argocd-apps/values-postgres-operator.yaml
-    - repoURL: <your-config-repo>
-      targetRevision: HEAD
-      ref: values
 ```
 
-## Docs
-
-- [cloudnative-pg](../cloudnative-pg/readme.md) — the chart new clusters use instead.
-- [Backup & Restore overview](../../docs/operations/backup-restore.md)
-- [Zalando postgres-operator upstream docs](https://postgres-operator.readthedocs.io/)
+[`examples/argocd-application-ignore-drift.yaml`](./examples/argocd-application-ignore-drift.yaml) is a full Application.

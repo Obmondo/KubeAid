@@ -61,7 +61,7 @@ hand-write the configuration.
 
 ### 3. [Installation](./installation.md)
 
-Install `kubeaid-cli` and run a single bootstrap command. The CLI creates a temporary local management cluster,
+Install ClusterAid and run a single bootstrap command. The CLI creates a temporary local management cluster,
 provisions infrastructure, initializes Kubernetes, installs the core components, and wires ArgoCD to your
 kubeaid-config repository. When it finishes, you have a kubeconfig and a running cluster.
 
@@ -97,24 +97,24 @@ to a real provider later, only the provider-specific values in your configuratio
 ## Quick Start
 
 For experienced users, here's the minimal workflow. The
-[KubeAid CLI quick start](https://github.com/Obmondo/kubeaid-cli#quick-start) is the authoritative, always-current
+[ClusterAid quick start](https://github.com/Obmondo/ClusterAid#quick-start) is the authoritative, always-current
 version of this sequence.
 
 ```bash
 # 1. Install the CLI
-curl -fsSL https://raw.githubusercontent.com/Obmondo/kubeaid-cli/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Obmondo/ClusterAid/main/scripts/install.sh | sh
 
 # 2. Generate general.yaml and secrets.yaml via the interactive prompt
-#    (written to ~/.config/kubeaid-cli/<cluster>/configs/)
-kubeaid-cli config generate
+#    (written to ~/.config/clusteraid/<cluster>/configs/)
+clusteraid config generate
 
 # 3. Review the generated files, then bootstrap — your only saved cluster is
 #    picked automatically (several clusters? add --cluster-name <cluster>)
-kubeaid-cli cluster bootstrap
+clusteraid cluster bootstrap
 
 # 4. Access the cluster — bootstrap ends by printing the exact export line
 #    for your platform and provider; on Linux it looks like:
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 

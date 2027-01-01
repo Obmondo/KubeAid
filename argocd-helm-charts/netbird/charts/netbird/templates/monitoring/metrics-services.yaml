@@ -1,0 +1,31 @@
+{{- /* Each component's metrics have a ClusterIP Service of their own, so a main Service of type LoadBalancer never publishes them. */ -}}
+{{- $management := .Values.backend.split.management -}}
+{{- $signal := .Values.backend.split.signal -}}
+{{- $relay := .Values.backend.split.relay -}}
+{{- $components := dict
+  "management" (dict "enabled" (and $management.enabled $management.metrics.enabled) "port" $management.metrics.port)
+  "signal" (dict "enabled" (and $signal.enabled $signal.metrics.enabled) "port" $signal.metrics.port)
+  "relay" (dict "enabled" (and $relay.enabled $relay.config.metrics.enabled) "port" $relay.config.metrics.port)
+-}}
+{{- range $component := keys $components | sortAlpha }}
+{{- $metrics := get $components $component }}
+{{- if $metrics.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "netbird.componentName" (dict "root" $ "component" (printf "%s-metrics" $component)) }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" $ "component" $component) }}
+  labels:
+    {{- include "netbird.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: metrics
+      port: {{ $metrics.port }}
+      targetPort: metrics
+      protocol: TCP
+  selector:
+    {{- include "netbird.selectorLabels" (dict "root" $ "component" $component) | nindent 4 }}
+{{- end }}
+{{- end }}

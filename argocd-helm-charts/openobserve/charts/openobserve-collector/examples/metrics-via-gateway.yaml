@@ -1,0 +1,36 @@
+# Sends the agents' metrics (hostmetrics, kubeletstats) through the gateway instead of straight
+# to OpenObserve. Use it when one collector must see every sender of a metric, for example to
+# merge its labels. Logs and traces keep their path. See "Agent metrics through the gateway" in
+# the chart README.
+#
+#   helm upgrade --install o2c openobserve/openobserve-collector \
+#     -n openobserve-collector -f values.yaml -f metrics-via-gateway.yaml
+
+exporters:
+  otlphttp/gateway:
+    # http://<fullname>-gateway-collector.<namespace>.svc.<clusterDomain>:4319
+    # This is the address for release o2c in namespace openobserve-collector.
+    endpoint: http://o2c-openobserve-collector-gateway-collector.openobserve-collector.svc.cluster.local:4319
+
+agent:
+  service:
+    pipelines:
+      metrics:
+        exporters: [otlphttp/gateway]
+
+gateway:
+  # Exactly one gateway may merge labels. Do not set gateway.autoscaler either.
+  replicas: 1
+  receivers:
+    otlp/agent:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4319
+  service:
+    pipelines:
+      # A pipeline of its own, without k8sattributes: the agents already added the Kubernetes
+      # labels, and the gateway would label node metrics with the agent's own pod.
+      metrics/agent:
+        receivers: [otlp/agent]
+        processors: [memory_limiter]
+        exporters: [otlphttp/openobserve]

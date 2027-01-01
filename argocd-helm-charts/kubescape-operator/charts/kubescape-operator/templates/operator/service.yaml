@@ -18,6 +18,15 @@ spec:
     - port: {{ .Values.operator.service.port }}
       targetPort: {{ .Values.operator.service.targetPort }}
       protocol: {{ .Values.operator.service.protocol }}
+    {{- if eq .Values.capabilities.sandboxGateway "enable" }}
+      # A Service with two ports must name both.
+      name: trigger
+    # The node controllers' intermediate signing endpoint.
+    - name: gateway-issuer
+      port: {{ .Values.sandboxGateway.issuer.port | int }}
+      targetPort: gateway-issuer
+      protocol: TCP
+    {{- end }}
   selector:
     {{- include "kubescape-operator.selectorLabels" (dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.operator.name) | nindent 6 }}
 {{- end }}

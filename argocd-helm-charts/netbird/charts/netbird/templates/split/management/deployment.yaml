@@ -1,0 +1,232 @@
+{{- if .Values.backend.split.management.enabled }}
+{{- $values := .Values.backend.split.management -}}
+{{- $ha := (include "netbird.enterprise" . | fromJson).ha -}}
+{{- $flow := include "netbird.enterprise" . | fromJson -}}
+{{- $name := include "netbird.componentName" (dict "root" . "component" "management") -}}
+{{- $port := include "netbird.containerPort" (dict "root" . "values" $values "rootlessPort" 8080) -}}
+{{- $credentialsName := printf "%s-credentials" $name -}}
+{{- $relayValues := .Values.backend.split.relay -}}
+{{- /* A missing persistence.mount (values reused from a chart without it) means mount; only an explicit false leaves the image's directory in place. */ -}}
+{{- $mountData := ne (toString $values.persistence.mount) "false" -}}
+{{- $containerSecurityContext := include "netbird.securityContext" (dict "root" . "rootless" $values.rootless "kind" "backendContainer" "securityContext" $values.container.securityContext) -}}
+{{- /* A read-only root filesystem, however it comes about, needs a writable /tmp for the geolocation download. */ -}}
+{{- $readOnlyRoot := ($containerSecurityContext | fromYaml).readOnlyRootFilesystem -}}
+{{- /* A /tmp mounted already, through volumeMounts under any volume name or as the data volume, takes the place of the chart's. */ -}}
+{{- $userTmp := and $mountData (eq (trimSuffix "/" (toString $values.persistence.mountPath)) "/tmp") -}}
+{{- range $values.volumeMounts }}{{- if eq (trimSuffix "/" (toString .mountPath)) "/tmp" }}{{- $userTmp = true }}{{- end }}{{- end -}}
+{{- $mountTmp := and $readOnlyRoot (not $userTmp) -}}
+{{- if and $values.persistence.enabled (not $mountData) -}}
+{{- fail "backend.split.management.persistence.mount cannot be false while persistence.enabled is true: a claim that is never mounted keeps no data" -}}
+{{- end -}}
+{{- $secretEnv := list -}}
+{{- $reservedEnv := list -}}
+{{- $activityEngine := include "netbird.management.activityEventEngine" . -}}
+{{- if $activityEngine -}}{{- $reservedEnv = append $reservedEnv "NB_ACTIVITY_EVENT_STORE_ENGINE" -}}{{- end -}}
+{{- if not $values.overrideConfig -}}
+{{- $secretEnv = include "netbird.management.secretEnv" . | fromJsonArray -}}
+{{- range $secretEnv -}}{{- $reservedEnv = append $reservedEnv .env -}}{{- end -}}
+{{- end -}}
+{{- $enterprise := eq (include "netbird.edition" .) "enterprise" -}}
+{{- $enterpriseEnv := include "netbird.enterprise.secretEnv" (dict "root" . "component" "management") | fromJsonArray -}}
+{{- $enterpriseInline := dict -}}
+{{- range $enterpriseEnv -}}{{- $reservedEnv = append $reservedEnv .env -}}{{- if not .ref -}}{{- $_ := set $enterpriseInline .key .value -}}{{- end -}}{{- end -}}
+{{- /* Traffic flow: peers send flows to the receiver at this address and interval, in this release or elsewhere; with the address set, management opens the traffic event store in its database at start-up. */ -}}
+{{- $flowReceiver := and $enterprise $flow.flow.address -}}
+{{- if $flowReceiver -}}{{- $reservedEnv = concat $reservedEnv (list "NB_TRAFFIC_FLOW_ADDRESS" "NB_TRAFFIC_FLOW_INTERVAL" "NB_TRAFFIC_EVENT_STORE_ENGINE") -}}{{- end -}}
+{{- if and $ha.enabled $values.overrideConfig -}}
+{{- fail "enterprise.highAvailability.enabled does not support backend.split.management.overrideConfig: the chart renders the HA settings with the config it generates" -}}
+{{- end -}}
+{{- if $enterprise -}}
+{{- $reservedEnv = append $reservedEnv "NB_SINGLE_INSTANCE_MODE" -}}
+{{- $userEnv := concat (keys $values.env) (keys $values.envFromSecret) -}}
+{{- range $values.envRaw -}}{{- $userEnv = append $userEnv .name -}}{{- end -}}
+{{- if and $values.overrideConfig (not (has "NETBIRD_ENCRYPTION_KEY" $userEnv)) -}}
+{{- fail "backend.split.management: with overrideConfig and edition: enterprise, set NETBIRD_ENCRYPTION_KEY in env or envFromSecret to the datastore encryption key" -}}
+{{- end -}}
+{{- if and $values.overrideConfig $flowReceiver (not (has "NB_TRAFFIC_EVENT_POSTGRES_DSN" $userEnv)) -}}
+{{- fail "backend.split.management: with overrideConfig and enterprise.flowReceiver.config.address, set NB_TRAFFIC_EVENT_POSTGRES_DSN in env or envFromSecret to the PostgreSQL DSN for traffic events" -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "management") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "management") | nindent 4 }}
+  {{- with $values.deployment.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $values.replicaCount }}
+  {{- with (or $values.strategy (and $values.persistence.enabled (dict "type" "Recreate"))) }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "netbird.selectorLabels" (dict "root" . "component" "management") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ (include (print .Template.BasePath "/split/management/configmap.yaml") . | fromYaml).data | toJson | sha256sum }}
+        {{- /* Inline enterprise credentials live in the enterprise Secret; hashed only when set, so other releases keep their checksum. */}}
+        {{- $credentials := dict "management" $values.config "relay" $relayValues.config }}
+        {{- if $enterpriseInline }}{{- $_ := set $credentials "enterprise" $enterpriseInline }}{{- end }}
+        checksum/credentials: {{ include "netbird.credentialsChecksum" (dict "root" . "data" $credentials) }}
+        {{- with $values.pod.annotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "netbird.selectorLabels" (dict "root" . "component" "management") | nindent 8 }}
+    spec:
+      {{- with $values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "netbird.serviceAccountName" (dict "root" . "component" "management" "values" $values) }}
+      automountServiceAccountToken: {{ $values.serviceAccount.automountServiceAccountToken | default false }}
+      securityContext:
+        {{- include "netbird.securityContext" (dict "root" . "rootless" $values.rootless "kind" "backendPod" "securityContext" $values.pod.securityContext) | nindent 8 }}
+      containers:
+        - name: management
+          image: {{ include "netbird.image" (dict "root" . "component" "management" "image" $values.image) | quote }}
+          imagePullPolicy: {{ $values.image.pullPolicy }}
+          {{- with $values.container.cmd.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args:
+            - --config=/etc/netbird/management.json
+            - --port={{ $port }}
+            - --metrics-port={{ $values.metrics.port }}
+            - --log-level={{ $values.log.level }}
+            - --log-file={{ $values.log.file }}
+            {{- if $values.server.singleAccountModeDomain }}
+            - --single-account-mode-domain={{ $values.server.singleAccountModeDomain }}
+            {{- else }}
+            {{- if $values.config.embeddedIdp.enabled }}
+            {{- fail "backend.split.management.server.singleAccountModeDomain is required while the embedded IdP is enabled: NetBird does not support multi-account mode with the embedded IdP" }}
+            {{- end }}
+            - --disable-single-account-mode=true
+            {{- end }}
+            {{- with $values.server.dnsDomain }}
+            - --dns-domain={{ . }}
+            {{- end }}
+            {{- if $values.server.disableLegacyPort }}
+            - --disable-legacy-port=true
+            {{- end }}
+            {{- with $values.container.cmd.args }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- $containerSecurityContext | nindent 12 }}
+          {{- if or (not $values.overrideConfig) $enterprise $activityEngine $values.env $values.envRaw $values.envFromSecret }}
+          env:
+            {{- if $enterprise }}
+            - name: NB_SINGLE_INSTANCE_MODE
+              value: {{ ternary "false" "true" $ha.enabled | quote }}
+            {{- end }}
+            {{- with $activityEngine }}
+            - name: NB_ACTIVITY_EVENT_STORE_ENGINE
+              value: {{ . }}
+            {{- end }}
+            {{- if $flowReceiver }}
+            - name: NB_TRAFFIC_FLOW_ADDRESS
+              value: {{ $flow.flow.address | quote }}
+            - name: NB_TRAFFIC_FLOW_INTERVAL
+              value: {{ $flow.flow.interval | quote }}
+            - name: NB_TRAFFIC_EVENT_STORE_ENGINE
+              value: postgres
+            {{- end }}
+            {{- include "netbird.enterprise.env" (dict "root" . "entries" $enterpriseEnv) | nindent 12 }}
+            {{- if not $values.overrideConfig }}
+            {{- range $secretEnv }}
+            - name: {{ .env }}
+              valueFrom:
+                secretKeyRef:
+                  {{- if .ref }}
+                  {{- include "netbird.secretKeyRef" (dict "ref" .ref "value" .value "path" .path) | nindent 18 }}
+                  {{- else }}
+                  name: {{ $credentialsName }}
+                  key: {{ .key }}
+                  {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- include "netbird.env" (dict "values" $values "reserved" $reservedEnv) | nindent 12 }}
+          {{- end }}
+          {{- with $values.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+              protocol: TCP
+            - name: metrics
+              containerPort: {{ $values.metrics.port }}
+              protocol: TCP
+          {{- with $values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/netbird/management.json
+              subPath: management.json
+            {{- if $mountData }}
+            - name: data
+              mountPath: {{ $values.persistence.mountPath }}
+            {{- end }}
+            {{- if $mountTmp }}
+            - name: netbird-tmp
+              mountPath: /tmp
+            {{- end }}
+            {{- with $values.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        {{- if $mountData }}
+        - name: data
+          {{- if $values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default $name $values.persistence.existingClaim }}
+          {{- else }}
+          {{- /* The image's data directory is root-owned; give the non-root user a writable one. */}}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        {{- if $mountTmp }}
+        {{- /* The root filesystem is read-only; the geolocation download goes to /tmp. */}}
+        - name: netbird-tmp
+          emptyDir: {}
+        {{- end }}
+        {{- with $values.volumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "netbird.topologySpreadConstraints" (dict "root" . "component" "management" "values" $values "spread" (gt (int $values.replicaCount) 1)) }}
+      {{- . | trim | nindent 6 }}
+      {{- end }}
+{{- end }}

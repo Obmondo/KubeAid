@@ -1,0 +1,40 @@
+{{- if .Values.backend.split.signal.enabled }}
+{{- if .Values.backend.split.signal.ingress.http.enabled }}
+{{- $ingress := .Values.backend.split.signal.ingress.http -}}
+{{- $name := include "netbird.componentName" (dict "root" . "component" "signal-http") -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "signal") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "signal") | nindent 4 }}
+  {{- with $ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $name }}
+                port:
+                  number: {{ $.Values.backend.split.signal.service.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

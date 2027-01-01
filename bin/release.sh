@@ -40,6 +40,8 @@ if git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null; then
   exit 1
 fi
 
+echo "$NEW_TAG" > VERSION
+
 # Initialize arrays for categorization
 declare -a FEATURES
 declare -a BUG_FIXES

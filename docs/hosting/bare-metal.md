@@ -33,7 +33,7 @@ Each server must meet these prerequisites:
 
 | Requirement | Details |
 | ------------- | --------- |
-| **SSH Access** | KubeAid CLI must SSH as `root` user |
+| **SSH Access** | ClusterAid must SSH as `root` user |
 | **Hostname** | Must be lowercase (no uppercase letters in `/etc/hostname`) |
 | **No Docker** | Docker must not be installed; remove Docker's APT source and keyring |
 | **Packages** | `socat`, `conntrack`, `pigz` must be installed |
@@ -41,41 +41,41 @@ Each server must meet these prerequisites:
 > **Important:** If you fixed an uppercase hostname with `hostnamectl`, also update `/etc/hosts` mappings for 127.0.0.1
   and the server's public/private IPs.
 
-## Install KubeAid CLI
+## Install ClusterAid
 
 ```bash
-KUBEAID_CLI_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/kubeaid-cli/releases/latest" | jq -r .tag_name)
+CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
 OS=$([ "$(uname -s)" = "Linux" ] && echo "linux" || echo "darwin")
 CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
 
-wget "https://github.com/Obmondo/kubeaid-cli/releases/download/${KUBEAID_CLI_VERSION}/kubeaid-cli-${KUBEAID_CLI_VERSION}-${OS}-${CPU_ARCHITECTURE}"
-sudo mv kubeaid-cli-${KUBEAID_CLI_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/kubeaid-cli
-sudo chmod +x /usr/local/bin/kubeaid-cli
+wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE}"
+sudo mv clusteraid-${CLUSTERAID_VERSION}-${OS}-${CPU_ARCHITECTURE} /usr/local/bin/clusteraid
+sudo chmod +x /usr/local/bin/clusteraid
 ```
 
 ## Setup
 
 ```bash
 # Generate configuration (interactive prompt; select bare-metal when asked for a provider)
-kubeaid-cli config generate
+clusteraid config generate
 
-# Edit ~/.config/kubeaid-cli/<cluster>/configs/general.yaml and secrets.yaml
+# Edit ~/.config/clusteraid/<cluster>/configs/general.yaml and secrets.yaml
 
 # Bootstrap the cluster
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid cluster bootstrap --cluster-name <cluster>
 
 # Access the cluster
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
-Logs are saved in `~/.config/kubeaid-cli/<cluster>/logs`. Access the ArgoCD and Grafana dashboards.
+Logs are saved in `~/.config/clusteraid/<cluster>/logs`. Access the ArgoCD and Grafana dashboards.
 
 ## Cleanup
 
 ```bash
-kubeaid-cli cluster delete main --cluster-name <cluster>
-kubeaid-cli cluster delete management --cluster-name <cluster>
+clusteraid cluster delete main --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 ```
 
 ## See Also

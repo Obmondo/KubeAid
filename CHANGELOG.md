@@ -2,6 +2,290 @@
 
 All releases and the changes included in them (pulled from git commits added since last release) will be detailed in this file.
 
+## KubeAid Release Version 42.2.0
+
+### Major Version Upgrades
+
+- ae337a793 Updated docker-mailserver from version 7.2.0 to 8.0.1
+
+### Minor Version Upgrades
+
+- ae337a793 Updated loki from version 22.6.0 to 22.8.0
+- ae337a793 Updated openobserve from version 1.1.15 to 1.3.0
+- ae337a793 Updated openobserve-collector from version 0.10.2 to 0.12.1
+- ae337a793 Updated traefik from version 43.3.1 to 43.4.0
+
+### Patch Version Upgrades
+
+- ae337a793 Updated argo-cd from version 10.20.9 to 10.20.14
+- ae337a793 Updated bulwark-mail from version 1.3.4 to 1.3.5
+- ae337a793 Updated erpnext from version 8.0.97 to 8.0.98
+- ae337a793 Updated haproxy from version 1.32.1 to 1.32.3
+- ae337a793 Updated homeassistant-operator from version 1.8.0 to 1.8.1
+- ae337a793 Updated keycloakx from version 7.4.0 to 7.4.1
+- ae337a793 Updated nextcloud from version 9.4.6 to 9.4.7
+- ae337a793 Updated appsuite from version 8.55.1643 to 8.55.1704
+- ae337a793 Updated sonarqube from version 2026.6.1000 to 2026.6.1001
+- ae337a793 Updated stalwart from version 1.1.5 to 1.1.6
+
+### Features
+
+- 30f8386bb feat(kubeaid-addons): add enableSuperuserAccess for pg_dumpall dumps
+- 26dfab608 feat(tetragon): alert on runtime detections, ship more curated policies
+
+### Bug Fixes
+
+- 9e2264071 fix(kubeaid-addons): update the logical backup image to 26.12.54
+- b677c8802 fix(opensearch): take snapshots with an image that can be pulled
+- 54d79b975 fix(kubeaid-addons): accept a retention like 30d for Postgres dumps
+- 86260b21a fix(kubeaid-addons): dump the app's own database by default
+
+### Configuration Changes
+
+- faa717247 chore(docker-mailserver): remove the chart and set the version to 42.2.0
+
+### Other Changes
+
+- f735aa20c docs(changelog): add the upgrade notes for 42.1.0
+- d67a4521a Keep infra metrics out of OpenObserve; move collector config to the wrapper
+
+## KubeAid Release Version 42.1.0
+
+### Before you upgrade
+
+- **NetBird** (0.76.1 to 0.86.0): back up the management database first, because it migrates on startup. MySQL users must move to PostgreSQL before upgrading.
+- **OpenVox:** the server data directory is no longer persisted, and both servers now run as uid 999. Remove any `persistence.data.enabled: true` override, or the server won't start.
+- **Network policies:** if you use KubeAid's policies for Argo CD, Keycloak, Harbor or Postgres, check that your Git hosts, mail server and identity provider are still reachable. Extra hosts can be added in the values.
+
+### Features
+
+- 63354676a feat(tetragon): add default redaction filters for command lines
+- c513208ba feat(argo-cd): let the kubeaid AppProject take project roles
+- e5e739d1d feat(prometheus-linuxaid): look back 7 days in service stopped alert
+- 69b0860f3 feat(kubeaid-addons): recover CNPG to a point in time
+- 47bc1eea0 feat(prometheus-linuxaid): alert when a running service stops and does not come back
+- 1a6841fae feat(kube-prometheus): scrape the keycloakx namespace when the Keycloak mixin is on
+- 2873b6220 feat(kubeaid-agent): forward the kernelrelease fact
+
+### Bug Fixes
+
+- 6aeb6dfa9 fix(velero): update velero to v1.18.5
+- 44388af79 fix(kube-prometheus): update grafana, node-exporter and kube-rbac-proxy
+- b3288f906 fix(kube-prometheus): match Mimir pods for any release name with mimir
+- 1144e1bbd fix(kubeaid-addons): require ports on Keycloak egress endpoints
+- 1bee39142 fix(netbird): update the coturn init container yq to 4.55.1
+- 0e1942bbe fix(netbird): update the servers to 0.86.0 and the dashboard to v2.104.0
+- acb76d145 fix(netbird): update coturn to 4.19.2 on alpine
+- c9ea6afe8 fix(kubeaid-addons): let Argo CD reach its git hosts and configured peers through its network policy
+- 5c3c7f555 fix(kube-prometheus): update blackbox-exporter to 0.30.0
+- a864e1a3c fix(kubeaid-addons): update the logical backup image to 26.12.53
+- 4b263ebe7 fix(sealed-secrets): update the key backup image to 26.12.0
+- 5fb40e92b fix(kubeaid-agent): update curl to 8.24.0
+- b6bfafbdd fix(trivy-operator): format the backlog alert descriptions as markdown
+- 2b84ba49b fix(kubeaid-addons): let Prometheus scrape Keycloak by default and keep the Traefik namespace default
+- 8bdd66efa fix(kubeaid-addons): allow DNS, clustering and configured peers in the Keycloak policy
+- 19f4c387c fix(kubeaid-addons): drop the port from the backup policy's S3 host
+- 12b55fb2b fix(manage-helm-chart): respect version and skip flags, and stop on errors
+- 092139f7e fix(homeassistant-operator): correct the chart repository URL
+- fc18fc86d fix(openvox): only chown the prometheus dropzone as root
+- 2d9afe37e fix(openvox): chown init files to the uid the server runs as
+- cfeaf57b5 fix(openvox): run openvoxserver and openvoxdb as uid 999 with gid 0
+- 729b55512 fix(openvox): stop persisting the puppetserver data directory
+- c03091f35 fix(cloudnative-pg): use walArchiveMaxAgeSeconds in the stale WAL archiving alert
+- 88c30051a fix(kubeaid-addons): let Prometheus scrape CNPG through its network policy
+- 3f5147e32 fix(kubeaid-addons): keep the app database owner when recovering CNPG
+- ec7b83488 fix(kubeaid-addons): scrape a recovered CNPG cluster
+- dbc5e395a fix(kubeaid-addons): allow DNS in the CNPG Postgres policy
+- 08580ba06 fix(kubeaid-addons): let the Postgres logical backup reach an in-cluster object store
+- 9c66079de fix(kubeaid-addons): allow DNS in the Postgres logical backup policy
+- d795b9320 fix(goalerts): declare the kubeaid-addons dependency so helm lint passes
+- 195af7faa fix(kube-prometheus): keep Mimir alerts to Mimir's own pods
+- 3205069c7 fix(kubeaid-addons): allow DNS, clustering and configured peers in the Keycloak policy
+- 3f28c1064 fix(kubeaid-addons): let Harbor reach Trivy's database, the registry CDNs and configured hosts
+- f8795709a fix(charts): accept any kubeaid-addons version in the charts that use it
+
+### Other Changes
+
+- 88f6613f9 docs(kubeaid-addons): describe Argo CD egress endpoints as in-cluster services
+- bb7244803 docs: rename kubeaid-cli to ClusterAid in docs and chart READMEs
+- 69b794083 update to 1.8.0 of chart
+- 2b9715026 update homeassistant-operator to 1.8.0
+- 2f26045f9 test(kubeaid-addons): set the values the CNPG tests rely on
+- 5a15d6fea refactor(prometheus-linuxaid): simplify service stopped recording rule
+- f78428829 revert(kubeaid-addons): take the Keycloak policy changes out of this branch
+- 19c004559 docs(kubeaid-addons): say that the egress and clients lists are per-cluster additions
+- a4a0fb90d docs: use the sealed-secrets namespace and controller name ClusterAid installs
+- ba91ea43f docs(stalwart): add the Keycloak post-logout redirect URIs
+
+## KubeAid Release Version 42.0.0
+
+### Major Version Upgrades
+
+- 28cc3e621 Updated netbird from version 1.9.0 to 2.0.1
+
+### Minor Version Upgrades
+
+- 28cc3e621 Updated alloy from version 1.16.0 to 1.17.0
+- 28cc3e621 Updated cert-manager from version v1.21.3 to v1.22.0
+- 28cc3e621 Updated gitlab-runner from version 0.95.2 to 0.96.0
+- 28cc3e621 Updated kubescape-operator from version 1.42.0 to 1.43.0
+- 28cc3e621 Updated loki from version 22.0.1 to 22.6.0
+- 28cc3e621 Updated netbird-operator from version 0.9.0 to 0.10.0
+- 28cc3e621 Updated opentelemetry-operator from version 0.131.0 to 0.132.0
+- 28cc3e621 Updated opentelemetry-collector from version 0.184.3 to 0.185.0
+- 28cc3e621 Updated prometheus-adapter from version 5.4.3 to 5.5.0
+- 28cc3e621 Updated qdrant from version 1.20.3 to 1.21.0
+- 28cc3e621 Updated rustfs from version 1.0.7 to 1.1.0
+- 28cc3e621 Updated seaweedfs from version 4.57.0 to 4.59.0
+- 28cc3e621 Updated step-issuer from version 1.11.0 to 1.12.1
+- 28cc3e621 Updated step-certificates from version 1.30.1 to 1.31.0
+- 28cc3e621 Updated strimzi-kafka-operator from version 1.3.1 to 1.4.0
+- 28cc3e621 Updated teleport-cluster from version 19.0.3 to 19.1.0
+- 28cc3e621 Updated teleport-kube-agent from version 19.0.3 to 19.1.0
+- 28cc3e621 Updated traefik from version 43.2.0 to 43.3.1
+
+### Patch Version Upgrades
+
+- 28cc3e621 Updated argocd-image-updater from version 1.5.2 to 1.5.4
+- 28cc3e621 Updated aws-efs-csi-driver from version 5.0.0 to 5.0.1
+- 28cc3e621 Updated cloud-provider-azure from version 1.37.5 to 1.37.6
+- 28cc3e621 Updated cilium from version 1.20.5 to 1.20.6
+- 28cc3e621 Updated collabora-online from version 1.3.9 to 1.3.10
+- 28cc3e621 Updated erpnext from version 8.0.96 to 8.0.97
+- 28cc3e621 Updated fluent-bit from version 0.59.0 to 0.59.1
+- 28cc3e621 Updated haproxy from version 1.32.0 to 1.32.1
+- 28cc3e621 Updated keda from version 2.21.1 to 2.21.2
+- 28cc3e621 Updated kubearmor-operator from version v1.7.7 to v1.7.8
+- 28cc3e621 Updated openbao from version 0.30.8 to 0.30.9
+- 28cc3e621 Updated opencost from version 2.5.36 to 2.5.37
+- 28cc3e621 Updated redis-operator from version 0.28.0 to 0.28.1
+- 28cc3e621 Updated rook-ceph from version v1.21.4 to v1.21.5
+- 28cc3e621 Updated rook-ceph-cluster from version v1.21.4 to v1.21.5
+- 28cc3e621 Updated ceph-csi-drivers from version 1.1.0 to 1.1.2
+- 28cc3e621 Updated velero from version 12.2.5 to 12.2.6
+
+### Features
+
+- a64907b41 feat(netbird): set the management config through chart values
+
+### Bug Fixes
+
+- cf65e84d5 fix(netbird): ask Keycloak for the api scope by default
+- c4cb53c85 fix(sbom): let generate-sbom.sh run without -v
+
+### Configuration Changes
+
+- 7778485ce chore(sbom): regenerate sbom.md from current charts
+- e73a14ffb chore(netbird)!: bump the netbird chart to 2.0.1
+- a8789668b chore(kubeaid-addons): remove the Grafana OnCall network policies
+- a37b263f1 chore(netbird-operator): version upgrade
+
+### Other Changes
+
+- 9a9ecbfad test(kubeaid-addons): drop the removed OnCall Redis policy from the redis test
+- 00f876db7 docs: show how to switch a CloudNativePG primary before draining a node
+- 9fb0be37c docs: add a node kernel upgrade section and link it from the bare-metal upgrade
+
+## KubeAid Release Version 41.2.0
+
+### Features
+
+- c547c5306 feat(stalwart): add oidc.unscopedTokens
+- 768fcfb02 feat(wazuh): Cilium policy for agents on the host network
+- 7901520bf feat(stalwart): allow the WebUI on a host other than hostname
+- e9471ef26 feat(cert-manager): add the Scaleway DNS01 webhook as a subchart
+- c930564b0 feat(wazuh): Wazuh 5.0 with chart 3.0.0 of the Obmondo fork
+- ea559656e feat(stalwart): add domain aliases
+- 5ac916747 feat(external-dns): render DNS records into a DNSEndpoint
+- c52b5c0b2 feat(wazuh): keep the Wazuh API RBAC rules in git
+- 0cf157338 feat(stalwart): add a JMAP-only Ingress for a webmail on the same host
+- 7311f325d feat(stalwart): render DNS records into a DNSEndpoint
+
+### Bug Fixes
+
+- 25e2ea5d5 fix(stalwart): give the pods only the recovery admin
+- 278a0d2d5 fix(stalwart): load the plan into the running server after each apply
+- 23444ea7d fix(prometheus-linuxaid): alert on pending puppet changes after 1h
+- f8daa2d59 fix(prometheus-linuxaid): discover targets via EndpointSlice, alert on puppet failures after 2h
+- 03062f5d8 fix(wazuh): roll the indexer on config changes, readiness on security health
+- da2049c0b fix(wazuh): multi-node indexers join the cluster
+- fea78c351 fix(wazuh): keep password logins working with OIDC
+- a55c6240d fix(wazuh): take over an RBAC rule that already has the definition
+- 5b01711d8 fix(release): write the release tag to VERSION
+
+### Configuration Changes
+
+- 568346cdb chore(linuxaid-agents): bump linuxaid-cli images to v1.13.0
+
+### Other Changes
+
+- 2f0441a25 Upgrade keycloak to 26.8.3 due to CVE-2026-127227
+- d4642f4cd docs(external-dns): add a Scaleway provider doc
+- 988dc8fe2 docs(stalwart): explain domain aliases with an example
+- 3ae4d26d7 docs(bulwark-mail): add a Keycloak integration page, with screenshots
+- aad09ae1c docs(stalwart): move the Keycloak setup to its own page, with screenshots
+- 059764859 docs: fix markdown lint in the keycloak brokering guide
+- dc494f7ea docs: keycloak brokering guide as admin console steps
+- e82e70dd6 docs: keycloak brokering guide, take the Mattermost id from the provisioner
+- 139bbe4a7 docs: keycloak brokering guide, openid via a client scope not the connector
+- 9f42d41fb docs: guide for brokering one hub realm to per-tenant realms
+
+## KubeAid Release Version 41.1.0
+
+### New Charts Added
+
+- 51428e0da chore(new): Added new helm chart everest 1.13.0
+
+### Features
+
+- 12db143c9 feat(stalwart): run Stalwart on the HelmForge stalwart chart
+- 83886989b feat(velero): fail the render when a provider has no plugin image
+- bde7747cd feat(bulwark-mail): add chart for the Bulwark webmail
+- 75a1d4755 feat(velero): load only the plugins the storage locations name
+- 7b329aea2 feat(stalwart): add extraEnv for the Stalwart container
+- 78417931b feat(kubeaid-addons): add network policies for Redis and the Sentinels
+- 38aa08df5 feat(kubeaid-addons): protect Redis and the Sentinels with a password
+- 79a39fff3 feat(stalwart): upgrade to Stalwart v1.3.0
+- 71614b752 feat(stalwart): use Redis with Sentinel from kubeaid-addons
+- 97b91acba feat(kubeaid-addons): add Redis with Sentinel
+- 416ff5425 feat(kubeaid-addons): add optional synchronous replication for postgresql
+- 4702086da feat(vuls-dictionary): give the Vuls server the database image to update from
+- 789deb1ac feat(vuls-dictionary): let the Vuls server keep its database current
+- b5d850422 feat(kube-prometheus): write Grafana dashboards as compact JSON
+- dd3f40a05 feat(wazuh): add the wazuh chart
+- 6eb2a6b0b feat(kubeaid-agent): forward the obmondo_osquery fact
+
+### Bug Fixes
+
+- cf05bb26a fix(wazuh): give the managers room for the vulnerability database
+- 2b4f156d6 fix(wazuh): drop the bundled cert-manager subchart
+- d6c5bd7f6 fix(velero): update the AWS example to the current chart
+- 0791dbe68 fix(kubeaid-addons): escape the brackets in a mariadb test regex
+- 88cc8d116 fix: move the kubeaid-addons pin to 1.2.1 in the 27 charts that use it
+- dcb1e58e4 fix(kubeaid-addons): default dump job to <instance>-pgsql-rw and -pgsql-app
+- 4f22a705f fix(kube-prometheus): register the constant-node-name mixin
+
+### Configuration Changes
+
+- 7ed505e8b chore(vuls-dictionary): bump chart version to 0.4.3
+- 65d439180 chore(everest): add safer default values and a README
+- 8f1a3a194 chore(everest): skip helm-template verification, requires everest-system namespace
+
+### Other Changes
+
+- 821d9c271 docs(kubeaid-addons): redraw the network diagram as an SVG pair
+- 054056700 docs(kubeaid-addons): split the README per subchart
+- 3340cbe55 docs(stalwart): add an HA example and its rollout
+- 976ec4774 docs: replace/remove internal Gitea links
+- cd653268e docs(vuls-dictionary): describe how the database is kept current
+- d7eb68767 docs(harbor): remove personal details from OIDC error example
+- a246f9c68 docs: replace internal Gitea and Keycloak hosts with placeholders in examples
+- 702c24072 test(vuls-dictionary): remove the unused ci/test-chart.sh
+- 96a921f8e ci(helm-unittest): run the vuls-dictionary chart tests
+- 7f4abc81f test(vuls-dictionary): add helm-unittest suite for the vuls-exporter sidecar
+- ad1a5cb07 test(vuls-dictionary): add helm-unittest suite for the ingress
+- 5540d60a4 test(vuls-dictionary): add helm-unittest suite for the vuls server
+
 ## KubeAid Release Version 41.0.0
 
 ### Major Version Upgrades

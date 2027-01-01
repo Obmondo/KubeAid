@@ -12,6 +12,9 @@ rules:
 - apiGroups: [""]
   resources: ["nodes", "nodes/proxy", "services", "endpoints", "namespaces", "configmaps"]
   verbs: ["get", "watch", "list"]
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  verbs: ["list"]
 - apiGroups: [""]
   resources: ["pods"]
   verbs: ["get", "watch", "list"]
@@ -51,9 +54,9 @@ rules:
 - apiGroups: ["kubescape.io"]
   resources: ["rules"]
   verbs: ["list", "watch"]
-{{- if eq .Values.capabilities.sandboxSeccomp "enable" }}
+{{- if or (eq .Values.capabilities.sandboxSeccomp "enable") (dig "sandboxPolicy" "enabled" false .Values.nodeAgent) }}
 - apiGroups: ["kubescape.io"]
-  resources: ["sandboxpolicies", "clustersandboxpolicies"]
+  resources: ["sandboxpolicies", "clustersandboxpolicies", "sandboxpolicyclasses"]
   verbs: ["get", "watch", "list"]
 - apiGroups: ["kubescape.io"]
   resources: ["sandboxpolicynodestatuses"]
@@ -62,6 +65,22 @@ rules:
   resources: ["sandboxpolicynodestatuses/status"]
   verbs: ["update"]
 {{- end }}
+{{- if dig "sandboxPolicy" "enabled" false .Values.nodeAgent }}
+# The cluster's service ranges, for the network section's clusterInternal class.
+- apiGroups: ["networking.k8s.io"]
+  resources: ["servicecidrs"]
+  verbs: ["list"]
+# The NRI start gate: node-agent merge-patches only the
+# sandbox.kubescape.io/start-gate label on its own Node and, with
+# startGate.startupTaint.enabled, JSON-patches its own Node's spec.taints to
+# remove only the <key>:NoSchedule startup taint. Granted whenever
+# sandboxPolicy is enabled, gate on or off, so that after the gate is turned
+# off node-agent can still remove a stale label or a stale startup taint.
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["patch"]
+{{- end }}
+{{- include "fenceRetirement.agentRules" . }}
 {{- if .Values.nodeAgent.config.hostSensor.enabled }}
 - apiGroups: ["hostdata.kubescape.cloud"]
   resources:

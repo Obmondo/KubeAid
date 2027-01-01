@@ -18,7 +18,7 @@ image:
   # The Keycloak image repository
   repository: quay.io/keycloak/keycloak
   # Overrides the Keycloak image tag whose default is the chart appVersion
-  tag: "26.8.1"
+  tag: ""
   # Overrides the Keycloak image tag with a specific digest
   digest: ""
   # The Keycloak image pull policy
@@ -88,6 +88,7 @@ securityContext:
   runAsNonRoot: true
 
 # Additional init containers, e. g. for providing custom themes
+# Accepts a string (rendered with `tpl`) or a YAML list.
 extraInitContainers: ""
 
 # When using service meshes which rely on a sidecar, it may be necessary to skip init containers altogether,
@@ -97,6 +98,7 @@ extraInitContainers: ""
 skipInitContainers: false
 
 # Additional sidecar containers, e. g. for a database proxy, such as Google's cloudsql-proxy
+# Accepts a string (rendered with `tpl`) or a YAML list.
 extraContainers: ""
 
 # Lifecycle hooks for the Keycloak container
@@ -121,11 +123,14 @@ command: []
 args: []
 
 # Additional environment variables for Keycloak
+# Accepts a string (rendered with `tpl`) or a YAML list.
 extraEnv: ""
+  # List form, e.g.:
   # - name: KC_LOG_LEVEL
   #   value: DEBUG
 
 # Additional environment variables for Keycloak mapped from Secret or ConfigMap
+# Accepts a string (rendered with `tpl`) or a YAML list.
 extraEnvFrom: ""
 
 #  Pod priority class name
@@ -193,7 +198,7 @@ readinessProbe: |
 # Startup probe configuration
 startupProbe: |
   httpGet:
-    path: '{{ tpl (coalesce .Values.http.managementRelativePath .Values.http.relativePath) $ | trimSuffix "/" }}/health'
+    path: '{{ tpl (coalesce .Values.http.managementRelativePath .Values.http.relativePath) $ | trimSuffix "/" }}/health/started'
     port: '{{ .Values.http.internalPort }}'
     scheme: '{{ .Values.http.internalScheme }}'
   initialDelaySeconds: 15
@@ -211,6 +216,7 @@ resources: {}
   #   memory: "1024Mi"
 
 # Add additional volumes, e. g. for custom themes
+# Accepts a string (rendered with `tpl`) or a YAML list.
 extraVolumes: ""
 
 # Add volume claim templates to the StatefulSet, e. g. for dynamic provisioning
@@ -225,6 +231,7 @@ volumeClaimTemplates: ""
   #         storage: 1Gi
 
 # Add additional volumes mounts, e. g. for custom themes
+# Accepts a string (rendered with `tpl`) or a YAML list.
 extraVolumeMounts: ""
 
 # Add additional ports, e. g. for admin console or exposing JGroups ports

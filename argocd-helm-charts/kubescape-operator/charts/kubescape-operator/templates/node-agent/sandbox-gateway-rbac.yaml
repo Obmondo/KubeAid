@@ -1,0 +1,82 @@
+{{- $components := fromYaml (include "components" .) }}
+{{- if and $components.nodeAgent.enabled (include "sandboxGateway.enabled" .) }}
+{{- $labels := dict "Chart" .Chart "Release" .Release "Values" .Values "app" .Values.nodeAgent.name "tier" .Values.global.namespaceTier }}
+# node-agent reads the gateway's rotation state from the trust ConfigMap, and no other ConfigMap through this role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Values.nodeAgent.name }}-sandbox-gateway-trust
+  namespace: {{ .Values.ksNamespace }}
+  annotations:
+    {{- include "kubescape-operator.annotations" (dict "Values" .Values) | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" $labels | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  resourceNames: [{{ include "sandboxGateway.trustConfigMap" . | quote }}]
+  verbs: ["get", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Values.nodeAgent.name }}-sandbox-gateway-trust
+  namespace: {{ .Values.ksNamespace }}
+  annotations:
+    {{- include "kubescape-operator.annotations" (dict "Values" .Values) | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" $labels | nindent 4 }}
+subjects:
+- kind: ServiceAccount
+  name: {{ .Values.nodeAgent.name }}
+  namespace: {{ .Values.ksNamespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Values.nodeAgent.name }}-sandbox-gateway-trust
+{{- range $ns := list "default" "kube-system" }}
+---
+# Bypass entries: the API server (default/kubernetes) and the cluster DNS service and endpoints in kube-system.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $.Values.nodeAgent.name }}-sandbox-gateway-bypass
+  namespace: {{ $ns }}
+  annotations:
+    {{- include "kubescape-operator.annotations" (dict "Values" $.Values) | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" $labels | nindent 4 }}
+rules:
+{{- if eq $ns "default" }}
+- apiGroups: [""]
+  resources: ["services"]
+  resourceNames: ["kubernetes"]
+  verbs: ["get"]
+{{- else }}
+- apiGroups: [""]
+  resources: ["services"]
+  verbs: ["list"]
+{{- end }}
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Values.nodeAgent.name }}-sandbox-gateway-bypass
+  namespace: {{ $ns }}
+  annotations:
+    {{- include "kubescape-operator.annotations" (dict "Values" $.Values) | nindent 4 }}
+  labels:
+    {{- include "kubescape-operator.labels" $labels | nindent 4 }}
+subjects:
+- kind: ServiceAccount
+  name: {{ $.Values.nodeAgent.name }}
+  namespace: {{ $.Values.ksNamespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $.Values.nodeAgent.name }}-sandbox-gateway-bypass
+{{- end }}
+{{- end }}

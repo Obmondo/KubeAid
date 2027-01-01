@@ -1,18 +1,18 @@
-# etcd-backup
+# etcd backup
 
 Takes etcd snapshots on kubeadm control planes with stacked etcd (Cluster API clusters) and stores them in S3 or
 any S3-compatible store. The chart runs `etcdbrctl snapshot` from
 [gardener/etcd-backup-restore](https://github.com/gardener/etcd-backup-restore) as one pod on a control-plane node:
 a full snapshot on a schedule, delta snapshots in between, and garbage collection of old snapshots. This chart is
-authored in KubeAid (not a vendored upstream wrapper); the upstream chart runs its own etcd and doesn't fit kubeadm's.
-
-## Why it's in KubeAid
+written for KubeAid, because the upstream one runs its own etcd and doesn't fit kubeadm's. ClusterAid doesn't install it.
 
 Velero and the database backups restore workloads into a rebuilt cluster. When the control plane loses etcd quorum
 but the workers and their disks are fine, restoring etcd brings the cluster back as it was, with no data restore.
 That needs etcd snapshots, and nothing else takes them.
 
-## Prerequisites
+## Install
+
+Add the Application as described in [Applications](../Readme.md). It needs:
 
 - Control-plane nodes set up by kubeadm, with etcd's certificates under `/etc/kubernetes/pki/etcd`. Not for
   managed control planes (EKS, AKS), where the provider runs etcd.
@@ -26,7 +26,13 @@ That needs etcd snapshots, and nothing else takes them.
 - A namespace that admits privileged pods: the pod uses the host network, mounts host files and runs as root to
   read the etcd client key.
 
-## Key values / KubeAid-specific configuration
+## Configuration
+
+```yaml
+s3:
+  bucket: demo-etcd-backups
+  endpoint: https://s3.example.com
+```
 
 | Value | Default | Meaning |
 |---|---|---|
@@ -40,7 +46,7 @@ That needs etcd snapshots, and nothing else takes them.
 | `defragmentationSchedule` | `0 0 */3 * *` | When etcdbrctl defragments every member, followers first. |
 | `etcd.endpoint`, `etcd.caFile`, `etcd.certFile`, `etcd.keyFile` | kubeadm paths | Local etcd member and the host's client certificate. |
 
-## Operational notes
+## Things to know
 
 - Keep one etcd history per prefix. etcdbrctl treats the snapshot with the highest revision as the newest, so a
   rebuilt cluster writing to the old prefix mixes two histories. Give a rebuilt cluster a new prefix.
@@ -58,7 +64,7 @@ That needs etcd snapshots, and nothing else takes them.
 
 Use this when etcd has lost quorum (for example two of three control-plane nodes are gone) and the workers and
 their disks are fine. While quorum holds, replace the failed node instead: a restore rolls the whole cluster back
-to the last snapshot. kubeaid-cli will automate these steps. Steps marked (unverified) rely on kubeadm, containerd
+to the last snapshot. Steps marked (unverified) rely on kubeadm, containerd
 or Cluster API behaviour that hasn't been tested with this chart yet.
 
 The restore runs on one control-plane node that still has `/etc/kubernetes/pki` and the static pod manifests. A
@@ -117,7 +123,7 @@ are not covered here.
 7. Let Cluster API replace every other control-plane Machine. Their etcd data is stale, and each kubeadm join adds
    a fresh member (unverified: how KubeadmControlPlane handles members the restored etcd no longer lists).
 
-## Docs links
+## Further reading
 
 - etcd-backup-restore: <https://github.com/gardener/etcd-backup-restore>
 - Manual restoration: <https://github.com/gardener/etcd-backup-restore/blob/master/docs/operations/manual_restoration.md>

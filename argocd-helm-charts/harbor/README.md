@@ -1,412 +1,267 @@
 # Harbor
 
-[Harbor](https://goharbor.io) is an open-source OCI container registry: image storage, vulnerability scanning
-(Trivy), RBAC per project, and OIDC login.
-
-## Why it's in KubeAid
-
-Obmondo runs Harbor as its own central registry for build artifacts and CI/CD, instead of depending on a paid
-third-party registry (see [Host your own central registry with KubeAid](../../docs/guides/harbor-registry.md)).
-The chart wraps upstream Harbor plus `kubeaid-addons` (see `Chart.yaml` dependencies).
-
-## Key values
-
-Harbor needs a storage-class defined in its values that gives it a PV with `ReadWriteMany` support (see
-`accessMode: ReadWriteMany` in values.yaml). This ensures High Availability, scaling, failover and drainage of k8s
-nodes (for regular maintenance) works.
-
-## Accessing Harbor via CLI
-
-The harbor team have introduced [harbor-cli](https://github.com/goharbor/harbor-cli), which is parity to their WebUI.
-This will make it easier for us to troubleshoot any issues, without relying on their web interface.
-
-## Extra configurations for complete Harbor setup
-
-We need to create few configurations and save them in secrets.
-These are required for Harbor to run the core and jobservice successfully.
-
-1. Create a new password for harbor user
-
-    ```sh
-    htpasswd -B -c /tmp/htpasswd harbor_registry_user
-    ```
-
-    > NOTE: The default password is `harbor_registry_password`.
-
-2. Generate `16/32` chars passwords
-
-    ```sh
-    # 16 chars password
-    gopass pwgen 16
-
-    # 32 chars password
-    gopass pwgen 32
-    ```
-
-3. Generate `harbor-core-custom` secret and apply. cause helm chart generate random passowrd on each helm template
-   render. So have a static password encrypted with sealed-secrets, makes argocd diff happy
-   NOTE: Remember to restart the core pod after syncing the secret, so core pod can read the new secret
-   We can run a hook job to automate this later.
-
-    ```raw
-    * Get the CSRF_KEY
-    # kubectl get secret -n harbor harbor-core -o yaml | yq '.data.CSRF_KEY' | base64 -d
-
-    * Get the secret
-    # kubectl get secret -n harbor harbor-core -o yaml | yq '.data.secret' | base64 -d
-
-    * Get the jobservice secret
-    # kubectl get secret -n harbor harbor-jobservice -o yaml | yq '.data.JOBSERVICE_SECRET' | base64 -d
-
-    * Get the harbor-registry secret
-    # kubectl get secret -n harbor harbor-registry -o yaml | yq '.data.REGISTRY_HTTP_SECRET' | base64 -d
-
-    * Get the harbor-registry htpasswd secret
-    # htpasswd -B -c /tmp/htpasswd harbor_registry_user
-    New password:
-    Re-type new password:
-    Adding password for user harbor_registry_user
-    root@caefd85b49a0:~# cat /tmp/htpasswd
-    harbor_registry_user:$2y$05$y3dVHpPFgp0kpT3hIwYBl./Zprrn6ZV5fJlAUDImshsz3n9u7gXJK
-
-    * Get the TLS cert and key
-    # kubectl get secret -n harbor harbor-core -o yaml | yq '.data."tls.crt"'  | base64 -d > /tmp/tls.crt
-    # kubectl get secret -n harbor harbor-core -o yaml | yq '.data."tls.key"'  | base64 -d > /tmp/tls.key
-
-    * Generate the secret
-    # NOTE: if you have OIDC client, then add the oidc-config section as well
-
-    # kubectl create secret generic harbor-core-custom \
-      --namespace harbor \
-      --dry-run=client \
-      --from-literal=CSRF_KEY={32 chars password} \
-      --from-file=tls.crt=/tmp/tls.crt \
-      --from-file=tls.key=/tmp/tls.key \
-      --from-literal=secret={16 chars password} \
-      --from-literal=JOBSERVICE_SECRET={16 chars password} \
-      --from-literal=REGISTRY_HTTP_SECRET={16 chars password} \
-      --from-literal=REGISTRY_HTPASSWD="harbor_registry_user":'{harbor registry user password}' \
-      --from-literal=REGISTRY_PASSWD=harbor_registry_password \
-      --from-literal=oidc-config='{"auth_mode":"oidc_auth","oidc_name":"Obmondo Keycloak","oidc_endpoint":"https://keycloak.example.com/auth/realms/harbor","oidc_client_id":"harbor","oidc_client_secret":"{oidc client secret}","oidc_scope":"openid,profile,email,offline_access","oidc_verify_cert":"true","oidc_auto_onboard":"true","oidc_user_claim":"email","oidc_admin_group":"harborAdmins"}'\
-      -o yaml | \
-      kubeseal --controller-namespace system \
-      --controller-name sealed-secrets \
-      --format yaml > harbor-core-custom.yaml
-    ```
-
-4. In KeyCloak, create `harborAdmins` group.
-
-> NOTE: You don't need to worry about `HARBOR_ADMIN_PASSWORD` in secrets.
-> The updated password configs gets saved directly in the DB. This is a *cough* ~~bug~~ *cough* feature.
-
-## Pushing images to Harbor
-
-Go to the Harbor dashboard and log in. On the top-right side, your name will be present.
-Clicking on which you would see the option to access user profile. On user profile, you can copy your CLI secret.
-This will act as your registry password. You can save this CLI secret in an environment variable and call it $REGISTRY_PASSWORD.
-
-Now you can login to the registry using buildah or docker. There is a demo below
-
-buildah
-
-```bash
-echo $REGISTRY_PASSWORD | buildah login -u <username> --password-stdin <registry_url>
-```
-
-docker
-
-```bash
-docker login <registry_url>
-```
-
-You can build the container and push it using either docker or buildah using following commands
-
-buildah
-
-```bash
-buildah bud -t "<registry_url>/<project_name>/<image_name>:<tag>" .
-CONTAINER_ID=$(buildah from --pull=false "<registry_url>/<project_name>/<image_name>:<tag>") # not necessary
-buildah commit --squash "$CONTAINER_ID" "<registry_url>/<project_name>/<image_name>:<tag>" # not necessary
-buildah push "<registry_url>/<project_name>/<image_name>:<tag>"
-```
-
-docker
-
-```bash
-docker build -t "<registry_url>/<project_name>/<image_name>:<tag>" .
-docker push "<registry_url>/<project_name>/<image_name>:<tag>"
-```
-
-## Giving Image Push Access
-
-Harbor allows role based access management. To give an user some specific perms, you need to go to harbor.
-In the Projects dashboard, go to the particular project name.
-Add user and select group that needs to be assigned to that particular user.
-Here is a link that elaborately explains what roles gives what permission to a particular user - https://goharbor.io/docs/2.1.0/administration/managing-users/user-permissions-by-role/
-
-## Debugging Harbor OIDC Issues
-
-Sometimes, when the changes related to your OIDC provider is done in Harbor, it starts throwing errors which goes like
-
-```bash
-failed to create user record: user <username> or email <email> already exists
-```
-
-To fix this issue you should log into the KBM cluster and run the following commands to find Harbor Postgres database
-
-```bash
-kubectl get all -n harbor
-```
-
-After running the above given command you should be able to see an output similiar to the one given below
-
-```bash
-sbdtu5498@sbdtu5498-TUF-Gaming-FX505DT-FX505DT:~$ kubectl get all -n harbor
-NAME                                     READY   STATUS    RESTARTS      AGE
-pod/harbor-core-5d584bc446-whw5w         1/1     Running   0             27m
-pod/harbor-database-0                    1/1     Running   0             24h
-pod/harbor-jobservice-5d64b4956f-h2pd4   1/1     Running   2 (46h ago)   46h
-pod/harbor-portal-795cc5d55d-snh4d       1/1     Running   0             46h
-pod/harbor-redis-0                       1/1     Running   0             46h
-pod/harbor-registry-756bd69496-fxf9w     2/2     Running   0             46h
-pod/harbor-trivy-0                       1/1     Running   0             46h
-
-NAME                        TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)             AGE
-service/harbor-core         ClusterIP   10.111.169.192   <none>        80/TCP              2d17h
-service/harbor-database     ClusterIP   10.99.219.128    <none>        5432/TCP            5d19h
-service/harbor-jobservice   ClusterIP   10.96.13.222     <none>        80/TCP              2d17h
-service/harbor-portal       ClusterIP   10.104.115.157   <none>        80/TCP              2d17h
-service/harbor-redis        ClusterIP   10.105.81.73     <none>        6379/TCP            2d17h
-service/harbor-registry     ClusterIP   10.103.190.151   <none>        5000/TCP,8080/TCP   2d17h
-service/harbor-trivy        ClusterIP   10.96.165.179    <none>        8080/TCP            2d17h
-
-NAME                                READY   UP-TO-DATE   AVAILABLE   AGE
-deployment.apps/harbor-core         1/1     1            1           46h
-deployment.apps/harbor-jobservice   1/1     1            1           46h
-deployment.apps/harbor-portal       1/1     1            1           46h
-deployment.apps/harbor-registry     1/1     1            1           46h
-
-NAME                                           DESIRED   CURRENT   READY   AGE
-replicaset.apps/harbor-core-5d584bc446         1         1         1       46h
-replicaset.apps/harbor-jobservice-5d64b4956f   1         1         1       46h
-replicaset.apps/harbor-portal-795cc5d55d       1         1         1       46h
-replicaset.apps/harbor-registry-756bd69496     1         1         1       46h
-
-NAME                               READY   AGE
-statefulset.apps/harbor-database   1/1     24h
-statefulset.apps/harbor-redis      1/1     46h
-statefulset.apps/harbor-trivy      1/1     46h
-```
-
-Now we need to get inside the pod corresponding to the 'harbor-database' stateful set using the following command
-
-```bash
-kubectl exec -it pod/harbor-database-0 -n harbor -- /bin/bash
-```
-
-After getting inside the pod, you would be able to access the Postgres container.
-Thus would be able to perform operations manually on the database.
-In order to access the database corresponding to the Harbor registry, run the command
-
-```bash
-psql -U postgres -d registry
-```
-
-In order to get get the user record, run the command
-
-```sql
-select * from harbor_user;
-```
-
-### Accessing Harbor admin dashboard
-
-In order to access Harbor admin dashboard we first need to reset the existing Harbor password from inside the database
-
-```sql
-update harbor_user set salt='', password='' where user_id = 1;
-```
-
-This will reset the Harbor admin credential to its initial form. Now exit the database and the Postgres pod using the commands
-
-```bash
-\q
-exit
-```
-
-Restart the Harbor core pod by deleting the pod and replicaset will take care of restarting the pod again
-
-```bash
-kubectl delete pod -n harbor -l component=core
-```
-
-Once the pod is restarted then enter inside the restarted pod using the following command
-
-```bash
-kubectl exec -it pod/harbor-core-5d584bc446-whw5w -n harbor -- /bin/bash
-```
-
-After getting inside the pod, access the admin credentials using the following command
-
-```bash
-env | grep -i admin
-```
-
-Use the username 'admin' and the found out credential to log into the Harbor as an admin.
-Then you can manually delete the older users from there which will fix the persisting issue.
-
-### Deleting existing users directly via database
-
-After running this command you would be able to get a list of all the Harbor users.
-Now in order to fix the persisting issue, you simply delete all the older users and this issue will be fixed.
-Before manually performing any operations on Database, always consult your senior.
-It may have unwanted consequences and you might lose your data.
-
-## Debugging Harbor State Mismatch Issues
-
-This issue generally persists because of bad caches that leads to troubles.
-In order to fix this issue you simply need to delete all the existing Harbor deployment and statefulsets.
-Resync them using Argo CD that will lead to a complete clean-up of all the previous session cache.
-Thi will help you get rid of this issue.
-
-## Clean Up of Harbour
-
-When you delete images from Harbor, the space isn't automatically reclaimed.
-To free up space, you need to perform garbage collection, which removes unreferenced blobs from the file system.
-
-**Note**: You need admin privileges for running Garbage Collection.
-
-### Running Garbage Collection
-
-1. **Log** in: Access the Harbor interface with a system administrator account.
-2. **Navigate**: Go to `Administration` > `Garbage Collection` > `Garbage Collection` tab.
-3. **Options**:
-   - To remove untagged artifacts, check the `Delete Untagged Artifacts` box.
-   - To start garbage collection, click `GC Now`.
-
-**Note**: During garbage collection, Harbor enters read-only mode, preventing any modifications to the registry.
-The `GC Now` button is limited to being used once per minute to prevent frequent triggering.
-
-### Scheduling Garbage Collection
-
-1. **Navigate**: Go to `Administration` > `Garbage Collection` > `Garbage Collection` tab.
-2. **Schedule**: Click Edit and choose the frequency from the drop-down menu:
-    - `None`: No scheduled garbage collection.
-    - `Hourly`: Every hour at the beginning.
-    - `Daily`: Every day at midnight.
-    - `Weekly`: Every Saturday at midnight.
-    - `Custom`: Set a custom schedule using a cron job.
-3. **Options**: To remove untagged artifacts, check the Delete Untagged Artifacts box.
-4. **Save**: Click `Save`.
-
-### Viewing Garbage Collection History
-
-1. **History**: Go to the `History` tab to see the records of the 10 most recent garbage collection runs.
-2. **Logs**: Click the icon in the `Logs` column to view the logs for a specific garbage collection job.
-
-### Log Deletion
-
-1. **Log Retention**: By default, Harbor retains GC logs. However, you may need to delete old logs to free up space.
-2. **Navigate**: Go to `Administration` > `Garbage Collection` > `History` tab.
-3. **Delete Logs**: Select the logs you wish to delete and click the `Delete` button.
-4. **Confirm**: Confirm the deletion to remove the selected logs from the system.
-
-By managing garbage collection and log deletion, you can maintain optimal storage space and system performance in Harbor.
-
-For more Detailed information you can also checkout - [Harbor Doc](https://goharbor.io/docs/2.0.0/administration/garbage-collection/)
-
-## Multi Platform Images
-
-We're using [Docker build action](https://github.com/docker/build-push-action) to create container images.
-These support multi-platform image generation.
-
-### Building Multi Platform Images
-
-Specify for which platforms you want to build image in `platforms` workflow input.
-If specifying multiple platforms, use `,` as separator, and NOT space.
-
-### Verify Multi Platform Images
-
-You can check if the image has multi-platform layers using docker buildx.
-
-```sh
-docker buildx imagetools inspect harbor.obmondo.com/obmondo/obmondo-k8s-agent:v1.1.6
-```
-
-Multi-platform images has the information about supported multiple platforms in manifest.
-
-### Push Multi-Platform Images to Another Registry
-
-We usually do this for `obmondo-k8s-agent` to upload from Harbor registry to GitHub registry.
-
-```sh
-docker buildx imagetools create --tag ghcr.io/obmondo/obmondo-k8s-agent:v1.1.6 harbor.obmondo.com/obmondo/obmondo-k8s-agent:v1.1.6
-```
-
-## Known ArgoCD Drift
-
-### Deployment checksum annotations
-
-Harbor's Helm chart sets `checksum/configmap`, `checksum/secret`, and `checksum/secret-jobservice` annotations on Deployments to trigger rolling restarts when config changes. These values are computed at render time and drift from the live state whenever secrets or configmaps change outside of a Helm sync. ArgoCD sees permanent `OutOfSync` on all harbor Deployments.
-
-Additionally, harbor ConfigMaps and Secrets may be updated at runtime by the harbor application itself.
-
-Add `ignoreDifferences` to your ArgoCD Application:
+[Harbor](https://goharbor.io) is a container registry with vulnerability scanning, roles per project and OIDC login. For
+pushing and pulling images, see [Run your own container registry](../../docs/guides/harbor-registry.md).
+
+## What KubeAid adds
+
+- a PostgreSQL cluster (`harbor-pgsql`) run by [CloudNativePG](../cloudnative-pg/readme.md)
+- a Redis instance (`harbor-redis`) run by the [Redis operator](../redis-operator/README.md). Its volume size,
+  resources and `redis.conf` lines are under `redis`, at the top level of the values
+- a `PriorityClass` and PodDisruptionBudgets, both off by default
+
+## Install
+
+Follow the [general steps](../Readme.md) with namespace `harbor`. Both operators must be in the cluster.
+
+> [!WARNING]
+> Upstream's defaults are public: the administrator password is `Harbor12345`, the registry password is
+> `harbor_registry_password` and the encryption key is `not-a-secure-key`. Create the Secrets below before the first
+> sync.
+
+They also keep the Secrets out of the chart, which otherwise makes new random values on every render. Argo CD then never
+gets `Synced`.
+
+1. Create the administrator password:
+
+   ```sh
+   kubectl create secret generic harbor-admin -n harbor \
+     --from-literal=HARBOR_ADMIN_PASSWORD="$(openssl rand -hex 16)" --dry-run=client -o yaml
+   ```
+
+   Harbor reads it only on the first start and then keeps it in its database. Change it in the UI later.
+
+2. Create the password that Harbor's parts use for the registry:
+
+   ```sh
+   REGISTRY_PASSWD=$(openssl rand -hex 16)
+   htpasswd -nbB harbor_registry_user "$REGISTRY_PASSWD" > htpasswd
+   ```
+
+3. Create a certificate for the tokens that Harbor signs. This isn't the certificate of the website:
+
+   ```sh
+   openssl req -x509 -newkey rsa:4096 -nodes -days 3650 -subj /CN=harbor-token-ca \
+     -keyout tls.key -out tls.crt
+   ```
+
+4. Create the Secret with all internal keys. `secretKey` must have exactly 16 characters, `CSRF_KEY` exactly 32:
+
+   ```sh
+   kubectl create secret generic harbor-core-custom -n harbor --dry-run=client -o yaml \
+     --from-literal=secretKey="$(openssl rand -hex 8)" \
+     --from-literal=secret="$(openssl rand -hex 8)" \
+     --from-literal=CSRF_KEY="$(openssl rand -hex 16)" \
+     --from-literal=JOBSERVICE_SECRET="$(openssl rand -hex 8)" \
+     --from-literal=REGISTRY_HTTP_SECRET="$(openssl rand -hex 8)" \
+     --from-literal=REGISTRY_PASSWD="$REGISTRY_PASSWD" \
+     --from-literal=REGISTRY_HTPASSWD="$(cat htpasswd)" \
+     --from-file=tls.crt --from-file=tls.key \
+     --from-file=oidc-config=oidc.json
+   ```
+
+   Leave out `oidc-config` if you don't use OIDC. Otherwise `oidc.json` is:
+
+   ```json
+   {
+     "auth_mode": "oidc_auth",
+     "oidc_name": "Keycloak",
+     "oidc_endpoint": "https://keycloak.example.com/auth/realms/<realm>",
+     "oidc_client_id": "harbor",
+     "oidc_client_secret": "<client secret>",
+     "oidc_scope": "openid,profile,email,offline_access",
+     "oidc_verify_cert": "true",
+     "oidc_auto_onboard": "true",
+     "oidc_user_claim": "email",
+     "oidc_groups_claim": "groups",
+     "oidc_admin_group": "harborAdmins"
+   }
+   ```
+
+   Create the group `harborAdmins` in Keycloak. Its members are administrators in Harbor, if the ID token has their
+   groups: give the Keycloak client a mapper **Group Membership** with **Token Claim Name** `groups`,
+   **Full group path** off and **Add to ID token** on. Without `oidc_groups_claim`, Harbor ignores the group.
+
+5. [Seal both Secrets](../sealed-secrets/README.md), commit them, and delete the files `htpasswd`, `tls.key` and
+   `oidc.json`.
+
+> [!CAUTION]
+> On a Harbor that already runs, keep the `secretKey` it has, also if that is `not-a-secure-key`. Harbor encrypts stored
+> passwords with it, such as those of replication targets, and can't read them with another key. Read the current values
+> with `kubectl get secret -n harbor harbor-core -o yaml` first.
+
+## Configuration
 
 ```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: harbor
-  namespace: argocd
-spec:
-  ignoreDifferences:
-    - group: apps
-      kind: Deployment
-      namespace: harbor
-      jsonPointers:
-        - /spec/template/metadata/annotations
-    - group: ""
-      kind: ConfigMap
-      namespace: harbor
-      jsonPointers:
-        - /data
-    - group: ""
-      kind: Secret
-      namespace: harbor
-      jsonPointers:
-        - /data
-  sources:
-    - repoURL: https://github.com/Obmondo/KubeAid.git
-      path: argocd-helm-charts/harbor
-      targetRevision: HEAD
-      helm:
-        valueFiles:
-          - $values/k8s/<cluster>/argocd-apps/values-harbor.yaml
-    - repoURL: <your-config-repo>
-      targetRevision: HEAD
-      ref: values
+harbor:
+  externalURL: https://harbor.example.com
+  expose:
+    tls:
+      certSource: secret
+      secret:
+        secretName: harbor-ingress-tls
+    ingress:
+      className: traefik
+      hosts:
+        core: harbor.example.com
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt-prod
+  existingSecretAdminPassword: harbor-admin
+  existingSecretSecretKey: harbor-core-custom
+  core:
+    existingSecret: harbor-core-custom
+    existingXsrfSecret: harbor-core-custom
+    secretName: harbor-core-custom
+    extraEnvVars:                        # only with OIDC
+      - name: CONFIG_OVERWRITE_JSON
+        valueFrom:
+          secretKeyRef:
+            name: harbor-core-custom
+            key: oidc-config
+  jobservice:
+    existingSecret: harbor-core-custom
+  registry:
+    existingSecret: harbor-core-custom
+    credentials:
+      existingSecret: harbor-core-custom
+  persistence:
+    persistentVolumeClaim:
+      registry:
+        size: 100Gi
+
+global:
+  postgresql:
+    size: 3Gi
+    database: registry                   # Harbor's defaults, the database must match them
+    owner: harbor
 ```
 
-See [example ArgoCD Application with ignoreDifferences](examples/argocd-application-ignore-drift.yaml).
+Settings in `CONFIG_OVERWRITE_JSON` can't be changed in the UI.
 
-## Image CVEs
+After you change `harbor-core-custom`, restart Harbor so that it reads the new values:
 
-Trivy (and the `ClusterVulnerabilityBacklog` alert) can report critical CVEs in the `goharbor/*` images even on the newest Harbor release. These usually come from OS packages in goharbor's shared Photon base image (`goharbor/photon`), not from Harbor itself.
+```sh
+kubectl -n harbor rollout restart deploy
+```
 
-- goharbor rebuilds that base image when Photon ships a fix, but the release images are only rebuilt on a new Harbor release. A fix in Photon therefore reaches us only with the next goharbor patch release.
-- Upstream does not accept Dockerfile patches that update packages on top of the base image (for example `tdnf update`), since the base image is meant to be the single refresh point. A PR to goharbor will not clear these CVEs.
-- We don't patch or rebuild the goharbor images ourselves. Once goharbor publishes the patch release and its helm chart, bump the `harbor` dependency in [Chart.yaml](Chart.yaml) and clusters pick it up with their next KubeAid upgrade.
+### More than one replica
 
-To check where the CVEs come from, scan the image and look at the package names. If they are OS packages (curl, krb5, zlib, ...) and the newest goharbor release shows the same ones, wait for the next upstream release:
+Two pods on different nodes can only share the image volume if the storage class supports `ReadWriteMany`, such as
+CephFS. Set this before the first install, because the access mode of an existing volume can't be changed:
+
+```yaml
+harbor:
+  registry:
+    replicas: 2
+  jobservice:
+    replicas: 2
+  persistence:
+    persistentVolumeClaim:
+      registry:
+        storageClass: <class with ReadWriteMany>
+        accessMode: ReadWriteMany
+      jobservice:
+        jobLog:
+          storageClass: <class with ReadWriteMany>
+          accessMode: ReadWriteMany
+```
+
+`persistentVolumeClaim.accessMode`, one level higher in the chart's `values.yaml`, has no effect.
+
+## Check it works
+
+```sh
+kubectl -n harbor get pods
+kubectl -n harbor get clusters.postgresql.cnpg.io
+docker login harbor.example.com
+```
+
+[harbor-cli](https://github.com/goharbor/harbor-cli) manages Harbor from the command line, which helps when the UI
+doesn't work.
+
+## Free up space
+
+Deleting an image in Harbor doesn't free its storage. That takes a garbage collection, which needs a system
+administrator:
+
+1. Go to **Administration > Clean Up > Garbage Collection**. In older versions the menu entry is **Garbage Collection**.
+2. Choose **Delete Untagged Artifacts** if images without a tag should go too. This can't be undone.
+3. Click **GC Now**, or set a schedule. The times are in UTC.
+
+The **History** tab shows the last runs and their logs. More in
+[Harbor's docs](https://goharbor.io/docs/main/administration/garbage-collection/).
+
+## Backup
+
+Nothing is backed up by default. A working restore needs three things from about the same time:
+
+- the database: turn on `global.postgresql.logicalbackup` or `global.postgresql.backups`, see
+  [CloudNativePG](../cloudnative-pg/readme.md). For `logicalbackup`, set `pgversion` to the PostgreSQL major of the
+  cluster, otherwise the dump fails. For `backups`, set `schedule` too. It has six fields, the first is
+  seconds, so `0 0 2 * * *` is 02:00. The chart's own value runs every hour
+- the images: they're on the registry volume, which only a volume backup such as [Velero](../velero/README.md) covers,
+  or in the object storage you configured
+- the Secrets, above all `secretKey`: they're in Git as SealedSecrets, so back up the
+  [Sealed Secrets keys](../sealed-secrets/README.md#how-to-backup-and-restore-sealed-secrets)
+
+## Troubleshooting
+
+### Argo CD shows Harbor as OutOfSync forever
+
+The chart puts checksums of its Secrets and ConfigMaps in the Deployments, and makes some values up on each render. With
+the Secrets above, most of that is gone. For what is left, add `ignoreDifferences` to the Application, as in
+[this example](examples/argocd-application-ignore-drift.yaml).
+
+The example hides every difference in Harbor's ConfigMaps and Secrets, also the ones you made on purpose. After changing
+a Harbor setting, check that it arrived in the ConfigMap.
+
+### `user <name> or email <email> already exists` on login
+
+After a change of the OIDC provider, the same person comes back with a new ID, and the old user record is in the way.
+Log in as `admin` and delete the old user under **Administration > Users**. The person's next login creates a new
+record. Give them their project roles again.
+
+If nobody knows the `admin` password, reset it to the one in the Secret:
+
+> [!CAUTION]
+> This changes Harbor's database by hand. Take a [backup](#backup) first.
+
+```sh
+kubectl -n harbor get pods -l cnpg.io/cluster=harbor-pgsql,cnpg.io/instanceRole=primary
+kubectl -n harbor exec -it <primary-pod> -c postgres -- psql -U postgres -d registry
+```
+
+```sql
+SELECT user_id, username, email FROM harbor_user;
+UPDATE harbor_user SET salt = '', password = '' WHERE user_id = 1;
+```
+
+Restart the core, which then sets the password from the Secret again, and read it:
+
+```sh
+kubectl -n harbor rollout restart deploy/harbor-core
+kubectl -n harbor get secret harbor-admin -o jsonpath='{.data.HARBOR_ADMIN_PASSWORD}' | base64 -d
+```
+
+If the installation has no `harbor-admin` Secret, the password is in the Secret `harbor-core`.
+
+### The UI shows a state that isn't true
+
+This was caused by stale caches. Delete Harbor's Deployments and StatefulSets and sync the application again. Leave the
+PersistentVolumeClaims, the database Cluster and the Redis resource alone: they hold the data.
+
+### Trivy reports critical CVEs in the `goharbor` images
+
+They usually come from operating system packages in Harbor's base image, `goharbor/photon`, not from Harbor. Upstream
+rebuilds the base image when a fix is out, but the release images only get it with the next Harbor release. It doesn't
+accept patches that update single packages, and we don't rebuild the images.
+
+Look at the package names. If the newest Harbor release has the same ones, wait for the next release:
 
 ```sh
 trivy image --severity CRITICAL --ignore-unfixed goharbor/harbor-core:<tag>
-kubectl --context <cluster> -n harbor get vulnerabilityreports -o wide
+kubectl -n harbor get vulnerabilityreports -o wide
 ```
 
-Example: [goharbor/harbor#24545](https://github.com/goharbor/harbor/issues/24545) asks for patch releases that pick up curl 8.23.0 from the rebuilt Photon base.
-
-## Docs
-
-- [Host your own central registry with KubeAid](../../docs/guides/harbor-registry.md) — deploying Harbor with KubeAid.
-- [Harbor upstream docs](https://goharbor.io/docs/2.0.0/administration/garbage-collection/)
+When it's out, raise the `harbor` dependency in [Chart.yaml](Chart.yaml).
+[goharbor/harbor#24545](https://github.com/goharbor/harbor/issues/24545) is an example.

@@ -105,6 +105,71 @@ ebpf:
 See [docs/metrics.md](docs/metrics.md#13-ebpf-network-flows) for the labels and how the
 same bytes can be reported more than once.
 
+## Agent metrics through the gateway
+
+By default the agents send logs and metrics straight to OpenObserve, and the gateway sends only
+what it receives or scrapes itself. Some processing is only right when a single collector sees
+every sender of a metric. The label merge of the Telemetry Advisor (OpenObserve Enterprise) is one
+case: two collectors would each write their own part of the total to the same series.
+
+Metrics that the gateway receives over OTLP or scrapes already pass through one collector, as long
+as it runs one replica. For the metrics the agents collect on the nodes (`hostmetrics` and
+`kubeletstats`: `system_*`, `k8s_node_*`, `k8s_pod_*`, `container_*`), add
+[examples/metrics-via-gateway.yaml](examples/metrics-via-gateway.yaml) to your values:
+
+```bash
+helm -n openobserve-collector upgrade o2c openobserve/openobserve-collector \
+  -f values.yaml -f metrics-via-gateway.yaml
+```
+
+- **Set the address first.** `exporters.otlphttp/gateway.endpoint` holds the release name and the
+  namespace. With a wrong address the agents' metrics are lost.
+- **What changes:** the agents still collect on the node and add the same labels. Only the exporter
+  of their metrics pipeline is replaced. Logs, traces and scraped metrics keep their path.
+- **Keep one gateway.** `gateway.replicas` stays 1 and `gateway.autoscaler` unset. Sharing the work
+  between several gateways is not supported for merged metrics.
+- **On a running cluster,** agents that restart before the gateway listens on port 4319 retry for
+  up to five minutes.
+- The gateway now carries the metrics of every node. Give it enough memory (`gateway.resources`,
+  `gateway.processors.memory_limiter`). The agents reach it over plain HTTP inside the cluster.
+
+### Adding a label merge
+
+The Advisor shows a block of collector configuration. Put its `processors` under
+`gateway.processors` and its pipelines under `gateway.service.pipelines`. The pipeline to change is
+the one that carries the metric: `metrics/agent` for the agents' metrics, `metrics` for metrics that
+the gateway receives from applications or scrapes. For example, `k8s_pod_network_io` without its Pod
+labels (`...` stands for the settings the Advisor shows):
+
+```yaml
+gateway:
+  processors:
+    filter/o2_advisor_ID: ...
+    filter/o2_advisor_ID_merge: ...
+    cumulativetodelta/o2_advisor_ID: ...
+    transform/o2_advisor_ID: ...
+    interval/o2_advisor_ID: ...
+    deltatocumulative/o2_advisor_ID: ...
+  service:
+    pipelines:
+      metrics/agent:
+        processors: [memory_limiter, filter/o2_advisor_ID]
+      metrics/o2_advisor_ID:
+        receivers: [otlp/agent]
+        processors:
+          - memory_limiter
+          - filter/o2_advisor_ID_merge
+          - cumulativetodelta/o2_advisor_ID
+          - transform/o2_advisor_ID
+          - interval/o2_advisor_ID
+          - deltatocumulative/o2_advisor_ID
+        exporters: [otlphttp/openobserve]
+```
+
+The chart has no `batch` processor, so leave out `<your batch>`. When the Advisor asks for the
+collector's own metrics, to count dropped points, put its `telemetry` block under
+`gateway.service`.
+
 ## Development
 
 If you are developing this chart then you should clone the repo and make any modifications.

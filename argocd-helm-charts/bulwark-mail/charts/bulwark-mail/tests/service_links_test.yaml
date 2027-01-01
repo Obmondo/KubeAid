@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: bulwark-mail Service links
+templates:
+  - templates/*.yaml
+tests:
+  - it: renders Deployment Service links for legacy missing
+    template: templates/deployment.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      enableServiceLinks: null
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+  - it: renders Deployment Service links for explicit false
+    template: templates/deployment.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      enableServiceLinks: false
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+  - it: renders Deployment Service links for explicit true
+    template: templates/deployment.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      enableServiceLinks: true
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: true

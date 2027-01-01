@@ -1,0 +1,29 @@
+{{- if and .Values.metrics.enabled .Values.metrics.secure .Values.metrics.certManager.enabled (not .Values.metrics.tls.secretName) }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ include "homeassistant-operator.metricsIssuerName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "homeassistant-operator.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "homeassistant-operator.metricsCertificateName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "homeassistant-operator.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "homeassistant-operator.metricsCertSecretName" . }}
+  dnsNames:
+    - {{ include "homeassistant-operator.metricsServiceName" . }}
+    - {{ include "homeassistant-operator.metricsServiceName" . }}.{{ .Release.Namespace }}
+    - {{ include "homeassistant-operator.metricsServiceName" . }}.{{ .Release.Namespace }}.svc
+    - {{ include "homeassistant-operator.metricsServiceName" . }}.{{ .Release.Namespace }}.svc.cluster.local
+  issuerRef:
+    name: {{ include "homeassistant-operator.metricsIssuerName" . }}
+    kind: Issuer
+{{- end }}

@@ -37,14 +37,7 @@ spec:
         kubescape.io/tier: "core"
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       securityContext:
         seccompProfile:
@@ -90,7 +83,7 @@ spec:
             {{- end }}
             {{- range .Values.synchronizer.env }}
             - name: {{ .name }}
-              value: "{{ .value }}"
+              value: {{ include "kubescape-operator.envValue" .value }}
             {{- end }}
             {{- if ne .Values.global.httpsProxy "" }}
             - name: HTTPS_PROXY

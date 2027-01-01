@@ -81,7 +81,7 @@ kubectl create secret generic buzz-pgsql-credentials \
   --type kubernetes.io/basic-auth \
   --from-literal=username=buzz \
   --from-literal=password='<password>' \
-  --dry-run=client -o yaml | kubeseal -o yaml > buzz-pgsql-credentials.yaml
+  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller -o yaml > buzz-pgsql-credentials.yaml
 ```
 
 Changing the password afterwards does not reset an already-bootstrapped database — `initdb` runs
@@ -124,7 +124,7 @@ kubectl create secret generic buzz-secrets \
   --from-literal=BUZZ_S3_ACCESS_KEY='<access-key>' \
   --from-literal=BUZZ_S3_SECRET_KEY='<secret-key>' \
   --from-literal=BUZZ_RELAY_PRIVATE_KEY='<64-hex>' \
-  --dry-run=client -o yaml | kubeseal -o yaml > buzz-secrets.yaml
+  --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --controller-name sealed-secrets-controller -o yaml > buzz-secrets.yaml
 ```
 
 ## Object storage

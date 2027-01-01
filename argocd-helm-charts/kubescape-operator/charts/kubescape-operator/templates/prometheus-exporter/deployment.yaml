@@ -28,14 +28,7 @@ spec:
         {{- with .Values.prometheusExporter.podLabels }}{{- toYaml . | nindent 8 }}{{- end }}
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       securityContext:
         seccompProfile:
@@ -56,16 +49,16 @@ spec:
                 - ALL
           ports:
           - name: metrics
-            containerPort: {{ .Values.prometheusExporter.service.port }}
+            containerPort: {{ .Values.prometheusExporter.service.targetPort }}
             protocol: TCP
           livenessProbe:
             tcpSocket:
-              port: {{ .Values.prometheusExporter.service.port }}
+              port: {{ .Values.prometheusExporter.service.targetPort }}
             initialDelaySeconds: 3
             periodSeconds: 3
           readinessProbe:
             tcpSocket:
-              port: {{ .Values.prometheusExporter.service.port }}
+              port: {{ .Values.prometheusExporter.service.targetPort }}
           resources:
 {{ toYaml .Values.prometheusExporter.resources | indent 12 }}
           env:

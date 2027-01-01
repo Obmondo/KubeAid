@@ -80,6 +80,36 @@ priorityClassName: {{ .global.priorityClassName }}
 {{- end }}
 
 {{/*
+Render imagePullSecrets for a pod spec from .Values.imagePullSecrets, which may be a
+single name or a list of names. Names are quoted so a numeric-looking name such as
+"123" stays a string.
+Usage: {{- if .Values.imagePullSecrets }}{{- include "kubescape-operator.imagePullSecrets" . | nindent <n> }}{{- end }}
+*/}}
+{{- define "kubescape-operator.imagePullSecrets" -}}
+imagePullSecrets:
+{{- if kindIs "slice" .Values.imagePullSecrets }}
+{{- range .Values.imagePullSecrets }}
+- name: {{ . | quote }}
+{{- end }}
+{{- else }}
+- name: {{ .Values.imagePullSecrets | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+Quote an env value so " and \ are escaped and 1000000 keeps its digits.
+*/}}
+{{- define "kubescape-operator.envValue" -}}
+{{- if kindIs "invalid" . -}}
+""
+{{- else if kindIs "float64" . -}}
+{{- . | toJson | quote -}}
+{{- else -}}
+{{- . | toString | quote -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Convert a Kubernetes memory string (e.g. "1Gi", "512Mi", "2147483648") to bytes
 as a float. Adapted from traefik.convertMemToBytes — supports SI (k/M/G/T/P/E)
 and IEC (Ki/Mi/Gi/Ti/Pi/Ei) prefixes plus the milli (m) suffix and bare numbers.
@@ -153,4 +183,35 @@ ephemeral:
       resources:
         requests:
           storage: {{ .size }}
+{{- end }}
+
+{{/*
+Validate ipBlock.cidr in a NetworkPolicy ingress peer list.
+Usage: {{- include "kubescape-operator.validateIngressPeers" (dict "peers" .Values.foo.networkPolicy.ingressFrom "path" "foo.networkPolicy.ingressFrom") }}
+The template validates each peer that has an ipBlock.cidr:
+- IPv4: validates each octet 0-255 and prefix 0-32
+- IPv6: validates charset (hex/colon) and prefix 0-128
+- IPv4-mapped IPv6 (e.g. ::ffff:192.0.2.1): validates embedded IPv4 octets
+Selector-only peers (no ipBlock) are not checked.
+Fails rendering with a descriptive error if validation fails.
+*/}}
+{{- define "kubescape-operator.validateIngressPeers" -}}
+{{- $peers := .peers -}}
+{{- $path := .path -}}
+{{- $oct := "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])" -}}
+{{- $v4pfx := "(3[0-2]|[12][0-9]|[0-9])" -}}
+{{- $v6pfx := "(12[0-8]|1[01][0-9]|[1-9]?[0-9])" -}}
+{{- $ipv4 := printf "^(%s[.]){3}%s/%s$" $oct $oct $v4pfx -}}
+{{- $ipv6hex := printf "^[0-9A-Fa-f:]+/%s$" $v6pfx -}}
+{{- $ipv6embed := printf "^[0-9A-Fa-f:]*:(%s[.]){3}%s/%s$" $oct $oct $v6pfx -}}
+{{- range $peer := $peers }}
+{{- if hasKey $peer "ipBlock" }}
+{{- $cidr := $peer.ipBlock.cidr | toString }}
+{{- $v6ok := or (regexMatch $ipv6hex $cidr) (regexMatch $ipv6embed $cidr) }}
+{{- $ok := ternary $v6ok (regexMatch $ipv4 $cidr) (contains ":" $cidr) }}
+{{- if not $ok }}
+{{- fail (printf "%s: invalid ipBlock.cidr %q (want valid CIDR, e.g. 10.0.0.0/24 or 2001:db8::/64)" $path $cidr) }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

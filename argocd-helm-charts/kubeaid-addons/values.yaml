@@ -43,26 +43,6 @@ global:
       labels:
         "k8s:app.kubernetes.io/name": prometheus
 
-  # fqdns
-  # External FQDNs used in egress rules. Set in your private values file.
-  telegram:
-    # -- FQDN for Telegram API egress
-    url: ""
-
-  keycloak:
-    # -- FQDN for Keycloak egress
-    url: ""
-
-  grafana:
-    # -- FQDN for grafana.com plugin download egress
-    url: ""
-    # -- Enable CiliumNetworkPolicy for Grafana
-    netpol: false
-
-  googleStorage:
-    # -- FQDN for Google Cloud Storage egress
-    url: ""
-
   # postgresql
   # Provisions a CloudNativePG Cluster resource.
   # Requires the cloudnative-pg operator to be installed in the cluster.
@@ -107,11 +87,25 @@ global:
     #   max_connections: "200"
     parameters: {}
 
+    # -- Synchronous replication, passed as is to the Cluster's
+    # spec.postgresql.synchronous; method and number are required. Empty keeps
+    # replication asynchronous. With dataDurability: required, writes block
+    # while too few standbys are healthy. Example:
+    #   method: any
+    #   number: 1
+    #   dataDurability: required
+    synchronous: {}
+
     # -- Primary database name created during initdb
     database: app
 
     # -- Database owner created during initdb
     owner: app
+
+    # -- Give the postgres superuser a password, which CNPG stores in the Secret
+    # <instanceName>-pgsql-superuser. Needed for logical backups with pg_dumpall.
+    # Turning it off again removes the password and the Secret.
+    enableSuperuserAccess: false
 
     # -- SQL run inside the application database right after initdb, for
     # extensions an app needs (CREATE EXTENSION requires superuser, so the
@@ -139,22 +133,39 @@ global:
         memory: 800Mi
         cpu: "2"
 
-    # -- Set to true to bootstrap a cluster from an existing backup.
-    # When enabled the cluster name gets a "-recover" suffix.
+    # -- Set to true to bootstrap a cluster from an existing backup. The
+    # cluster keeps its name, <instanceName>-pgsql.
     recover:
       enabled: false
+      # -- Backups of this revision are restored, from its backups folder.
+      # revision: 0
+      # -- Stop replaying WAL at this time (RFC 3339, or a PostgreSQL timestamp;
+      # without a time zone it is UTC). Omit to replay all archived WAL.
+      # targetTime: "2026-12-23T10:00:00Z"
 
     # -- Backup configuration via Barman object store.
     backups:
       # -- Enable scheduled backups (daily at midnight, 30d retention).
       enabled: false
       # cloud: aws          # "aws" or "azure"
-      # destinationPath: "" # e.g. s3://my-bucket/postgres
+      # destinationPath: "" # s3://<bucket>/cnpg/<namespace>/<instanceName>, one per database
       # endpointURL: ""     # object store endpoint
       # secretName: ""      # Kubernetes Secret holding cloud credentials
 
     # -- Logical backup configuration that uses ghcr.io/obmondo/postgres-logical-backup.
-    # Dumps are written to <bucket>/cnpg/<scope>/logical_backups/.
+    # Dumps are written to <bucket>/cnpg/<s3bucketscopesuffix>/logical_backups/.
+    # The suffix defaults to <namespace>/<instanceName>, so each database has its
+    # own folder. See "Backup folders" in the README before changing it.
+    #
+    # The job dumps the app's database with pg_dump, as its owner. The owner may
+    # not read the roles, which pg_dumpall needs. To dump every database and the
+    # roles, turn on enableSuperuserAccess above and set:
+    #   user: postgres
+    #   secretName: <instanceName>-pgsql-superuser
+    # pg_dumpall is then the default. `usePgDump` overrides that choice.
+    #
+    # `retention` (S3 only) is an age such as 30d, "30 days" or "4 weeks". Older
+    # dumps are deleted, except the last one. Without it every dump is kept.
     logicalbackup:
       enabled: false
 
@@ -167,6 +178,17 @@ global:
       #     - name: AWS_RESPONSE_CHECKSUM_VALIDATION
       #       value: when_required
       extraEnv: []
+
+      # -- Egress of the backup pod on top of DNS, the database and the object
+      # store's hostname. An object store reached through pods of this cluster
+      # (the ingress controller, a VPN router, an in-cluster S3 service) needs
+      # an entry here, by Cilium identity labels and pod ports.
+      egress:
+        endpoints: []
+        # - labels:
+        #     "k8s:io.kubernetes.pod.namespace": netbird
+        #     "k8s:app.kubernetes.io/name": networkrouter
+        #   ports: ["5128"]
 
     # -- Client applications allowed to connect on port 5432.
     # Each entry is a map of pod label selectors for the client pod.
@@ -288,7 +310,8 @@ global:
       # secretName: ""               # holds MONGO_URI, MONGO_COMPLETE, and (s3) AWS_SECRET_ACCESS_KEY / (az) AZURE_*
       # awsAccessKeyIdSecretName: "" # (s3) secret holding AWS_ACCESS_KEY_ID
       # s3bucket: ""
-      # s3backuppath: ""             # S3_PATH prefix within the bucket
+      # s3backuppath: ""             # (s3) default mongodb/<namespace>/<instanceName>/logical_backups
+      # azbackuppath: ""             # (az) same default; no slash at the start or end of either
       # s3endpoint: ""               # custom endpoint (e.g. in-cluster s3proxy)
       # s3region: us-east-1
       # useiamrole: false
@@ -427,7 +450,7 @@ global:
       #   bucket: ""
       #   endpoint: ""              # host[:port], no scheme
       #   region: ""
-      #   prefix: ""                # default mariadb/<instanceName>
+      #   prefix: ""                # default mariadb/<namespace>/<instanceName>/logical_backups
       #   tls:
       #     enabled: true
       #   credentialsSecret: ""     # keys AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
@@ -470,9 +493,6 @@ global:
     # -- Provision a RabbitmqCluster resource.
     enabled: false
 
-    # -- Enable the RabbitMQ CiliumNetworkPolicy (requires global.netpol.enabled)
-    netpol: false
-
     # -- Name of the RabbitmqCluster resource
     instanceName: ""
 
@@ -491,20 +511,73 @@ global:
         cpu: "1"
         memory: 512Mi
 
+  # redis
+  # Provisions a RedisReplication (one primary and its replicas) and a
+  # RedisSentinel that watches it, both named <instanceName>-redis.
+  # Requires the redis-operator to be installed in the cluster.
+  redis:
+    # -- Provision a RedisReplication and a RedisSentinel.
+    enabled: false
+
+    # -- Enable the CiliumNetworkPolicies for the Redis and the Sentinels
+    # provisioned here (requires global.netpol.enabled and enabled).
+    netpol: false
+
+    # -- Prefix of the resource names: <instanceName>-redis
+    instanceName: ""
+
+    # -- Name of an existing Secret with the key `password`. Redis, the
+    # Sentinels and the operator use it. Required.
+    existingSecret: ""
+
+    # -- Number of Redis pods: one primary, the others replicas. Each pod runs
+    # on a different node.
+    instances: 3
+
+    # -- Redis image
+    image: quay.io/opstree/redis:v8.10.1
+
+    # -- Additional redis.conf key-value pairs, e.g. maxmemory: 128mb
+    additionalConfig: {}
+
+    # -- PVC size for each Redis pod
+    size: 1Gi
+
+    # -- StorageClass for PVCs. Omit to use the cluster default.
+    # storageClass: ""
+
+    # -- Resource requests and limits of each Redis pod
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+
+    sentinel:
+      # -- Redis Sentinel image. Three Sentinels run, each on a different node.
+      image: quay.io/opstree/redis-sentinel:v8.10.1
+
+      # -- Resource requests and limits of each Sentinel pod
+      resources:
+        requests:
+          cpu: 20m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+
+    # -- Pods allowed to connect to Redis and the Sentinels, e.g.
+    # [{ namespace: other-ns, selectorLabels: { app.kubernetes.io/name: my-app } }]
+    # (namespace defaults to the release namespace).
+    clients: []
+
+    # -- Labels of the redis-operator pods, for the network policies.
+    # Default: namespace redis-operator, name: redis-operator.
+    operator:
+      selectorLabels: {}
+
   # component netpols
   # Per-component CiliumNetworkPolicy flags. All require global.netpol.enabled: true.
-  engine:
-    # -- Enable CiliumNetworkPolicy for the oncall-engine component
-    netpol: false
-
-  celery:
-    # -- Enable CiliumNetworkPolicy for the oncall-celery component
-    netpol: false
-
-  redis:
-    # -- Enable CiliumNetworkPolicy for Redis
-    netpol: false
-
   whoami:
     # -- Enable CiliumNetworkPolicy for whoami (allows ingress from Traefik on port 80)
     netpol: false
@@ -559,6 +632,23 @@ global:
 
     # -- Git hosts allowed for Argo CD repo access over HTTPS/SSH (egress toFQDNs).
     gitFQDNs: []
+    # -- Ports allowed to the git hosts. Add the SSH port when it is not 22.
+    gitPorts: ["443", "22"]
+
+    egress:
+      # -- External hosts other than git: the OIDC provider, notification
+      # targets, Helm or OCI registries. One of matchName or matchPattern per
+      # entry; ports default to 443.
+      fqdns: []
+      # - matchName: keycloak.example.com
+      # -- Pods in this cluster that Argo CD calls, by Cilium identity labels:
+      # a git server or an identity provider running in this cluster. An
+      # in-cluster pod is never matched by fqdns, so it needs an entry here.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": gitea
+      #     "k8s:app.kubernetes.io/name": gitea
+      #   ports: ["3000"]
 
   # relate
   # CiliumNetworkPolicy for the Relate application pod.
@@ -576,10 +666,21 @@ global:
 
     # -- SMTP egress for outbound mail.
     smtp:
-      # -- Enable SMTP egress rule.
+      # -- Enable SMTP egress rule. Rendered only when fqdns is set.
       enabled: true
+      # -- Hostnames of the mail relay.
+      fqdns: []
       # -- SMTP port (default 587).
       port: "587"
+
+    egress:
+      # -- Pods in this cluster that Relate calls, by Cilium identity labels,
+      # for example a mail server running in this cluster.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": stalwart
+      #     "k8s:app.kubernetes.io/name": stalwart
+      #   ports: ["587"]
 
   # openobserve
   # CiliumNetworkPolicies for OpenObserve (router, data plane, dex, NATS, OpenFGA).
@@ -662,13 +763,83 @@ global:
   harbor:
     # Enable Harbor network policies
     netpol: false
-    # -- FQDN for Harbor egress (e.g. grafana plugin pull); set in your private values file
-    url: ""
+    # -- Egress on top of what the policy always allows (GitHub, GHCR, Docker
+    # Hub and Trivy's database mirror).
+    egress:
+      # -- External hosts: the OIDC provider, other registries for proxy cache
+      # and replication, webhook targets, object storage. One of matchName or
+      # matchPattern per entry; ports default to 443.
+      fqdns: []
+      # - matchName: keycloak.example.com
+      # - matchPattern: "*.s3.eu-central-1.amazonaws.com"
+      # - matchName: smtp.example.com
+      #   ports: ["587"]
+      # -- Pods in this cluster, by Cilium identity labels. A hostname that the
+      # cluster's own ingress controller serves reaches the controller's pods,
+      # not an external address, so it needs an entry here with the pod ports
+      # and no fqdns entry.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": traefik
+      #     "k8s:app.kubernetes.io/name": traefik
+      #   ports: ["8443"]
+
+  # keycloakx
+  keycloakx:
+    # -- Enable the Keycloak network policy
+    netpol: false
+    # -- Pods that call the Keycloak Service directly on 8080, by Cilium
+    # identity labels. Clients that use the Ingress hostname need no entry.
+    clients: []
+    # - labels:
+    #     "k8s:io.kubernetes.pod.namespace": my-app
+    #     "k8s:app.kubernetes.io/name": my-app
+    # -- Let Prometheus (global.netpol.prometheus) scrape the management port
+    # 9000, which the chart's ServiceMonitor uses. On by default so that
+    # enabling the ServiceMonitor needs no second switch here.
+    prometheus:
+      enabled: true
+    # -- Egress on top of the database, DNS and the other Keycloak replicas.
+    egress:
+      # -- External hosts: SMTP, identity providers, LDAP. One of matchName or
+      # matchPattern per entry; ports default to 443.
+      fqdns: []
+      # - matchName: smtp.example.com
+      #   ports: ["587"]
+      # -- Pods in this cluster, by Cilium identity labels: an in-cluster mail
+      # relay, or the ingress controller when a realm brokers logins to a
+      # hostname this cluster serves.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": traefik
+      #     "k8s:app.kubernetes.io/name": traefik
+      #   ports: ["8443"]
 
   # sonarqube
   sonarqube:
     # -- Enable SonarQube network policies
     netpol: false
+    # -- Let Prometheus (global.netpol.prometheus) scrape the web port and the
+    # JMX exporter ports 8000 and 8001, which the chart's PodMonitor uses.
+    prometheus:
+      enabled: true
+    # -- Egress on top of the database, DNS, the Kubernetes API and the plugin
+    # and update hosts.
+    egress:
+      # -- External hosts: the OIDC provider, SMTP, the Git host for pull
+      # request decoration. One of matchName or matchPattern per entry; ports
+      # default to 443.
+      fqdns: []
+      # - matchName: keycloak.example.com
+      # - matchName: smtp.example.com
+      #   ports: ["587"]
+      # -- Pods in this cluster that SonarQube calls by Service name, by Cilium
+      # identity labels.
+      endpoints: []
+      # - labels:
+      #     "k8s:io.kubernetes.pod.namespace": gitea
+      #     "k8s:app.kubernetes.io/name": gitea
+      #   ports: ["3000"]
 
   # tlsChains
   # Generic cert-manager TLS chains using a selfSigned CA.

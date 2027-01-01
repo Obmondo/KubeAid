@@ -55,3 +55,98 @@ tests:
             exp_annotations:
               summary: "The system unit **nginx.service** failed on **test.abc**"
               description: "The system unit **nginx.service** failed on **test.abc**. Once resolved please clear using `systemctl reset-failed nginx.service`."
+
+  #
+  # monitor::system::service::stopped
+  # Units go away at 60m (series gone, like after a reboot) or switch to
+  # inactive. Only svc-gone and svc-inactive should alert.
+  #
+  - interval: 1m
+    input_series:
+      - series: obmondo_monitoring{certname="host.a", alert_id="monitor::system::service::down"}
+        values: 1x200
+      - series: node_systemd_system_running{certname="host.a"}
+        values: 1x200
+      # active, then unit not loaded after reboot -> alert
+      - series: node_systemd_unit_state{certname="host.a", name="gone.service", state="active", type="notify"}
+        values: 1x60 _x140
+      # active, then inactive -> alert
+      - series: node_systemd_unit_state{certname="host.a", name="inactive.service", state="active", type="simple"}
+        values: 1x60 0x140
+      - series: node_systemd_unit_state{certname="host.a", name="inactive.service", state="inactive", type="simple"}
+        values: 0x60 1x140
+      # still active -> no alert
+      - series: node_systemd_unit_state{certname="host.a", name="running.service", state="active", type="simple"}
+        values: 1x200
+      # oneshot -> no alert
+      - series: node_systemd_unit_state{certname="host.a", name="logrotate.service", state="active", type="oneshot"}
+        values: 1x60 0x140
+      # dbus activated -> no alert
+      - series: node_systemd_unit_state{certname="host.a", name="fwupd.service", state="active", type="dbus"}
+        values: 1x60 0x140
+      # timer triggered -> no alert
+      - series: node_systemd_unit_state{certname="host.a", name="backup.service", state="active", type="simple"}
+        values: 1x60 0x140
+      - series: node_systemd_timer_last_trigger_seconds{certname="host.a", name="backup.timer"}
+        values: 1x200
+      # socket activated -> no alert
+      - series: node_systemd_unit_state{certname="host.a", name="cups.service", state="active", type="notify"}
+        values: 1x60 _x140
+      - series: node_systemd_socket_accepted_connections_total{certname="host.a", name="cups.socket"}
+        values: 0x200
+      # template instance -> no alert
+      - series: node_systemd_unit_state{certname="host.a", name="getty@tty1.service", state="active", type="idle"}
+        values: 1x60 _x140
+      # failed (covered by service::down) -> no alert
+      - series: node_systemd_unit_state{certname="host.a", name="crashed.service", state="active", type="simple"}
+        values: 1x60 0x140
+      - series: node_systemd_unit_state{certname="host.a", name="crashed.service", state="failed", type="simple"}
+        values: 0x60 1x140
+      # blacklisted -> no alert
+      - series: node_systemd_unit_state{certname="host.a", name="nginx.service", state="active", type="forking"}
+        values: 1x60 _x140
+      - series: threshold::monitor::system::service::down::blacklist{certname="host.a", name="nginx.service"}
+        values: 1x200
+      # alert toggle off -> no alert
+      - series: obmondo_monitoring{certname="host.b", alert_id="monitor::system::service::down"}
+        values: 0x200
+      - series: node_systemd_system_running{certname="host.b"}
+        values: 1x200
+      - series: node_systemd_unit_state{certname="host.b", name="gone.service", state="active", type="notify"}
+        values: 1x60 _x140
+      # host not reporting (node_exporter down) -> no alert
+      - series: obmondo_monitoring{certname="host.c", alert_id="monitor::system::service::down"}
+        values: 1x200
+      - series: node_systemd_system_running{certname="host.c"}
+        values: 1x60 _x140
+      - series: node_systemd_unit_state{certname="host.c", name="gone.service", state="active", type="notify"}
+        values: 1x60 _x140
+
+    alert_rule_test:
+      # not yet: needs 15m after the change (plus 5m staleness for gone series)
+      - alertname: monitor::system::service::stopped
+        eval_time: 70m
+        exp_alerts: []
+      - alertname: monitor::system::service::stopped
+        eval_time: 100m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              alert_id: monitor::system::service::down
+              certname: host.a
+              name: gone.service
+              state: active
+              type: notify
+            exp_annotations:
+              summary: "The system unit **gone.service** stopped on **host.a**"
+              description: "The system unit **gone.service** was running on **host.a** within the last 7 days but is no longer active (stopped, or not started after a reboot). If it should run, start and enable it: `systemctl enable --now gone.service`. If it was stopped on purpose, add it to the service down blacklist."
+          - exp_labels:
+              severity: critical
+              alert_id: monitor::system::service::down
+              certname: host.a
+              name: inactive.service
+              state: active
+              type: simple
+            exp_annotations:
+              summary: "The system unit **inactive.service** stopped on **host.a**"
+              description: "The system unit **inactive.service** was running on **host.a** within the last 7 days but is no longer active (stopped, or not started after a reboot). If it should run, start and enable it: `systemctl enable --now inactive.service`. If it was stopped on purpose, add it to the service down blacklist."

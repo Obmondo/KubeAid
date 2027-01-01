@@ -1,28 +1,26 @@
-# Azure Disk CSI Driver
+# Azure Disk CSI driver
 
-Wrapper chart for the upstream [`azuredisk-csi-driver`](https://github.com/kubernetes-sigs/azuredisk-csi-driver)
-chart (pinned to `1.34.4`, appVersion `1.34.4`), the CSI driver that provisions Azure **Managed Disk** volumes as
-`PersistentVolume`s.
+Creates [Azure managed disks](https://github.com/kubernetes-sigs/azuredisk-csi-driver) for PersistentVolumeClaims.
 
-## Why it's in KubeAid
+ClusterAid installs it in `kube-system` on self-managed Azure clusters. Don't install it on AKS, which already runs its
+own Azure Disk driver, snapshot controller and StorageClasses.
 
-Rendered for **self-managed (CAPZ) Azure clusters** — `AzureSpecificNonSecretTemplateNames` in `kubeaid-cli`.
-**AKS** clusters skip it entirely: AKS already runs its own Azure Disk CSI driver, CSI snapshot controller, and
-`StorageClass`es, so `AzureAKSSpecificNonSecretTemplateNames` is empty and no azure-specific storage/CCM addon is
-rendered on AKS beyond the common set.
+The identity of the nodes needs permission to create and attach disks in the cluster's resource group.
 
-## Prerequisites
+The chart installs the driver but no StorageClass, so volumes stay `Pending` until you create one:
 
-- Runs alongside `ccm-azure` and `azure-workload-identity-webhook` on self-managed clusters; the node identity
-  (UAMI / service principal) needs the Azure Disk data-plane role.
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: managed-csi
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: disk.csi.azure.com
+parameters:
+  skuName: StandardSSD_LRS
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+```
 
-## Key values / KubeAid-specific configuration
-
-This wrapper's own `values.yaml` is empty — no KubeAid-level overrides on top of the upstream chart's defaults.
-Override the `azuredisk-csi-driver:` key from the cluster's values overlay as needed.
-
-## Docs links
-
-- Upstream chart: <https://github.com/kubernetes-sigs/azuredisk-csi-driver/tree/master/charts>
-- Upstream project: <https://github.com/kubernetes-sigs/azuredisk-csi-driver>
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+KubeAid and ClusterAid change no upstream values. Your own go under `azuredisk-csi-driver:`.

@@ -1,54 +1,57 @@
 # Strimzi Kafka operator
 
-Wraps the [Strimzi](https://strimzi.io/) operator chart. Strimzi runs Apache Kafka on Kubernetes in
-KRaft mode and manages clusters, topics and users through custom resources.
+[Strimzi](https://strimzi.io/) runs Apache Kafka in KRaft mode, without ZooKeeper. This chart installs the operator, and
+creates a Kafka cluster with its topics and users from the values.
 
-## Why it's in KubeAid
+## Install
 
-It gives clusters a self-hosted Kafka that is declared in Git instead of bought as a managed service.
-The operator issues the cluster certificates and the user credentials itself. Besides the operator,
-this chart renders Kafka resources from its values, so a Kafka cluster, its topics and its users sit
-next to the rest of the cluster's configuration.
+[Add the Argo CD app](../Readme.md) in the namespace where Kafka should run. The operator only looks at its own
+namespace. For more, set `strimzi-kafka-operator.watchNamespaces`.
 
-## What the values render
+Without any values, you get a cluster `strimzi-kafka` with one node, one topic and one user. It has no copies of the
+data, so it is only for a test. For anything else, set your own `kafka`, `kafkaTopics` and `kafkaUser`:
 
-| Values key | Renders, per entry |
-| --- | --- |
-| `kafka` | a `Kafka` and its `KafkaNodePool` |
-| `kafkaTopics` | a `KafkaTopic` |
-| `kafkaUser` | a `KafkaUser` |
+| Key | Creates, per entry |
+|---|---|
+| `kafka` | A `Kafka` and its `KafkaNodePool` |
+| `kafkaTopics` | A `KafkaTopic` |
+| `kafkaUser` | A `KafkaUser` |
 
-The `name` of a `kafka` entry is the cluster name; topics and users point at it with `cluster`. Each
-cluster gets one node pool named `kafka`, whose nodes are both KRaft controllers and brokers, sized by
-the entry's `kafka.replicas` and `kafka.storage`. Pods are named `<cluster>-kafka-<n>`. Because the
-pool name is fixed, a release runs one Kafka cluster.
+They are lists, so your value replaces the default. Copy the entries from [`values.yaml`](./values.yaml) and change them.
+Topics and users name their cluster in `cluster`.
 
-The default [values file](./values.yaml) runs a single-node cluster with a TLS listener, one topic,
-and a user that authenticates with a client certificate. The [examples](./examples/) show a
-SCRAM-SHA-512 user, and an `ingress` listener for clients outside the cluster. Strimzi has deprecated
-the `ingress` listener type: it needs the Ingress NGINX Controller, now archived, with TLS passthrough
-enabled.
+The nodes are both controllers and brokers. Set their number with `kafka.replicas` and their volume with
+`kafka.storage`, inside the entry. With three nodes, also raise `min.insync.replicas` and the replication factors under
+`kafka.config`. The node pool is always called `kafka`, so use one Kafka cluster per namespace. The pods are
+`<cluster>-kafka-0` and so on.
 
-## Check it
+Two examples: a [user with a password (SCRAM)](./examples/kafka-scram-sha-512-authentication-values.yaml), and
+[access from outside the cluster](./examples/kafka-nginx-ingress-listener-values.yaml). The second uses the listener type
+`ingress`, which Strimzi has deprecated. It needs the Ingress NGINX controller, which is no longer maintained, with TLS
+passthrough.
+
+## Check it works
 
 ```bash
 kubectl get kafka,kafkanodepool,kafkatopic,kafkauser -n <namespace>
 ```
 
-`Kafka`, `KafkaTopic` and `KafkaUser` show `READY` as `True` once the operator has set them up.
+`Kafka`, `KafkaTopic` and `KafkaUser` must show `READY` as `True`.
 
 ## Connect a client
 
-Clients inside the cluster bootstrap from `<cluster>-kafka-bootstrap.<namespace>.svc:<listener port>`.
-The operator keeps the credentials in Secrets in the same namespace:
+The address inside the cluster is `<cluster>-kafka-bootstrap.<namespace>.svc:<port>`, by default with TLS on port 9094.
+The operator puts the credentials in Secrets in the same namespace:
 
-| Secret | Keys | Holds |
-| --- | --- | --- |
-| `<cluster>-cluster-ca-cert` | `ca.crt` | the CA that signs the broker certificates |
-| `<user>`, TLS user | `user.crt`, `user.key` | the client certificate and key |
-| `<user>`, SCRAM user | `password` | the password; the username is `<user>` |
+| Secret | Keys | Content |
+|---|---|---|
+| `<cluster>-cluster-ca-cert` | `ca.crt` | The CA that signed the certificates of the brokers |
+| `<user>`, for a TLS user | `user.crt`, `user.key` | Client certificate and key |
+| `<user>`, for a SCRAM user | `password` | The password. The user name is `<user>` |
 
-Keep hostname verification on. The broker certificates include the bootstrap and broker Service
-names, and the hosts set on an `ingress` listener. For client settings, see Strimzi's
-[Setting up client access to a Kafka cluster](https://strimzi.io/docs/operators/latest/deploying#deploy-client-access-str)
-and [Configuring user authentication](https://strimzi.io/docs/operators/latest/deploying#con-securing-client-authentication-str).
+Leave the hostname check on in the client. The certificates have the names of the Services in them, and the hosts of an
+`ingress` listener.
+
+Strimzi's docs cover the
+[client settings](https://strimzi.io/docs/operators/latest/deploying#deploy-client-access-str) and
+[authentication](https://strimzi.io/docs/operators/latest/deploying#con-securing-client-authentication-str).

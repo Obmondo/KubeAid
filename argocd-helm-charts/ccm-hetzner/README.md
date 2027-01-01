@@ -1,58 +1,51 @@
-# CCM Hetzner
+# Hetzner cloud controller manager
 
-Wrapper chart for the upstream [`hcloud-cloud-controller-manager`](https://github.com/hetznercloud/hcloud-cloud-controller-manager)
-chart (dependency aliased to `ccm-hetzner`, pinned to `1.34.0`). Per the chart description, this **replaces the
-legacy `syself/hetzner-cloud-controller-manager` fork** — upstream gained Hetzner **Robot** (bare-metal) support
-and forwards kubelet's `--node-ip` to `InternalIP` as of `v1.24.0`, which the syself fork never did.
+The [Hetzner cloud controller manager](https://github.com/hetznercloud/hcloud-cloud-controller-manager) sets the
+provider ID, addresses and labels of nodes, for Hetzner Cloud servers and for bare-metal servers from Hetzner Robot. It
+also creates Hetzner Cloud load balancers for Services of type `LoadBalancer`.
 
-## Why it's in KubeAid
+## Install
 
-This one chart directory backs **two** distinct Argo CD Applications on Hetzner clusters, differentiated only by
-values file and `nameOverride`:
+ClusterAid installs it in `kube-system`. A cluster can have it once or twice, depending on its mode:
 
-- **`ccm-hetzner`** — rendered for **bare-metal** and **hybrid** modes
-  (`HetznerCCMNonSecretTemplateNames`). Owns Hetzner **Robot** (bare-metal) node lifecycle; in hybrid mode its
-  controllers are scoped to `cloud-node,cloud-node-lifecycle` so it doesn't fight `ccm-hcloud` over Services.
-- **`ccm-hcloud`** — rendered for **hcloud** and **hybrid** modes (`HCloudCCMNonSecretTemplateNames`). Owns
-  HCloud node routing/InternalIP and all HCloud `LoadBalancer` reconciliation.
+| Application | Clusters | Takes care of |
+|---|---|---|
+| `ccm-hetzner` | bare metal, hybrid | Bare-metal nodes |
+| `ccm-hcloud` | Hetzner Cloud, hybrid | Hetzner Cloud nodes, load balancers and network routes |
 
-In a hybrid cluster both run simultaneously in `kube-system`, each scoped to its own node population.
+On a hybrid cluster both run at the same time. `ccm-hetzner` is then limited to the node controllers, so that only
+`ccm-hcloud` manages load balancers.
 
-## Prerequisites
+Both read the Secret `cloud-credentials` in `kube-system`, which ClusterAid creates:
 
-- `HCLOUD_TOKEN` / `ROBOT_USER` / `ROBOT_PASSWORD` from the `kube-system/cloud-credentials` Secret that
-  `kubeaid-cli` provisions (`pkg/core/hcloud_credentials.go`) — this chart's `values.yaml` points every
-  `secretKeyRef` at that Secret's `hcloud` / `robot-user` / `robot-password` keys (overriding the upstream
-  chart's own `hcloud`/`token` default naming so the existing Secret works unmodified).
+| Key | Content | Needed for |
+|---|---|---|
+| `hcloud` | Hetzner Cloud API token | all |
+| `robot-user`, `robot-password` | Robot web service user | bare metal, hybrid |
+| `network` | Name of the Hetzner Cloud network | when `networking.enabled` is `true` |
 
-## Key values / KubeAid-specific configuration
+## Configuration
 
-Upstream values live under the `ccm-hetzner:` key.
+Upstream values go under `ccm-hetzner:`, for both Applications.
 
-- `nameOverride: ccm-hetzner` — matches the syself-era resource name so an in-place chart switch replaces the
-  existing Deployment/ServiceAccount instead of leaving two CCMs racing for ownership of `node.status`.
-- `robot.enabled` — gates Robot (bare-metal) support; `kubeaid-cli`'s overlay sets it `true` for bare-metal/hybrid
-  and `false` otherwise (upstream defaults it to `true`).
-- `networking.enabled` (default `false`) — HCloud private-network pod routing; `kubeaid-cli` flips this on via
-  `--set` in hybrid mode (HCloud CPs reaching bare-metal workers over the private network).
-- `env.HCLOUD_TOKEN` / `ROBOT_USER` / `ROBOT_PASSWORD` / `networking.network` — wired to `cloud-credentials`
-  as above (`robot-user`/`robot-password` marked `optional: true`).
-- `nodeSelector: node-role.kubernetes.io/control-plane: ""` — runs on control-plane nodes only.
-- For the `ccm-hcloud` instance specifically: `nameOverride: ccm-hcloud`, `robot.enabled: false`,
-  `env.HCLOUD_LOAD_BALANCERS_NETWORK_ZONE`, and conditionally `HCLOUD_LOAD_BALANCERS_DISABLE_PUBLIC_NETWORK` /
-  `HCLOUD_LOAD_BALANCERS_USE_PRIVATE_IP` depending on cluster topology (workload-behind-VPN, private nodes).
+| Key | `ccm-hetzner` | `ccm-hcloud` |
+|---|---|---|
+| `nameOverride` | `ccm-hetzner` | `ccm-hcloud` |
+| `robot.enabled` | `true` | `false` |
+| `args.controllers` | `cloud-node,cloud-node-lifecycle` on hybrid | not set |
+| `networking.enabled` | `false` | `true` on hybrid clusters and with private nodes |
 
-## Operational notes
+For `ccm-hcloud`, ClusterAid also sets the load balancer network zone. With private nodes, load balancers reach them over
+the private network. On a workload cluster behind a VPN, load balancers get no public address either.
 
-- Both instances mirror the `node.kubernetes.io/not-ready:Exists:NoSchedule` toleration the bootstrap `postKubeadm`
-  step sets, so Argo CD's desired state matches and doesn't strip it on the next sync — CCM itself must be able to
-  schedule before it clears `node.cloudprovider.kubernetes.io/uninitialized`.
-- Switching from the syself fork: the old `ccm-hetzner` → `cluster-admin` ClusterRoleBinding is orphaned until
-  Argo CD prunes it (bootstrap-time `kubectl apply` won't remove it). Acceptable short-term — the orphan grants
-  the same ServiceAccount, so there's no auth regression in the gap.
+The controller runs on control-plane nodes only. ClusterAid gives it a toleration for
+`node.kubernetes.io/not-ready:NoSchedule`, the same one that the bootstrap sets. Keep it: a new node stays tainted until
+this controller has initialised it.
 
-## Docs links
+## Upgrade from the Syself fork
 
-- Upstream project: <https://github.com/hetznercloud/hcloud-cloud-controller-manager>
-- Upstream Helm repo: <https://charts.hetzner.cloud>
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+This chart used to install `syself/hetzner-cloud-controller-manager`. The upstream project replaced it when it gained
+Robot support. The new Deployment has the same name, so it replaces the old one.
+
+The old ClusterRoleBinding from `ccm-hetzner` to `cluster-admin` stays until Argo CD prunes it. Sync the Application with
+pruning to remove it.

@@ -1,0 +1,30 @@
+{{- /*
+Agents on the host network (wazuh.agent.hostNetwork) reach the master's API (token
+minting) from node addresses. With Cilium's default policy-cidr-match-mode an ipBlock in
+the master's NetworkPolicy does not match node addresses (they carry the host and
+remote-node identities), so this allows those identities to the API port.
+*/ -}}
+{{- if .Values.agentHostNetworkCiliumPolicy.enabled }}
+{{- $sub := .Subcharts.wazuh }}
+{{- $fullname := include "wazuh.fullname" $sub }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $fullname }}-agents-host-network
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-manager
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{ $fullname }}-manager
+      node-type: master
+  ingress:
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: {{ include "wazuh.api.targetPort" $sub | quote }}
+              protocol: TCP
+{{- end }}

@@ -1,0 +1,1278 @@
+## @param nameOverride String to partially override the names of the components.
+##
+nameOverride: null # @schema type: [string, null]
+## @param fullnameOverride String to fully override the fullname of the components.
+##
+fullnameOverride: null # @schema type: [string, null]
+## @param autoreload.enabled if enabled annotations will be added to recreated the statefulset on config changes.
+##
+autoreload:
+  enabled: false
+
+## @section global These parameters control the global networking behavior across all services.
+##
+global: # @schema additionalProperties: true
+  ## @param global.dualStack.enabled Enables dual-stack networking logic globally.
+  ## @param global.dualStack.ipFamilyPolicy Sets the IP family policy for Kubernetes Services.
+  ## @param global.dualStack.ipFamilies A list defining the order of IP families.
+  dualStack:
+    enabled: false
+    ipFamilyPolicy: ""
+    ipFamilies: []
+  ## DNS egress of every NetworkPolicy (dashboard, indexer, master, workers): UDP and TCP 53 to these
+  ## NetworkPolicy peers. An empty list allows 53 to any destination. With NodeLocal DNSCache the pods
+  ## query a link-local IP on the node, which no pod selector matches: add it as an ipBlock, e.g.
+  ## `- ipBlock: {cidr: 169.254.25.10/32}`.
+  ## See "NetworkPolicy DNS egress" in the README.
+  ## @skip global.networkPolicy.dns.to
+  networkPolicy:
+    dns:
+      to: # @schema item: object; itemProperties: {podSelector: {type: object, additionalProperties: true}, namespaceSelector: {type: object, additionalProperties: true}, ipBlock: {type: object, additionalProperties: true}}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: coredns
+
+## @section cert-manager This are the parameters for the official sub-chart for cert-manager, here you
+## can set all available values of the official Chart.
+## Ref: https://github.com/cert-manager/cert-manager/blob/master/deploy/charts/cert-manager/values.yaml
+##
+cert-manager: # @schema additionalProperties: true
+  ## @param cert-manager.enabled this enabled or disables the sub-chart getting deployed.
+  ##
+  enabled: false
+## @section certificates If cert-manager is present, the certificates can be generated automatically.
+##
+certificates:
+  ## @param certificates.enabled deploy all certificates and issuer configuration with certmanager if enabled
+  enabled: true
+  ## @param certificates.requestPolicy.enabled Enable CertificateRequestPolicy
+  requestPolicy:
+    enabled: false
+  ## Parameters for the issuer.
+  ##
+  issuer:
+    ## @param certificates.issuer.name of the issuer used for signing the certificates. If this is null
+    ## a new selfsigned issuer will be created with the chart.
+    ##
+    name: null # @schema type: [string, null]
+    ## @param certificates.issuer.type defines the type of the issuer, possible values are issuer and
+    ## ClusterIssuer.
+    ##
+    type: issuer
+  ## @param certificates.duration timeframe for validity of cert.
+  ##
+  duration: 2160h # 90d
+  ## @param certificates.renewBefore timeframe before the cert gets renewed.
+  ##
+  renewBefore: 360h # 15d
+  ## @param certificates.subject.organization Organization for the internal certificate.
+  ## @param certificates.subject.country Country for the internal certificate.
+  ## @param certificates.subject.locality Locality for the internal certificate.
+  ##
+  subject:
+    organization: Company
+    country: US
+    locality: California
+
+## @section externalIndexer configuration of the wazuh indexer.
+##
+externalIndexer:
+  ## @param externalIndexer.enabled defines if we use external indexer or not
+  enabled: false
+  ## @param externalIndexer.host defines external indexer address
+  host: https://wazuh-indexer.example.com
+  ## @param externalIndexer.port defines external indexer port
+  port: 9200
+
+## @section indexer configuration of the wazuh indexer.
+##
+indexer:
+  ## @param indexer.enabled defines if we deploy indexer or not
+  enabled: true
+  ## @param indexer.fullnameOverride String to fully override the fullname of the indexer resources.
+  fullnameOverride: null # @schema type: [string, null]
+
+  ## @param indexer.serviceAccount.create Create service account for indexer
+  ## @param indexer.serviceAccount.annotations Annotations for indexer service account
+  ## @param indexer.serviceAccount.name Name of the indexer service account
+  ## @param indexer.serviceAccount.automountServiceAccountToken Mount the service account token in the pods
+  serviceAccount:
+    create: false
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    name: "wazuh-indexer"
+    automountServiceAccountToken: false
+  ## @param indexer.replicas number of replicas used in statefulset.
+  ##
+  replicas: 3
+  ## @param indexer.annotations additional annotations set on statefulset.
+  ##
+  annotations: {} # @schema additionalProperties: true; skipProperties: true
+  ## @param indexer.extraPodLabels Extra labels to add to the indexer pods.
+  ##
+  extraPodLabels: {} # @schema additionalProperties: true; skipProperties: true
+  ## @param indexer.updateStrategy updateStrategy for the statefulset.
+  ##
+  updateStrategy: RollingUpdate
+  ## Parameters for the image of the indexer.
+  ##
+  images:
+    ## @param indexer.images.repository name of the image used.
+    repository: wazuh/wazuh-indexer
+    ## @param indexer.images.tag Tag of the image.
+    ## @param indexer.images.pullPolicy pullPolicy of the image.
+    tag: "5.0.0"
+    pullPolicy: IfNotPresent
+    ## @param indexer.images.imagePullSecrets.enabled Enable pulling image using secret.
+    ## @param indexer.images.imagePullSecrets.secret Map of secret names to authenticate.
+    imagePullSecrets:
+      enabled: false
+      secret: {} # @schema type: [object, array]; additionalProperties: true; skipProperties: true
+  ## @param indexer.resources.requests.cpu Minimum CPU assigned to the pod.
+  ## @param indexer.resources.requests.memory Minimum memory assigned to the pod.
+  ## @param indexer.resources.limits.cpu Maximum CPU used by the pod.
+  ## @param indexer.resources.limits.memory Maximum memory used by the pod.
+  resources: # @schema additionalProperties: true; skipProperties: true
+    requests:
+      cpu: 500m
+      memory: 3Gi
+    limits:
+      cpu: 1000m
+      memory: 4Gi
+  ## @param indexer.pdb.enabled Enables pdb for indexer.
+  ## @skip indexer.pdb.maxUnavailable
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  ## @param indexer.livenessProbe.periodSeconds How often to perform the probe.
+  ## @param indexer.livenessProbe.timeoutSeconds When the probe times out.
+  ## @param indexer.livenessProbe.failureThreshold Minimum failures for the probe to be considered failed after having succeeded.
+  ## @param indexer.livenessProbe.successThreshold Minimum successes for the probe to be considered successful after having failed.
+  ## @param indexer.livenessProbe.initialDelaySeconds Delay before liveness probe is initiated.
+  ## @skip indexer.livenessProbe.tcpSocket
+  livenessProbe: # @schema additionalProperties: true; skipProperties: true
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 10
+    successThreshold: 1
+    initialDelaySeconds: 10
+    tcpSocket:
+      port: 9200
+  ## @param indexer.readinessProbe.periodSeconds How often to perform the probe.
+  ## @param indexer.readinessProbe.timeoutSeconds When the probe times out.
+  ## @param indexer.readinessProbe.failureThreshold Minimum failures for the probe to be considered failed after having succeeded.
+  ## @param indexer.readinessProbe.successThreshold Minimum successes for the probe to be considered successful after having failed.
+  ## @param indexer.readinessProbe.initialDelaySeconds Delay before liveness probe is initiated.
+  ## @skip indexer.readinessProbe.exec
+  ## Ready only when the security plugin reports UP: a node that has not joined the cluster
+  ## (no cluster manager) or whose security index is not initialized gets no traffic.
+  readinessProbe: # @schema additionalProperties: true; skipProperties: true
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 10
+    successThreshold: 1
+    initialDelaySeconds: 10
+    exec:
+      command:
+        - /bin/sh
+        - -c
+        - curl -fsk --max-time 4 https://localhost:9200/_plugins/_security/health | grep -q '"status":"UP"'
+  ## @param indexer.securityContext Pod security context. Wazuh 5.0 starts as root, resolves its
+  ## credentials and drops to wazuh-indexer (uid 101): no runAsUser and no fsGroup.
+  securityContext: {} # @schema additionalProperties: true; skipProperties: true
+  ## @param indexer.networkPolicy.enabled Specifies whether a NetworkPolicy should be created.
+  networkPolicy:
+    ## @param indexer.networkPolicy.allowCtiEgress Let the indexer reach HTTPS (443) to download Wazuh 5.0 threat-intelligence content.
+    allowCtiEgress: true
+    enabled: true
+    ## @param indexer.networkPolicy.extraIngresses specify additional ingress rules for the NetworkPolicy.
+    extraIngresses: []
+    ## @param indexer.networkPolicy.extraEgresses specify additional egress rules for the NetworkPolicy.
+    extraEgresses: []
+  ## @param indexer.service.type Type of the created service.
+  ## @param indexer.service.annotations Annotations of the created service.
+  ## @param indexer.service.httpPort Port for the http endpoint.
+  ## @param indexer.service.nodes Port for the nodes endpoint.
+  ## @param indexer.service.metrics Port for the metrics endpoint.
+  service:
+    type: ClusterIP
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    httpPort: 9200
+    nodes: 9300
+    metrics: 9600
+  ## @param indexer.nodeSelector nodeSelector
+  nodeSelector: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param indexer.tolerations Tolerations for indexer pods
+  tolerations: []
+
+  ## @param indexer.affinity Affinity rules for indexer pods
+  affinity: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param indexer.dnsPolicy DNS policy for the pod
+  dnsPolicy: ""
+
+  ## @param indexer.dnsConfig DNS configuration for the pod
+  dnsConfig: {} # @schema additionalProperties: true; skipProperties: true
+  # Example:
+  # dnsConfig:
+  #   nameservers:
+  #     - 1.2.3.4
+  #   searches:
+  #     - ns1.svc.cluster-domain.example
+  #     - my.dns.search.suffix
+  #   options:
+  #     - name: ndots
+  #       value: "2"
+
+  ## @param indexer.additionalEnv Possibility to define additional env vars in the pod.
+  additionalEnv: []
+  ## @param indexer.additionalVolumes Possibility to define additional volumes in the pod.
+  additionalVolumes: []
+  ## @param indexer.additionalVolumeMounts Possibility to define additional volumeMounts in the pod.
+  additionalVolumeMounts: []
+  ## Optional overrides for the indexer config files. Each value defaults to the
+  ## content shipped in the chart (opensearch.yml in the configmap, the OpenSearch
+  ## security files in the securityconfig secret). Leave empty to use that default;
+  ## set a value to manage the config through values.yaml instead.
+  ## @param indexer.config.opensearch Override for opensearch.yml. If empty, the chart default is used.
+  ## @param indexer.config.internalUsers Override for internal_users.yml. If empty, the chart default is used.
+  ## @param indexer.config.internalUsersExistingSecret Existing Secret containing internal_users.yml, mounted by the indexer and securityadmin Job instead of generating the file. Mutually exclusive with internalUsers.
+  ## @param indexer.config.securityConfig Override for config.yml (OpenSearch security config). If empty, the chart default is used.
+  ## @param indexer.config.rolesMapping Override for roles_mapping.yml. If empty, the chart default is used.
+  ## @param indexer.config.roles Override for roles.yml. If empty, the chart default is used.
+  ## @param indexer.config.tenants Override for tenants.yml. If empty, the chart default is used.
+  ## @param indexer.config.nodesDn Override for nodes_dn.yml. If empty, the chart default is used.
+  ## @param indexer.config.allowlist Override for allowlist.yml (whitelist.yml in 4.x). If empty, the Wazuh 5.0 default is used.
+  config:
+    opensearch: ""
+    internalUsers: ""
+    # The Secret must be in the release namespace. Its internal_users.yml key is required;
+    # a missing Secret/key blocks Pod startup rather than falling back to demo users.
+    # In this mode, generated role mappings use dashboard.cred.username without lookup;
+    # it must match the username in the external file and dashboard credential Secret.
+    internalUsersExistingSecret: ""
+    securityConfig: ""
+    rolesMapping: ""
+    roles: ""
+    tenants: ""
+    nodesDn: ""
+    allowlist: ""
+  ## @param indexer.additionalConfigs Additional configurations to add to the configmap
+  additionalConfigs: {} # @schema additionalProperties: true; skipProperties: true
+  ## LDAP / Active Directory authentication for the indexer (OpenSearch Security)
+  ## @param indexer.ldap.enabled Enable LDAP authentication domain
+  ## @param indexer.ldap.order Auth domain order (lower = higher priority)
+  ## @param indexer.ldap.enableSSL Enable SSL
+  ## @param indexer.ldap.enableStartTLS Enable Start TLS
+  ## @param indexer.ldap.enableSSLClientAuth Enable SSL client auth
+  ## @param indexer.ldap.verifyHostnames Verify hostnames
+  ## @param indexer.ldap.hosts List of LDAP hosts (host:port)
+  ## @param indexer.ldap.bindDn Distinguished name for LDAP bind user
+  ## @param indexer.ldap.existingSecret Kubernetes Secret containing the LDAP bind password
+  ## @param indexer.ldap.bindPasswordKey Key in the secret containing the bind password
+  ## @param indexer.ldap.userbase LDAP search base for users
+  ## @param indexer.ldap.usersearch LDAP user search filter ({0} is replaced with the username)
+  ## @param indexer.ldap.usernameAttribute LDAP attribute used as username (null = use DN)
+  ldap:
+    enabled: false
+    order: 5
+    enableSSL: false
+    enableStartTLS: false
+    enableSSLClientAuth: false
+    verifyHostnames: true
+    hosts:
+      - localhost:389
+    bindDn: null # @schema type: [string, null]
+    existingSecret: ""
+    bindPasswordKey: "password"
+    userbase: "ou=people,dc=example,dc=com"
+    usersearch: "(sAMAccountName={0})"
+    usernameAttribute: null # @schema type: [string, null]
+    ## @skip indexer.ldap.authz
+    authz:
+      enabled: false
+      hosts: []
+      bindDn: null # @schema type: [string, null]
+      existingSecret: ""
+      bindPasswordKey: "password"
+      rolebase: "ou=groups,dc=example,dc=com"
+      rolesearch: "(member={0})"
+      userroleattribute: null # @schema type: [string, null]
+      userrolename: disabled
+      rolename: cn
+      resolveNestedRoles: true
+      userbase: "ou=people,dc=example,dc=com"
+      usersearch: "(uid={0})"
+    ## @skip indexer.ldap.roleMappings
+    roleMappings:
+      allAccess:
+        backendRoles: []
+      readall:
+        backendRoles: []
+      manageSnapshots:
+        backendRoles: []
+      kibanaServer:
+        backendRoles: []
+      kibanaUser:
+        backendRoles: []
+      manageWazuhIndex:
+        backendRoles: []
+    ## @skip indexer.ldap.extraRoleMappings
+    extraRoleMappings: {} # @schema additionalProperties: true; skipProperties: true
+    # Example for a custom role:
+    # wazuh_admin:
+    #   reserved: false
+    #   backend_roles:
+    #     - "group"
+
+  ## @skip indexer.sysctlImage
+  sysctlImage:
+    enabled: false
+    images:
+      repository: bitnamilegacy/os-shell
+      tag: 12-debian-12-r43
+
+  ## @param indexer.initContainers Possibility to define additional init containers in the pod.
+  initContainers: []
+
+  ## @skip indexer.env
+  env:
+    # 2 GB heap as in wazuh-kubernetes v5.0.0; keep indexer.resources.limits.memory about twice
+    # the heap. 1 GB trips the circuit breakers (HTTP 429) while 5.0 content loads.
+    OPENSEARCH_JAVA_OPTS: "-Xms2g -Xmx2g -Dlog4j2.formatMsgNoLookups=true"
+    CLUSTER_NAME: "wazuh"
+    NETWORK_HOST: "0.0.0.0"
+    DISABLE_INSTALL_DEMO_CONFIG: "true"
+  ## @param indexer.pvc.extraLabels Add additional labels to the PersistentVolumeClaim metadata
+  ## @param indexer.pvc.extraAnnotations Add additional annotations to the PersistentVolumeClaim metadata
+  pvc:
+    extraLabels: {} # @schema additionalProperties: true; skipProperties: true
+    extraAnnotations: {} # @schema additionalProperties: true; skipProperties: true
+  ## @param indexer.storageSize Defines the size of the pvc used by the statefulset.
+  ## @param indexer.storageClass Defines the storageClass of the pvc used by the statefulset.
+  storageSize: 50Gi
+  storageClass: null # @schema type: [string, null]
+
+  ## @skip indexer.extraSpec
+  extraSpec:
+    statefulSet: {} # @schema additionalProperties: true; skipProperties: true
+    pod: {} # @schema additionalProperties: true; skipProperties: true
+    container: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @section indexer.snapshot Configuration for OpenSearch snapshot repositories.
+  ## Ref: https://docs.opensearch.org/latest/tuning-your-cluster/availability-and-recovery/snapshots/snapshot-restore/
+  ##
+  snapshot:
+    ## @param indexer.snapshot.enabled Enable snapshot repository configuration on the indexer.
+    ##
+    enabled: false
+    ## @param indexer.snapshot.fs.path Path inside the container where snapshots are stored.
+    ## This path is set as path.repo in opensearch.yml and must be accessible by all indexer nodes.
+    ##
+    fs:
+      path: /mnt/snapshots
+      ## @param indexer.snapshot.fs.storageSize Size of the PVC used for the snapshot volume.
+      ##
+      storageSize: 50Gi
+      ## @param indexer.snapshot.fs.storageClass StorageClass for the snapshot PVC.
+      ## Must support ReadWriteMany access mode (e.g. azurefile, azurefile-csi, efs-sc, nfs-client).
+      ## Standard block storage (managed-csi, gp3, etc.) will NOT work.
+      ##
+      storageClass: ""
+      ## @param indexer.snapshot.fs.accessModes Access modes for the snapshot PVC.
+      ##
+      accessModes:
+        - ReadWriteMany
+      ## @param indexer.snapshot.fs.existingClaim Name of an existing PVC to use instead of creating one.
+      ## If set, storageSize, storageClass, and accessModes are ignored.
+      ##
+      existingClaim: ""
+
+  ## Override the indexer job annotations from the default Helm hooks
+  ## @param indexer.job.annotations Annotations to add to the indexer job.
+  ## @param indexer.job.resources.requests.cpu Minimum CPU assigned to the job pod.
+  ## @param indexer.job.resources.requests.memory Minimum memory assigned to the job pod.
+  ## @param indexer.job.resources.limits.cpu Maximum CPU used by the job pod.
+  ## @param indexer.job.resources.limits.memory Maximum memory used by the job pod.
+  job:
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    resources: # @schema additionalProperties: true; skipProperties: true
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+  # Example:
+  # job:
+  #   annotations:
+  #     argocd.argoproj.io/hook: PostSync
+  #     argocd.argoproj.io/hook-delete-policy: HookSucceeded,BeforeHookCreation
+
+## @section dashboard configuration of the wazuh dashboard. Kibana for elasticsearch with Wazuh plugins
+dashboard:
+  ## @param dashboard.enabled defines if we deploy dashboard or not
+  enabled: true
+  ## @param dashboard.serviceAccount.create Create service account
+  ## @param dashboard.serviceAccount.annotations Annotations for service account
+  ## @param dashboard.serviceAccount.name Name of the service account
+  ## @param dashboard.serviceAccount.automountServiceAccountToken Mount the service account token in the pods
+  serviceAccount:
+    create: false
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    name: "wazuh-dashboard"
+    automountServiceAccountToken: false
+  ## @param dashboard.replicas number of replicas used in deployment.
+  replicas: 1
+  ## @param dashboard.annotations additional annotations set on deployment.
+  annotations: {} # @schema additionalProperties: true; skipProperties: true
+  ## @param dashboard.extraPodLabels Extra labels to add to the dashboard pods.
+  extraPodLabels: {} # @schema additionalProperties: true; skipProperties: true
+  ## @param dashboard.images.repository name of the image used.
+  ## @param dashboard.images.tag Tag of the image.
+  ## @param dashboard.images.pullPolicy pullPolicy of the image.
+  ## @param dashboard.images.updateStrategy updateStrategy of the image.
+  images:
+    repository: wazuh/wazuh-dashboard
+    tag: "5.0.0"
+    pullPolicy: IfNotPresent
+    updateStrategy: OnDelete
+  ## @param dashboard.resources.requests.cpu Minimum CPU assigned to the pod.
+  ## @param dashboard.resources.requests.memory Minimum memory assigned to the pod.
+  ## @param dashboard.resources.limits.cpu Maximum CPU used by the pod.
+  ## @param dashboard.resources.limits.memory Maximum memory used by the pod.
+  resources: # @schema additionalProperties: true; skipProperties: true
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  ## @param dashboard.pdb.enabled Enables pdb for dashboard.
+  ## @skip dashboard.pdb.maxUnavailable
+  pdb:
+    enabled: false
+    maxUnavailable: 1
+  ## @param dashboard.livenessProbe.periodSeconds How often to perform the probe.
+  ## @param dashboard.livenessProbe.timeoutSeconds When the probe times out.
+  ## @param dashboard.livenessProbe.failureThreshold Minimum failures for the probe to be considered failed.
+  ## @param dashboard.livenessProbe.successThreshold Minimum successes.
+  ## @param dashboard.livenessProbe.initialDelaySeconds Delay before liveness probe.
+  ## Startup probe: on its first start the Wazuh 5.0 dashboard imports its saved objects one by one
+  ## (about a second each), which takes longer than the liveness probe allows; until this probe passes,
+  ## the liveness probe does not run. Up to 30 minutes by default.
+  ## @param dashboard.startupProbe.periodSeconds How often to perform the probe.
+  ## @param dashboard.startupProbe.timeoutSeconds When the probe times out.
+  ## @param dashboard.startupProbe.failureThreshold Failures before the container is restarted (x periodSeconds).
+  ## @skip dashboard.startupProbe.httpGet
+  startupProbe: # @schema additionalProperties: true; skipProperties: true
+    httpGet:
+      path: /api/status
+      port: 5601
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 180
+  ## @skip dashboard.livenessProbe.httpGet
+  livenessProbe: # @schema additionalProperties: true; skipProperties: true
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 10
+    successThreshold: 1
+    initialDelaySeconds: 10
+    httpGet:
+      path: /api/status
+      port: 5601
+  ## @param dashboard.readinessProbe.periodSeconds How often to perform the probe.
+  ## @param dashboard.readinessProbe.timeoutSeconds When the probe times out.
+  ## @param dashboard.readinessProbe.failureThreshold Minimum failures for the probe to be considered failed.
+  ## @param dashboard.readinessProbe.successThreshold Minimum successes.
+  ## @param dashboard.readinessProbe.initialDelaySeconds Delay before liveness probe.
+  ## @skip dashboard.readinessProbe.httpGet
+  readinessProbe: # @schema additionalProperties: true; skipProperties: true
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 10
+    successThreshold: 1
+    initialDelaySeconds: 10
+    httpGet:
+      path: /api/status
+      port: 5601
+  ## @param dashboard.securityContext Parameter to configure the securityContext of the pod.
+  securityContext: {} # @schema additionalProperties: true; skipProperties: true
+  ## @param dashboard.networkPolicy.enabled Specifies whether a NetworkPolicy should be created.
+  ## @param dashboard.networkPolicy.extraIngresses specify additional ingress rules for the NetworkPolicy.
+  ## @param dashboard.networkPolicy.extraEgresses specify additional egress rules for the NetworkPolicy.
+  networkPolicy:
+    enabled: true
+    extraIngresses: []
+    extraEgresses: []
+  ## @param dashboard.service.type Type of the created service.
+  ## @param dashboard.service.labels Labels of the created service.
+  ## @param dashboard.service.annotations Annotations of the created service.
+  ## @param dashboard.service.httpPort Port for the http endpoint.
+  ## @param dashboard.service.nodePort Node port of the service, only used when type is NodePort.
+  service:
+    type: ClusterIP
+    labels: {} # @schema additionalProperties: true; skipProperties: true
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    httpPort: 5601
+    nodePort: null # @schema type: [integer, null]
+  ## @param dashboard.nodeSelector nodeSelector
+  nodeSelector: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param dashboard.tolerations Tolerations
+  tolerations: []
+
+  ## @param dashboard.affinity Affinity
+  affinity: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param dashboard.dnsPolicy DNS policy for the pod
+  dnsPolicy: ""
+
+  ## @param dashboard.dnsConfig DNS configuration for the pod
+  dnsConfig: {} # @schema additionalProperties: true; skipProperties: true
+  # Example:
+  # dnsConfig:
+  #   nameservers:
+  #     - 1.2.3.4
+  #   searches:
+  #     - ns1.svc.cluster-domain.example
+  #     - my.dns.search.suffix
+  #   options:
+  #     - name: ndots
+  #       value: "2"
+
+  ## @param dashboard.additionalEnv Possibility to define additional env vars in the pod.
+  additionalEnv: []
+  ## @param dashboard.indexerVerificationMode How the dashboard verifies the indexer certificate: full, certificate or none.
+  indexerVerificationMode: full
+  ## @param dashboard.enable_ssl with this you will be able to access kibana on http port instead of
+  enable_ssl: false
+  ## @param dashboard.config Configuration of the dashboard parameters, this should not be changed.
+  config: |
+    {{ include "wazuh.dashboard.config" . }}
+
+
+  ## @param dashboard.basicAuth.enabled Enable basicAuth
+  ## @param dashboard.basicAuth.order Order for basicAuth
+  ## @param dashboard.basicAuth.challenge Challenge for basicAuth
+  basicAuth:
+    enabled: true
+    order: 4
+    challenge: true
+
+  ## @param dashboard.server.extraConf Set extra config for Wazuh Dashboard
+  server:
+    extraConf: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @skip dashboard.sso
+  sso:
+    oidc:
+      enabled: false
+      primary: false
+      url: ""
+      logoutUrl: ""
+      ## Public dashboard URL used as OIDC base_redirect_url. Defaults to
+      ## https://<dashboard.ingress.host>, or to the chart-managed Gateway listener URL.
+      ## Set explicitly for direct Gateway attachment.
+      baseRedirectUrl: ""
+      scope: "openid profile email address phone"
+      issuer: ""
+      order: 1
+      existingSecret: ""
+      clientIdKey: "OPENSEARCH_OIDC_CLIENT_ID"
+      clientSecretKey: "OPENSEARCH_OIDC_CLIENT_SECRET"
+      config:
+        subjectKey: "preferred_username"
+        rolesKey: "roles"
+      roleMappings:
+        allAccess:
+          backendRoles: []
+        kibanaServer:
+          backendRoles: []
+        kibanaUser:
+          backendRoles: []
+      extraRoleMappings: {} # @schema additionalProperties: true; skipProperties: true
+      customizeLoginButton:
+        enabled: false
+        text: "Log In with Single sign-on (OIDC)"
+        imageUrl: ""
+        showImage: false
+      idp:
+        enableSSL: false
+        pemtrustedcasFilePath: ""
+        pemtrustedcasContent: |-
+          -----BEGIN CERTIFICATE-----
+          -----END CERTIFICATE-----
+
+    saml:
+      enabled: false
+      primary: false
+      metadataUrl: ""
+      idpEntityId: ""
+      enableSSL: false
+      pemtrustedcasFilePath: ""
+      pemtrustedcasContent: |-
+        -----BEGIN CERTIFICATE-----
+        -----END CERTIFICATE-----
+      spEntityId: "wazuh-saml"
+      ## Public dashboard URL used as SAML kibana_url. Defaults to https://<dashboard.ingress.host>,
+      ## or to the chart-managed Gateway listener URL. When
+      ## dashboard.gateway.listenerSet.enabled=false, set this explicitly.
+      kibanaUrl: ""
+      order: 1
+      exchangeKey: ""
+      config:
+        rolesKey: "Roles"
+      roleMappings:
+        allAccess:
+          backendRoles: []
+        kibanaServer:
+          backendRoles: []
+        kibanaUser:
+          backendRoles: []
+      extraRoleMappings: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param dashboard.ingress.enabled Enable ingress record generation for dashboard.
+  ## @param dashboard.ingress.className Defines the ingress class name used.
+  ## @param dashboard.ingress.tls Allows to use specific tls certificate.
+  ## @param dashboard.ingress.annotations Used for detailed configuration.
+  ## @param dashboard.ingress.host Defines the hostname and URL under which the dashboard gets
+  ingress:
+    enabled: false
+    className: ""
+    tls: []
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    host: "wazuh.example.com"
+
+  ## @param dashboard.gateway.enabled Enable Gateway API resources (HTTPRoute + parent) for dashboard, as an alternative to dashboard.ingress.
+  ## @param dashboard.gateway.host Defines the hostname under which the dashboard is exposed through the Gateway.
+  ## @param dashboard.gateway.annotations Annotations to add on the ListenerSet.
+  ## @param dashboard.gateway.parentRef.group Group of the parent Gateway reference.
+  ## @param dashboard.gateway.parentRef.kind Kind of the parent Gateway reference.
+  ## @param dashboard.gateway.parentRef.name Name of the parent Gateway. Required when dashboard.gateway.enabled is true.
+  ## @param dashboard.gateway.parentRef.namespace Namespace of the parent Gateway. Empty when the Gateway is in the same namespace.
+  ## @param dashboard.gateway.listenerSet.enabled Create a dedicated ListenerSet and attach the HTTPRoute to it. Disable to attach the HTTPRoute directly to the parent Gateway, for Gateways that do not allow ListenerSets (spec.allowedListeners).
+  ## @param dashboard.gateway.tls.enabled Terminate edge TLS (client to Gateway) on the listener for the dashboard hostname.
+  ## @param dashboard.gateway.tls.secretName Name of the Secret holding the edge TLS certificate. Defaults to "<fullname>-dashboard-letsencrypt" when tls.certificate.create is true.
+  ## @param dashboard.gateway.tls.certificate.create Create a cert-manager Certificate for the edge TLS secret, or reuse tls.secretName.
+  ## @param dashboard.gateway.tls.issuerRef.name Issuer signing the edge TLS certificate. Required when tls.certificate.create is true.
+  ## @param dashboard.gateway.tls.issuerRef.kind Kind of the issuer signing the edge TLS certificate (Issuer or ClusterIssuer).
+  ## @param dashboard.gateway.tls.issuerRef.group Group of the issuer signing the edge TLS certificate.
+  ## @param dashboard.gateway.backendTLS.caCertificateRef.name Name of an existing ConfigMap (key ca.crt) used by the Gateway to validate the dashboard backend TLS certificate. Required when dashboard.gateway.enabled and dashboard.enable_ssl are both true.
+  gateway:
+    enabled: false
+    host: "wazuh.example.com"
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    parentRef:
+      group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ""
+      namespace: ""
+    listenerSet:
+      enabled: true
+    tls:
+      enabled: false
+      secretName: ""
+      certificate:
+        create: true
+      issuerRef:
+        name: ""
+        kind: ClusterIssuer
+        group: cert-manager.io
+    backendTLS:
+      caCertificateRef:
+        name: ""
+
+  ## @skip dashboard.extraSpec
+  extraSpec:
+    deployment: {} # @schema additionalProperties: true; skipProperties: true
+    pod: {} # @schema additionalProperties: true; skipProperties: true
+    container: {} # @schema additionalProperties: true; skipProperties: true
+
+## @section wazuh configuration of the wazuh core component.
+##
+## Wazuh 5.0 deployment credentials, one Secret for every component.
+## There are no defaults and nothing is generated: each component stores its credentials on
+## first start and ignores later changes, and a generated value would change on every render
+## under GitOps tools. Set existingSecret (keys as listed), or every value below.
+## Change a credential of a running deployment with /password-tool.sh in the component.
+credentials:
+  ## @param credentials.existingSecret Secret with the keys WAZUH_INDEXER_ADMIN_PASSWORD, WAZUH_INDEXER_KIBANASERVER_PASSWORD, WAZUH_INDEXER_MANAGER_PASSWORD, WAZUH_MANAGER_API_PASSWORD, WAZUH_MANAGER_WUI_PASSWORD, WAZUH_ENROLLMENT_PASSWORD and WAZUH_CLUSTER_KEY.
+  existingSecret: ""
+  ## @param credentials.indexerAdminPassword Indexer user admin (WAZUH_INDEXER_ADMIN_PASSWORD).
+  indexerAdminPassword: ""
+  ## @param credentials.indexerDashboardPassword Indexer user kibanaserver, used by the dashboard (WAZUH_INDEXER_KIBANASERVER_PASSWORD).
+  indexerDashboardPassword: ""
+  ## @param credentials.indexerManagerPassword Indexer user wazuh-manager, used by the managers (WAZUH_INDEXER_MANAGER_PASSWORD).
+  indexerManagerPassword: ""
+  ## @param credentials.apiPassword Wazuh API superuser wazuh (WAZUH_MANAGER_API_PASSWORD).
+  apiPassword: ""
+  ## @param credentials.apiDashboardPassword Wazuh API user wazuh-internal-client, used by the dashboard (WAZUH_MANAGER_WUI_PASSWORD).
+  apiDashboardPassword: ""
+  ## @param credentials.enrollmentPassword Enrollment password of 4.x agents on port 1515 (WAZUH_ENROLLMENT_PASSWORD), only with wazuh.manager.enrollmentPassword.
+  enrollmentPassword: ""
+  ## @param credentials.clusterKey Manager cluster key, exactly 32 characters from A-Z a-z 0-9 (WAZUH_CLUSTER_KEY).
+  clusterKey: ""
+
+wazuh:
+  ## @param wazuh.enabled enable the deployment of wazuh core component
+  enabled: true
+  ## @param wazuh.serviceAccount.create Create service account
+  ## @param wazuh.serviceAccount.annotations Annotations for service account
+  ## @param wazuh.serviceAccount.name Name of the service account
+  ## @param wazuh.serviceAccount.automountServiceAccountToken Mount the service account token in the pods
+  serviceAccount:
+    create: false
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    name: "wazuh-manager"
+    automountServiceAccountToken: false
+  ## @param wazuh.syslog_enable Enables the syslog of the wazuh instance.
+  syslog_enable: false
+  ## Transports of the workers' syslog listener on port 514: tcp, udp or both. One <remote> is
+  ## rendered per protocol, and the worker ports, Service, NetworkPolicy and LoadBalancer follow
+  ## the same list. Drop a `wazuh.worker.extraConf` udp <remote> workaround when adding udp here,
+  ## or remoted gets two listeners on udp/514.
+  ## Sources allowed to send to that listener, one <allowed-ips> each.
+  ## Restrict it to the senders' CIDRs: the listener has neither TLS nor authentication.
+  ## @param wazuh.syslog.protocols Syslog listener transports on port 514 (`tcp` and/or `udp`).
+  ## @param wazuh.syslog.allowedIps IPs or CIDRs allowed to send syslog to the workers.
+  ## NetworkPolicy peers (podSelector, namespaceSelector, ipBlock) allowed to reach port 514 on the
+  ## workers, rendered as `from` on the worker NetworkPolicy's syslog rule. Empty: any source.
+  ## @param wazuh.syslog.networkPolicyFrom NetworkPolicy peers allowed to reach the workers' syslog port (empty: any source).
+  syslog:
+    protocols: # @schema itemEnum: [tcp, udp]; uniqueItems: true; minItems: 1
+      - tcp
+    allowedIps:
+      - any
+    networkPolicyFrom: [] # @schema item: object; itemProperties: {podSelector: {type: object, additionalProperties: true}, namespaceSelector: {type: object, additionalProperties: true}, ipBlock: {type: object, additionalProperties: true}}
+  ## @param wazuh.images.repository name of the image used.
+  ## @param wazuh.images.tag Tag of the image.
+  ## @param wazuh.images.pullPolicy pullPolicy of the image.
+  ## @param wazuh.images.imagePullSecrets.enabled Enable pulling image using secret.
+  ## @param wazuh.images.imagePullSecrets.secret Map of secret names to authenticate.
+  images:
+    repository: wazuh/wazuh-manager
+    tag: "5.0.0"
+    pullPolicy: IfNotPresent
+    imagePullSecrets:
+      enabled: false
+      secret: {} # @schema type: [object, array]; additionalProperties: true; skipProperties: true
+  ## @param wazuh.loadBalancer.enabled Enable LoadBalancer service for external agent connections
+  ## @param wazuh.loadBalancer.annotations Annotations for LoadBalancer service
+  ## @param wazuh.loadBalancer.ports Inline array of port names to expose; empty means all ports are included
+  ## @param wazuh.loadBalancer.loadBalancerSourceRanges List of CIDR ranges allowed to reach the LoadBalancer; rendered whenever non-empty
+  ## @param wazuh.loadBalancer.externalTrafficPolicy External traffic policy for the LoadBalancer (e.g. Local or Cluster); omitted if empty
+  ## @param wazuh.loadBalancer.internalTrafficPolicy Internal traffic policy for the LoadBalancer (e.g. Cluster or Local); omitted if empty
+  ## @param wazuh.loadBalancer.allocateLoadBalancerNodePorts Whether to allocate node ports for the LoadBalancer; omitted if null
+  loadBalancer:
+    enabled: false
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    ports: ["registration", "agents-events"]
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+    internalTrafficPolicy: ""
+    allocateLoadBalancerNodePorts: null # @schema type: [boolean, null]
+  ## @param wazuh.service.annotations Annotations of the created service.
+  ## @param wazuh.service.port Port for the http endpoint.
+  service:
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    port: 1516
+  ## Wazuh 5.0 manager settings (wazuh-manager.conf and credentials).
+  manager:
+    ## @param wazuh.manager.clusterName Name of the manager cluster.
+    clusterName: wazuh
+    ## @param wazuh.manager.agentsDisconnectionTime Time after which an agent without keepalives is disconnected.
+    agentsDisconnectionTime: 15m
+    ## @param wazuh.manager.logFormat Internal log format: plain, json or plain,json.
+    logFormat: plain
+    ## @param wazuh.manager.legacyAgents Keep the 4.x agent listener (TCP 1514) for agents older than 5.0.
+    legacyAgents: true
+    ## @param wazuh.manager.enrollmentPassword Require the enrollment password (wazuh.authd) on port 1515.
+    enrollmentPassword: true
+    ports:
+      ## @param wazuh.manager.ports.agentsHttps 5.0 agent listener (HTTPS).
+      agentsHttps: 1517
+      ## @param wazuh.manager.ports.agentsEvents Legacy (4.x) agent listener.
+      agentsEvents: 1514
+      ## @param wazuh.manager.ports.registration Agent enrollment (authd).
+      registration: 1515
+    vulnerabilityDetection:
+      ## @param wazuh.manager.vulnerabilityDetection.enabled Enable vulnerability detection.
+      enabled: true
+      ## @param wazuh.manager.vulnerabilityDetection.feedUpdateInterval How often the CTI feed is updated.
+      feedUpdateInterval: 60m
+    ## @param wazuh.manager.extraDnsNames Extra DNS names in the manager certificate, such as the
+    ## address agents connect to: 5.0 agents verify the manager over HTTPS.
+    extraDnsNames: []
+  ## @param wazuh.nodeSelector nodeSelector
+  nodeSelector: {} # @schema additionalProperties: true; skipProperties: true
+  ## The manager API (port 55000, master and workers). By default it serves the self-signed
+  ## certificate the manager image generates on first start; api.certificate replaces it with one
+  ## issued by cert-manager so clients, and a Gateway in front of it, can verify it. Changing the
+  ## issuer or the Gateway's CA later needs the staged procedure in UPGRADING.md: the managers only
+  ## load a new certificate on restart.
+  ## @param wazuh.api.certificate.enabled Issue the API server certificate with cert-manager (Secret api-tls). Implied by api.gateway.
+  ## @param wazuh.api.certificate.issuerRef.name Issuer signing the API certificate. Empty: the chart's CA issuer (certificates.issuer).
+  ## @param wazuh.api.certificate.issuerRef.kind Kind of that issuer (Issuer or ClusterIssuer).
+  ## @param wazuh.api.certificate.issuerRef.group Group of that issuer.
+  ## @param wazuh.api.certificate.serviceNames Put the master Service names on the API certificate (CN + SANs). Off for a public CA.
+  ## @param wazuh.api.certificate.dnsNames Extra DNS names on the API certificate, next to the Service names and api.gateway.host.
+  ## @param wazuh.api.gateway.enabled Expose the API through Gateway API resources (HTTPRoute + parent), as for the dashboard.
+  ## @param wazuh.api.gateway.host Hostname under which the API is exposed through the Gateway.
+  ## @param wazuh.api.gateway.annotations Annotations to add on the ListenerSet.
+  ## @param wazuh.api.gateway.parentRef.group Group of the parent Gateway reference.
+  ## @param wazuh.api.gateway.parentRef.kind Kind of the parent Gateway reference.
+  ## @param wazuh.api.gateway.parentRef.name Name of the parent Gateway. Required when api.gateway.enabled is true.
+  ## @param wazuh.api.gateway.parentRef.namespace Namespace of the parent Gateway. Empty when the Gateway is in the same namespace.
+  ## @param wazuh.api.gateway.listenerSet.enabled Create a ListenerSet for the HTTPRoute. Disable to attach it directly to the parent Gateway.
+  ## @param wazuh.api.gateway.tls.enabled Terminate edge TLS (client to Gateway) on the listener for the API hostname.
+  ## @param wazuh.api.gateway.tls.secretName Secret holding the edge TLS certificate. Default "<fullname>-api-letsencrypt" when created.
+  ## @param wazuh.api.gateway.tls.certificate.create Create a cert-manager Certificate for the edge TLS secret, or reuse tls.secretName.
+  ## @param wazuh.api.gateway.tls.issuerRef.name Issuer signing the edge TLS certificate. Required when tls.certificate.create is true.
+  ## @param wazuh.api.gateway.tls.issuerRef.kind Kind of the issuer signing the edge TLS certificate (Issuer or ClusterIssuer).
+  ## @param wazuh.api.gateway.tls.issuerRef.group Group of the issuer signing the edge TLS certificate.
+  ## @param wazuh.api.gateway.networkPolicyFrom NetworkPolicy peers allowed to reach the API port on the master (empty: any source).
+  ## @param wazuh.api.gateway.backendTLS.wellKnownCACertificates System: validate the API certificate for api.gateway.host with the system CAs.
+  ## @param wazuh.api.gateway.backendTLS.options BackendTLSPolicy spec.options (implementation keys, e.g. kgateway.dev/min-tls-version: "1.3" on kgateway 2.5.0+).
+  ## @param wazuh.api.gateway.backendTLS.caCertificateRef.name ConfigMap (key ca.crt, PEM bundle) trusted for the API certificate, unless wellKnownCACertificates.
+  api:
+    certificate:
+      enabled: false
+      issuerRef:
+        name: ""
+        kind: Issuer
+        group: cert-manager.io
+      serviceNames: true
+      dnsNames: []
+    gateway:
+      enabled: false
+      host: "wazuh-api.example.com"
+      annotations: {} # @schema additionalProperties: true; skipProperties: true
+      parentRef:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: ""
+        namespace: ""
+      listenerSet:
+        enabled: true
+      tls:
+        enabled: false
+        secretName: ""
+        certificate:
+          create: true
+        issuerRef:
+          name: ""
+          kind: ClusterIssuer
+          group: cert-manager.io
+      networkPolicyFrom: [] # @schema item: object; itemProperties: {podSelector: {type: object, additionalProperties: true}, namespaceSelector: {type: object, additionalProperties: true}, ipBlock: {type: object, additionalProperties: true}}
+      backendTLS:
+        wellKnownCACertificates: ""
+        ## The manager API negotiates only CBC ciphers on TLS 1.2 (uvicorn's default cipher list);
+        ## an Envoy-based Gateway offers TLS 1.2 with AEAD ciphers by default and the handshake
+        ## fails. kgateway 2.5.0+: `kgateway.dev/min-tls-version: "1.3"` (earlier releases ignore
+        ## BackendTLSPolicy options).
+        options: {} # @schema additionalProperties: true; skipProperties: true
+        caCertificateRef:
+          name: ""
+  ## @param wazuh.initContainer.resources.requests.cpu Minimum CPU assigned to the pod.
+  ## @param wazuh.initContainer.resources.requests.memory Minimum memory assigned to the pod.
+  ## @param wazuh.initContainer.resources.limits.cpu Maximum CPU used by the pod.
+  ## @param wazuh.initContainer.resources.limits.memory Maximum memory used by the pod.
+  initContainer:
+    resources: # @schema additionalProperties: true; skipProperties: true
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+
+  ## @param wazuh.extraInitContainers Parameters for the additional initContainers.
+  extraInitContainers: []
+
+  ## Replaces the generated config, so wazuh.archives.enabled does not apply: set
+  ## <logall_json>yes</logall_json> here if you want archives.
+  ## @param wazuh.masterConf Override for master.conf: a complete Wazuh 5.0 <wazuh_config>. If empty, it is generated from wazuh.manager.
+  masterConf: ""
+  ## @param wazuh.workerConf Override for worker.conf: a complete Wazuh 5.0 <wazuh_config>. If empty, it is generated from wazuh.manager.
+  workerConf: ""
+  ## @skip wazuh.agentGroupConf
+  agentGroupConf:
+    - name: example
+      agent: |
+        <agent_config>
+          <localfile>
+            <location>journald</location>
+            <log_format>journald</log_format>
+          </localfile>
+        </agent_config>
+
+  master:
+    ## @param wazuh.master.enabled Enable the master
+    enabled: true
+    ## @param wazuh.master.annotations additional annotations set on statefulset.
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.master.extraPodLabels Extra labels to add to the master pods.
+    extraPodLabels: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.master.resources.requests.cpu Minimum CPU assigned to the pod.
+    ## @param wazuh.master.resources.requests.memory Minimum memory assigned to the pod.
+    ## @param wazuh.master.resources.limits.cpu Maximum CPU used by the pod.
+    ## @param wazuh.master.resources.limits.memory Maximum memory used by the pod.
+    resources: # @schema additionalProperties: true; skipProperties: true
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+
+    ## @param wazuh.master.tolerations Tolerations for master pods
+    tolerations: []
+
+    ## @param wazuh.master.affinity Affinity rules for master pods
+    affinity: {} # @schema additionalProperties: true; skipProperties: true
+
+    ## @param wazuh.master.dnsPolicy DNS policy for the pod
+    dnsPolicy: ""
+
+    ## @param wazuh.master.dnsConfig DNS configuration for the pod
+    dnsConfig: {} # @schema additionalProperties: true; skipProperties: true
+
+    ## @param wazuh.master.service.type Type of the created service.
+    ## @param wazuh.master.service.annotations Annotations of the created service.
+    ## @skip wazuh.master.service.ports
+    service:
+      type: ClusterIP
+      annotations: {} # @schema additionalProperties: true; skipProperties: true
+      ports: # @schema itemProperties: {name: {type: string}, protocol: {type: string}, port: {type: integer}, targetPort: {type: [integer, string]}, nodePort: {type: integer}}
+        - name: registration
+          protocol: TCP
+          port: 1515
+          targetPort: 1515
+        - name: api
+          protocol: TCP
+          port: 55000
+          targetPort: 55000
+
+
+    ## @param wazuh.master.livenessProbe Parameter to configure the livenessProbe.
+    livenessProbe: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.master.readinessProbe Parameter to configure the readinessProbe.
+    readinessProbe: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.master.additionalEnv Possibility to define additional env vars in the pod.
+    additionalEnv: []
+    ## @param wazuh.master.additionalVolumes Possibility to define additional volumes in the pod.
+    additionalVolumes: []
+    ## @param wazuh.master.additionalVolumeMounts Possibility to define additional volumeMounts in the pod.
+    additionalVolumeMounts: []
+    ## @param wazuh.master.securityContext.capabilities.add Additional capabilities.
+    securityContext: # @schema additionalProperties: true; skipProperties: true
+      capabilities:
+        add: ["SYS_CHROOT"]
+    ## @param wazuh.master.networkPolicy.enabled Specifies whether a NetworkPolicy should be created.
+    ## @param wazuh.master.networkPolicy.extraIngresses specify additional ingress rules
+    ## @param wazuh.master.networkPolicy.extraEgresses specify additional egress rules
+    networkPolicy:
+      enabled: true
+      extraIngresses: []
+      extraEgresses: []
+    ## @param wazuh.master.pvc.extraLabels Add additional labels to the PersistentVolumeClaim metadata
+    ## @param wazuh.master.pvc.extraAnnotations Add additional annotations to the PersistentVolumeClaim metadata
+    pvc:
+      extraLabels: {} # @schema additionalProperties: true; skipProperties: true
+      extraAnnotations: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.master.storageSize Defines the size of the pvc used by the statefulset.
+    ## @param wazuh.master.storageClass Defines the storageClass of the pvc used by the statefulset.
+    storageSize: 50Gi
+    storageClass: null # @schema type: [string, null]
+    ## @param wazuh.master.conf Config for the wazuh master, do not change!
+    conf: |
+      {{ include "wazuh.master.conf" . }}
+    ## @param wazuh.master.extraConf Gets appended to the wazuh.master.conf.
+    extraConf: ""
+    ## @skip wazuh.master.extraSpec
+    extraSpec:
+      statefulSet: {} # @schema additionalProperties: true; skipProperties: true
+      pod: {} # @schema additionalProperties: true; skipProperties: true
+      container: {} # @schema additionalProperties: true; skipProperties: true
+
+  worker:
+    ## @param wazuh.worker.enabled Enable the worker
+    enabled: true
+    ## @param wazuh.worker.replicas number of replicas used in statefulset.
+    replicas: 2
+    ## @param wazuh.worker.annotations additional annotations set on deployment.
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.worker.extraPodLabels Extra labels to add to the worker pods.
+    extraPodLabels: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.worker.resources.requests.cpu Minimum CPU assigned to the pod.
+    ## @param wazuh.worker.resources.requests.memory Minimum memory assigned to the pod.
+    ## @param wazuh.worker.resources.limits.cpu Maximum CPU used by the pod.
+    ## @param wazuh.worker.resources.limits.memory Maximum memory used by the pod.
+    resources: # @schema additionalProperties: true; skipProperties: true
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+
+    ## @param wazuh.worker.tolerations Tolerations for worker pods
+    tolerations: []
+
+    ## @param wazuh.worker.affinity Affinity rules for worker pods
+    affinity: {} # @schema additionalProperties: true; skipProperties: true
+
+    ## @param wazuh.worker.dnsPolicy DNS policy for the pod
+    dnsPolicy: ""
+
+    ## @param wazuh.worker.dnsConfig DNS configuration for the pod
+    dnsConfig: {} # @schema additionalProperties: true; skipProperties: true
+
+
+    ## @param wazuh.worker.podAntiAffinity Pod anti-affinity setting
+    podAntiAffinity: "soft"
+
+    ## @param wazuh.worker.podAntiAffinityTopologyKey Topology key for anti-affinity
+    podAntiAffinityTopologyKey: kubernetes.io/hostname
+    ## @param wazuh.worker.service.type Type of the created service.
+    ## @param wazuh.worker.service.annotations Annotations of the created service.
+    ## @skip wazuh.worker.service.ports
+    service:
+      type: ClusterIP
+      annotations: {} # @schema additionalProperties: true; skipProperties: true
+      ports: # @schema itemProperties: {name: {type: string}, protocol: {type: string}, port: {type: integer}, targetPort: {type: [integer, string]}, nodePort: {type: integer}}
+        - name: agents-events
+          protocol: TCP
+          port: 1514
+          targetPort: 1514
+        - name: agents-https
+          protocol: TCP
+          port: 1517
+          targetPort: 1517
+    ## @param wazuh.worker.pdb.enabled Enables pdb for worker.
+    ## @skip wazuh.worker.pdb.maxUnavailable
+    pdb:
+      enabled: true
+      maxUnavailable: 1
+    ## @param wazuh.worker.livenessProbe Parameter to configure the livenessProbe.
+    livenessProbe: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.worker.readinessProbe Parameter to configure the readinessProbe.
+    readinessProbe: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.worker.additionalEnv Possibility to define additional env vars in the pod.
+    additionalEnv: []
+    ## @param wazuh.worker.additionalVolumes Possibility to define additional volumes vars in the pod.
+    additionalVolumes: []
+    ## @param wazuh.worker.additionalVolumeMounts Possibility to define additional volumeMounts vars in the pod.
+    additionalVolumeMounts: []
+    ## @param wazuh.worker.securityContext.capabilities.add Additional capabilities.
+    securityContext: # @schema additionalProperties: true; skipProperties: true
+      capabilities:
+        add: ["SYS_CHROOT"]
+    ## @param wazuh.worker.networkPolicy.enabled Specifies whether a NetworkPolicy should be created.
+    ## @param wazuh.worker.networkPolicy.extraIngresses specify additional ingress rules
+    ## @param wazuh.worker.networkPolicy.extraEgresses specify additional egress rules
+    networkPolicy:
+      enabled: true
+      extraIngresses: []
+      extraEgresses: []
+    ## @param wazuh.worker.pvc.extraLabels Add additional labels to the PersistentVolumeClaim metadata
+    ## @param wazuh.worker.pvc.extraAnnotations Add additional annotations to the PersistentVolumeClaim metadata
+    pvc:
+      extraLabels: {} # @schema additionalProperties: true; skipProperties: true
+      extraAnnotations: {} # @schema additionalProperties: true; skipProperties: true
+    ## @param wazuh.worker.storageSize Defines the size of the pvc used by the statefulset.
+    ## @param wazuh.worker.storageClass Defines the storageClass of the pvc used by the statefulset.
+    storageSize: 50Gi
+    storageClass: null # @schema type: [string, null]
+    ## @param wazuh.worker.conf Config for the wazuh worker, do not change!
+    conf: |
+      {{ include "wazuh.worker.conf" . }}
+    ## @param wazuh.worker.extraConf Gets appended to the wazuh.worker.conf.
+    extraConf: ""
+
+    ## @skip wazuh.worker.extraSpec
+    extraSpec:
+      statefulSet: {} # @schema additionalProperties: true; skipProperties: true
+      pod: {} # @schema additionalProperties: true; skipProperties: true
+      container: {} # @schema additionalProperties: true; skipProperties: true
+
+## Wazuh 5.0 agent on every node, monitoring the node (not its own container). It runs the
+## official wazuh/wazuh-agent image with the chart's entrypoint (files/agent/agent.sh): without
+## a key it mints a single-use enrollment token on the master API and enrolls over the workers'
+## HTTPS listener (1517). Its /var/ossec/etc lives on a hostPath (agent.stateHostPath), so a
+## restarted pod keeps its id instead of enrolling a duplicate. The node is mounted read-only at
+## /host plus its package databases and /etc/os-release, and the pod shares the node's PID
+## namespace. Limits: FIM and log paths carry the /host prefix; rootcheck, SCA and active
+## response would check the container and are off; without agent.hostNetwork the network and
+## port inventory is the pod's.
+agent:
+  ## @param agent.enabled Enable the agent DaemonSet.
+  enabled: false
+
+  ## @param agent.namePrefix Prefix for the agent name; the name is the prefix plus the node name.
+  namePrefix: ""
+
+  ## @param agent.groups Comma-separated agent groups to enroll into (empty: default group).
+  groups: ""
+
+  ## @param agent.stateHostPath Node directory holding the agent's /var/ossec/etc (identity). Empty: /var/lib/<namespace>-<fullname>-agent.
+  stateHostPath: ""
+
+  ## @param agent.hostNetwork Share the node's network namespace (node interfaces and ports in the inventory). Agent traffic then comes from node IPs: allow them in wazuh.master.networkPolicy.extraIngresses (API port).
+  hostNetwork: false
+
+  ## @param agent.priorityClassName Priority class of the agent pods.
+  priorityClassName: ""
+
+  ## @param agent.serviceAccount.create defines wazuh agent serviceAccount.
+  ## @param agent.serviceAccount.annotations Annotations for the service account
+  ## @param agent.serviceAccount.name Name of the service account
+  ## @param agent.serviceAccount.automountServiceAccountToken Mount the service account token in the pods
+  serviceAccount:
+    create: false
+    annotations: {} # @schema additionalProperties: true; skipProperties: true
+    name: "wazuh-agent"
+    automountServiceAccountToken: false
+
+  ## @param agent.debug.enabled Enable debug mode for the agent.
+  ## @param agent.debug.level Run the agent processes in debug mode.
+  ## @param agent.debug.modules List of agent processes for which debugging is enabled.
+  debug:
+    enabled: false
+    level: 1
+    modules:
+      - agent
+      - wazuh_modules
+
+  ## @param agent.syscollector.interval How often syscollector inventories the node.
+  syscollector:
+    interval: 1h
+
+  ## @param agent.fim.enabled File integrity monitoring of node paths.
+  ## @param agent.fim.frequency Seconds between FIM scans.
+  ## @param agent.fim.directories Node directories to monitor (under /host).
+  ## @param agent.fim.ignore Paths FIM ignores.
+  fim:
+    enabled: true
+    frequency: 43200
+    directories:
+      - /host/etc,/host/usr/bin,/host/usr/sbin,/host/boot
+    ignore:
+      - /host/etc/mtab
+      - /host/etc/adjtime
+      - /host/etc/random-seed
+      - /host/etc/kubernetes/manifests/.kubelet-keys
+
+  ## @param agent.sca.enabled Security configuration assessment. Off: its policies check the agent container, not the node.
+  sca:
+    enabled: false
+
+  ## @param agent.localfiles Node log files collected in syslog format (paths under /host). Missing files are skipped with a warning.
+  localfiles:
+    - /host/var/log/auth.log
+    - /host/var/log/syslog
+    - /host/var/log/secure
+    - /host/var/log/messages
+
+  ## @param agent.labels Extra labels for the agent.
+  labels: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param agent.annotations Extra annotations for the agent.
+  annotations: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param agent.podAnnotations Extra annotations for the agent.
+  podAnnotations: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param agent.extraPodLabels Extra labels to add to the agent pods.
+  extraPodLabels: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param agent.images.repository Repository (official Wazuh 5.0 agent image, amd64 and arm64)
+  ## @param agent.images.tag Tag
+  ## @param agent.images.pullPolicy Pull Policy
+  images:
+    repository: wazuh/wazuh-agent
+    tag: "5.0.0"
+    pullPolicy: IfNotPresent
+
+  ## @param agent.podSecurityContext Pod security context.
+  podSecurityContext: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @skip agent.securityContext Container security context. Privileged so it can read every node process (/proc) and root-only node files.
+  securityContext: # @schema additionalProperties: true; skipProperties: true
+    privileged: true
+
+  ## @skip agent.resources
+  resources: # @schema additionalProperties: true; skipProperties: true
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  ## @param agent.nodeSelector nodeSelector
+  nodeSelector: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param agent.affinity affinity
+  affinity: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @skip agent.tolerations The default runs the agent on every node, control planes included.
+  tolerations: # @schema item: object; itemProperties: {key: {type: string}, operator: {type: string}, value: {type: string}, effect: {type: string}, tolerationSeconds: {type: integer}}
+    - operator: Exists
+
+  ## @param agent.dnsPolicy DNS policy for the pod. Empty: ClusterFirst, or ClusterFirstWithHostNet with agent.hostNetwork.
+  dnsPolicy: ""
+
+  ## @param agent.dnsConfig DNS configuration for the pod.
+  dnsConfig: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @param agent.joinManager.managerHost Host of the master API that mints enrollment tokens. Empty: the bundled master Service.
+  ## @param agent.joinManager.apiPort Port of the master API at agent.joinManager.managerHost.
+  ## @param agent.joinManager.workerHost Address agents connect to (in the token). Must be a name on the manager certificate. Empty: the bundled worker Service.
+  joinManager:
+    managerHost: ""
+    apiPort: "55000"
+    workerHost: ""
+
+  ## @param agent.apiCred.existingSecret Secret with API_USERNAME and API_PASSWORD of an API user that may create enrollment tokens. Only used with wazuh.enabled false.
+  ## @param agent.apiCred.username API user, when the chart creates the Secret (wazuh.enabled false).
+  ## @param agent.apiCred.password API password, when the chart creates the Secret (wazuh.enabled false).
+  apiCred:
+    existingSecret: ""
+    username: ""
+    password: ""
+
+  ## @param agent.networkPolicy.enabled Egress NetworkPolicy for the agent pods (DNS, master API, worker listener).
+  ## @param agent.networkPolicy.extraEgresses Additional egress rules.
+  networkPolicy:
+    enabled: true
+    extraEgresses: []
+
+  ## @skip agent.livenessProbe
+  livenessProbe: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @skip agent.volumes
+  volumes: []
+
+  ## @skip agent.volumeMounts
+  volumeMounts: []
+
+  ## @skip agent.extraSpec
+  extraSpec:
+    daemonSet: {} # @schema additionalProperties: true; skipProperties: true
+    pod: {} # @schema additionalProperties: true; skipProperties: true
+    container: {} # @schema additionalProperties: true; skipProperties: true
+
+  ## @skip agent.extraContainers
+  extraContainers: []

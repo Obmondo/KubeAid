@@ -1,0 +1,45 @@
+{{- if .Values.metrics.enabled }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "homeassistant-operator.fullname" . }}-metrics-reader
+  labels:
+    {{- include "homeassistant-operator.labels" . | nindent 4 }}
+rules:
+  # Grants read access to the /metrics non-resource URL only. Scrapers (for
+  # example Prometheus) must be bound to this ClusterRole; the operator's own
+  # ServiceAccount does not need it.
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+{{- if .Values.metrics.secure }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "homeassistant-operator.fullname" . }}-metrics-auth-role
+  labels:
+    {{- include "homeassistant-operator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "homeassistant-operator.fullname" . }}-metrics-auth-rolebinding
+  labels:
+    {{- include "homeassistant-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "homeassistant-operator.fullname" . }}-metrics-auth-role
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "homeassistant-operator.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- end }}

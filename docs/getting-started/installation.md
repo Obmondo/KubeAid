@@ -14,40 +14,40 @@ Ensure you have completed:
 Make sure :
 
 - Docker is running locally
-- Your configuration files are in `~/.config/kubeaid-cli/<cluster>/configs/`
+- Your configuration files are in `~/.config/clusteraid/<cluster>/configs/`
 - Your `secrets.yaml` is backed up in your password store
 
-## Installing KubeAid CLI
+## Installing ClusterAid
 
-If you haven't already installed the KubeAid CLI, run the official install script:
+If you haven't already installed ClusterAid, run the official install script:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Obmondo/kubeaid-cli/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Obmondo/ClusterAid/main/scripts/install.sh | sh
 ```
 
 It supports `x86_64` and `arm64` on Linux and macOS, and installs to `/usr/local/bin` (may prompt for `sudo`).
 Alternatively, download the right package manually from the
-[releases page](https://github.com/Obmondo/kubeaid-cli/releases) - see the sections below. For Linux users who
+[releases page](https://github.com/Obmondo/ClusterAid/releases) - see the sections below. For Linux users who
 prefer native package managers, see the [Native Package Installation](#native-package-installation) section.
 
 Verify the installation:
 
 ```bash
-kubeaid-cli version
+clusteraid version
 ```
 
 ### Manual Installation (tar.gz Packages)
 
-You can also manually download the appropriate tar.gz package for your platform from the [releases page](https://github.com/Obmondo/kubeaid-cli/releases).
+You can also manually download the appropriate tar.gz package for your platform from the [releases page](https://github.com/Obmondo/ClusterAid/releases).
 
 #### Available tar.gz Packages
 
 | Platform | Architecture | Package Name |
 | ---------- | -------------- | -------------- |
-| macOS | ARM64 (Apple Silicon) | `kubeaid-cli_Darwin_arm64.tar.gz` |
-| macOS | x86_64 (Intel) | `kubeaid-cli_Darwin_x86_64.tar.gz` |
-| Linux | ARM64 | `kubeaid-cli_Linux_arm64.tar.gz` |
-| Linux | x86_64 | `kubeaid-cli_Linux_x86_64.tar.gz` |
+| macOS | ARM64 (Apple Silicon) | `clusteraid_Darwin_arm64.tar.gz` |
+| macOS | x86_64 (Intel) | `clusteraid_Darwin_x86_64.tar.gz` |
+| Linux | ARM64 | `clusteraid_Linux_arm64.tar.gz` |
+| Linux | x86_64 | `clusteraid_Linux_x86_64.tar.gz` |
 
 #### Installation Steps
 
@@ -55,26 +55,26 @@ You can also manually download the appropriate tar.gz package for your platform 
 
    ```bash
    # Example for Linux x86_64
-   wget https://github.com/Obmondo/kubeaid-cli/releases/latest/download/kubeaid-cli_Linux_x86_64.tar.gz
+   wget https://github.com/Obmondo/ClusterAid/releases/latest/download/clusteraid_Linux_x86_64.tar.gz
    ```
 
 2. **Extract the archive**:
 
    ```bash
-   tar -xzf kubeaid-cli_<OS>_<ARCH>.tar.gz
+   tar -xzf clusteraid_<OS>_<ARCH>.tar.gz
    ```
 
 3. **Move the binary to your PATH**:
 
    ```bash
-   sudo mv kubeaid-cli /usr/local/bin/
-   sudo chmod +x /usr/local/bin/kubeaid-cli
+   sudo mv clusteraid /usr/local/bin/
+   sudo chmod +x /usr/local/bin/clusteraid
    ```
 
 4. **Verify the installation**:
 
    ```bash
-   kubeaid-cli version
+   clusteraid version
    ```
 
 ### Native Package Installation
@@ -83,45 +83,45 @@ Native packages are available for Linux distributions in both `amd64` and `arm64
 
 | Format | Architecture | Package Name | Distribution |
 | -------- | -------------- | -------------- | -------------- |
-| `.deb` | amd64 | `kubeaid-cli_v<VERSION>_linux_amd64.deb` | Debian, Ubuntu |
-| `.deb` | arm64 | `kubeaid-cli_v<VERSION>_linux_arm64.deb` | Debian, Ubuntu |
-| `.rpm` | amd64 | `kubeaid-cli_v<VERSION>_linux_amd64.rpm` | RHEL, Fedora, CentOS |
-| `.rpm` | arm64 | `kubeaid-cli_v<VERSION>_linux_arm64.rpm` | RHEL, Fedora, CentOS |
-| `.apk` | amd64 | `kubeaid-cli_v<VERSION>_linux_amd64.apk` | Alpine Linux |
-| `.apk` | arm64 | `kubeaid-cli_v<VERSION>_linux_arm64.apk` | Alpine Linux |
-| `.pkg.tar.zst` | amd64 | `kubeaid-cli_v<VERSION>_linux_amd64.pkg.tar.zst` | Arch Linux |
-| `.pkg.tar.zst` | arm64 | `kubeaid-cli_v<VERSION>_linux_arm64.pkg.tar.zst` | Arch Linux |
+| `.deb` | amd64 | `clusteraid_v<VERSION>_linux_amd64.deb` | Debian, Ubuntu |
+| `.deb` | arm64 | `clusteraid_v<VERSION>_linux_arm64.deb` | Debian, Ubuntu |
+| `.rpm` | amd64 | `clusteraid_v<VERSION>_linux_amd64.rpm` | RHEL, Fedora, CentOS |
+| `.rpm` | arm64 | `clusteraid_v<VERSION>_linux_arm64.rpm` | RHEL, Fedora, CentOS |
+| `.apk` | amd64 | `clusteraid_v<VERSION>_linux_amd64.apk` | Alpine Linux |
+| `.apk` | arm64 | `clusteraid_v<VERSION>_linux_arm64.apk` | Alpine Linux |
+| `.pkg.tar.zst` | amd64 | `clusteraid_v<VERSION>_linux_amd64.pkg.tar.zst` | Arch Linux |
+| `.pkg.tar.zst` | arm64 | `clusteraid_v<VERSION>_linux_arm64.pkg.tar.zst` | Arch Linux |
 
-> **Note:** Replace `<VERSION>` with the actual version number (e.g., `v0.17.1`).
+> **Note:** Replace `<VERSION>` with the actual version number (e.g., `0.35.0`).
 
 #### Installation Examples
 
 **Debian/Ubuntu:**
 
 ```bash
-KUBEAID_CLI_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/kubeaid-cli/releases/latest" | jq -r .tag_name)
+CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
 CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
-wget "https://github.com/Obmondo/kubeaid-cli/releases/download/${KUBEAID_CLI_VERSION}/kubeaid-cli_${KUBEAID_CLI_VERSION}_linux_${CPU_ARCHITECTURE}.deb"
-sudo dpkg -i kubeaid-cli_${KUBEAID_CLI_VERSION}_linux_${CPU_ARCHITECTURE}.deb
+wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid_${CLUSTERAID_VERSION}_linux_${CPU_ARCHITECTURE}.deb"
+sudo dpkg -i clusteraid_${CLUSTERAID_VERSION}_linux_${CPU_ARCHITECTURE}.deb
 ```
 
 **RHEL/Fedora/CentOS:**
 
 ```bash
-KUBEAID_CLI_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/kubeaid-cli/releases/latest" | jq -r .tag_name)
+CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
 CPU_ARCHITECTURE=$([ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64")
-wget "https://github.com/Obmondo/kubeaid-cli/releases/download/${KUBEAID_CLI_VERSION}/kubeaid-cli_${KUBEAID_CLI_VERSION}_linux_${CPU_ARCHITECTURE}.rpm"
-sudo rpm -i kubeaid-cli_${KUBEAID_CLI_VERSION}_linux_${CPU_ARCHITECTURE}.rpm
+wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid_${CLUSTERAID_VERSION}_linux_${CPU_ARCHITECTURE}.rpm"
+sudo rpm -i clusteraid_${CLUSTERAID_VERSION}_linux_${CPU_ARCHITECTURE}.rpm
 ```
 
 ### Verifying Checksums
 
-Each release includes a checksums file (`kubeaid-cli_<VERSION>_checksums.txt`) for verifying download integrity:
+Each release includes a checksums file (`clusteraid_<VERSION>_checksums.txt`) for verifying download integrity:
 
 ```bash
-KUBEAID_CLI_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/kubeaid-cli/releases/latest" | jq -r .tag_name)
-wget "https://github.com/Obmondo/kubeaid-cli/releases/download/${KUBEAID_CLI_VERSION}/kubeaid-cli_${KUBEAID_CLI_VERSION#v}_checksums.txt"
-sha256sum -c kubeaid-cli_${KUBEAID_CLI_VERSION#v}_checksums.txt --ignore-missing
+CLUSTERAID_VERSION=$(curl -s "https://api.github.com/repos/Obmondo/ClusterAid/releases/latest" | jq -r .tag_name)
+wget "https://github.com/Obmondo/ClusterAid/releases/download/${CLUSTERAID_VERSION}/clusteraid_${CLUSTERAID_VERSION#v}_checksums.txt"
+sha256sum -c clusteraid_${CLUSTERAID_VERSION#v}_checksums.txt --ignore-missing
 ```
 
 ## Bootstrap the Cluster
@@ -130,7 +130,7 @@ Run the bootstrap command, pointing it at the configs you generated during
 [pre-configuration](./pre-configuration.md):
 
 ```bash
-kubeaid-cli cluster bootstrap
+clusteraid cluster bootstrap
 ```
 
 Your only saved cluster is picked automatically. Once several clusters have a saved config, pass
@@ -177,7 +177,7 @@ flowchart TB
 ### Monitoring Progress
 
 - Logs are streamed to your terminal in real-time
-- All logs are saved to `~/.config/kubeaid-cli/<cluster>/logs/` (one timestamped file per run) for later review
+- All logs are saved to `~/.config/clusteraid/<cluster>/logs/` (one timestamped file per run) for later review
 - The process typically takes 10-30 minutes (depending on provider and cluster size)
 
 ### Bootstrap Output
@@ -190,14 +190,14 @@ Upon successful completion, the CLI prints a summary panel that ends with the ex
 Copy the export line from the bootstrap output (on Linux it looks like the one below) and verify access:
 
 ```bash
-export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+export KUBECONFIG=~/.config/clusteraid/<cluster>/kubeconfigs/main.yaml
 kubectl cluster-info
 ```
 
 > **VPN-type clusters** (`cluster.type: vpn`, with NetBird/Keycloak): after bootstrap the public kube-apiserver
 > load balancer is **disabled** and API access moves to the NetBird mesh - the generic kubeconfig flow above
 > doesn't apply. Follow the
-> [post-bootstrap operator guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/post-bootstrap.md) instead.
+> [post-bootstrap operator guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md) instead.
 
 Expected output:
 
@@ -230,7 +230,7 @@ kubectl get applications -n argocd
 
 | Issue | Cause | Solution |
 | ------- | ------- | ---------- |
-| Bootstrap hangs | Network issues or resource constraints | Check logs in `~/.config/kubeaid-cli/<cluster>/logs/` |
+| Bootstrap hangs | Network issues or resource constraints | Check logs in `~/.config/clusteraid/<cluster>/logs/` |
 | Management cluster fails to create | Docker not running | Start Docker and retry |
 | Cloud resources fail to provision | Invalid credentials | Verify `secrets.yaml` credentials |
 | SSH connection fails (bare metal) | SSH key issues | Verify SSH key permissions and host connectivity |
@@ -240,10 +240,10 @@ kubectl get applications -n argocd
 
 ```bash
 # List bootstrap logs (one timestamped file per run)
-ls ~/.config/kubeaid-cli/<cluster>/logs/
+ls ~/.config/clusteraid/<cluster>/logs/
 
 # Follow the latest log in real-time (if bootstrap is running)
-tail -f "~/.config/kubeaid-cli/<cluster>/logs/$(ls -t ~/.config/kubeaid-cli/<cluster>/logs | head -1)"
+tail -f "~/.config/clusteraid/<cluster>/logs/$(ls -t ~/.config/clusteraid/<cluster>/logs | head -1)"
 ```
 
 ### Retry Bootstrap
@@ -252,10 +252,10 @@ If bootstrap fails partway through, you can retry:
 
 ```bash
 # Clean up partial state
-kubeaid-cli cluster delete management --cluster-name <cluster>
+clusteraid cluster delete management --cluster-name <cluster>
 
 # Retry bootstrap
-kubeaid-cli cluster bootstrap --cluster-name <cluster>
+clusteraid cluster bootstrap --cluster-name <cluster>
 ```
 
 ## Hardware Failures Found During Installation

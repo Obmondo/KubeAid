@@ -1,153 +1,114 @@
 fullnameOverride: netbird
-management:
-  configmap: |-
-    {
-      "Stuns": [
-        {
-          "Proto": "udp",
-          "URI": "{{ .STUN_SERVER }}",
-          "Username": "",
-          "Password": ""
-        }
-      ],
-      "TURNConfig": {
-        "TimeBasedCredentials": false,
-        "CredentialsTTL": "12h0m0s",
-        "Secret": "secret",
-        "Turns": [
-          {
-            "Proto": "udp",
-            "URI": "{{ .TURN_SERVER }}",
-            "Username": "{{ .TURN_SERVER_USER }}",
-            "Password": "{{ .TURN_SERVER_PASSWORD }}"
-          }
-        ]
-      },
-      "Relay": {
-        "Addresses": ["rels://netbird.example.com:443/relay"],
-        "CredentialsTTL": "24h",
-        "Secret": "{{ .RELAY_PASSWORD }}"
-      },
-      "Signal": {
-        "Proto": "https",
-        "URI": "netbird.example.com:443",
-        "Username": "",
-        "Password": ""
-      },
-      "Datadir": "/var/lib/netbird/",
-      "DataStoreEncryptionKey": "{{ .DATASTORE_ENCRYPTION_KEY }}",
-      "HttpConfig": {
-        "AuthIssuer": "https://zitadel.example.com",
-        "AuthAudience": "{{ .IDP_CLIENT_ID }}",
-        "OIDCConfigEndpoint": "https://zitadel.example.com/.well-known/openid-configuration",
-        "AuthKeysLocation": "https://zitadel.example.com/oauth/v2/keys",
-        "LetsEncryptDomain": "",
-        "CertFile": "",
-        "CertKey": "",
-        "AuthUserIDClaim": "",
-        "IdpSignKeyRefreshEnabled": true,
-        "ExtraAuthAudience": "{{ .IDP_PROJECT_ID }}"
-      },
-      "IdpManagerConfig": {
-        "ManagerType": "zitadel",
-        "ClientConfig": {
-          "Issuer": "https://zitadel.example.com",
-          "TokenEndpoint": "https://zitadel.example.com/oauth/v2/token",
-          "ClientID": "{{ .IDP_SERVICE_USER }}",
-          "ClientSecret": "{{ .IDP_SERVICE_USER_SECRET }}",
-          "GrantType": "client_credentials"
-        },
-        "ExtraConfig": {
-          "ManagementEndpoint": "https://zitadel.example.com/management/v1"
-        }
-      },
-      "DeviceAuthorizationFlow": {
-        "Provider": "hosted",
-        "ProviderConfig": {
-          "ClientID": "{{ .IDP_CLIENT_ID }}",
-          "ClientSecret": "",
-          "Domain": "zitadel.example.com",
-          "Audience": "{{ .IDP_CLIENT_ID }}",
-          "TokenEndidpInteractiveClientIDpoint": "https://zitadel.example.com/oauth/v2/token",
-          "DeviceAuthEndpoint": "https://zitadel.example.com/oauth/v2/device_authorization",
-          "AuthorizationEndpoint": "",
-          "Scope": "openid",
-          "UseIDToken": false,
-          "RedirectURLs": null
-        }
-      },
-      "PKCEAuthorizationFlow": {
-        "ProviderConfig": {
-          "ClientID": "{{ .IDP_CLIENT_ID }}",
-          "ClientSecret": "",
-          "Domain": "",
-          "Audience": "{{ .IDP_CLIENT_ID }}",
-          "DeviceAuthEndpoint": "",
-          "Scope": "openid profile email offline_access api groups zitadel:grants",
-          "UseIDToken": false,
-          "RedirectURLs": ["http://localhost:53000/", "http://localhost:54000/"],
-          "TokenEndpoint": "https://zitadel.example.com/oauth/v2/token",
-          "AuthorizationEndpoint": "https://zitadel.example.com/oauth/v2/authorize"
-        }
-      },
-      "StoreConfig": {
-        "Engine": "sqlite"
-      },
-      "ReverseProxy": {
-        "TrustedHTTPProxies": null,
-        "TrustedHTTPProxiesCount": 0,
-        "TrustedPeers": null
-      }
-    }
-
-  image:
-    tag: 0.32.0
-  persistentVolume:
-    enabled: true
-    size: 5Gi
-  envFromSecret:
-    STUN_SERVER: netbird/stunServer
-    TURN_SERVER: netbird/turnServer
-    TURN_SERVER_USER: netbird/turnServerUser
-    TURN_SERVER_PASSWORD: netbird/turnServerPassword
-    RELAY_PASSWORD: netbird/relayPassword
-    DATASTORE_ENCRYPTION_KEY: netbird/datastoreEncryptionKey
-    IDP_SERVICE_USER: netbird/idpServiceUser
-    IDP_SERVICE_USER_SECRET: netbird/idpServiceUserSecret
-    IDP_PROJECT_ID: netbird/idpProjectID
-    IDP_CLIENT_ID: netbird/idpClientID
-
-signal:
-  image:
-    tag: 0.32.0
-
-relay:
-  image:
-    tag: 0.32.0
-  envFromSecret:
-    NB_AUTH_SECRET: netbird/relayPassword
-  env:
-    NB_LOG_LEVEL: info
-    NB_LISTEN_ADDRESS: ":33080"
-    NB_EXPOSED_ADDRESS: rels://netbird.example.com:443/relay
 
 dashboard:
-  enabled: true
-  image:
-    tag: v2.9.0
-  env:
-    # Endpoints
-    NETBIRD_MGMT_API_ENDPOINT: https://netbird.example.com:443
-    NETBIRD_MGMT_GRPC_API_ENDPOINT: https://netbird.example.com:443
-    # OIDC
-    AUTH_AUTHORITY: https://zitadel.example.com
-    USE_AUTH0: false
-    AUTH_SUPPORTED_SCOPES: openid profile email offline_access api groups
-    AUTH_REDIRECT_URI: /nb-auth
-    AUTH_SILENT_REDIRECT_URI: /nb-silent-auth
+  config:
+    api:
+      httpEndpoint: https://netbird.example.com:443
+      grpcEndpoint: https://netbird.example.com:443
+    auth:
+      authority: https://zitadel.example.com
+      useAuth0: false
+      supportedScopes: openid profile email offline_access api groups
+      redirectUri: /nb-auth
+      silentRedirectUri: /nb-silent-auth
   envFromSecret:
+    AUTH_AUDIENCE: netbird/idpClientID
     AUTH_CLIENT_ID: netbird/idpClientID
     AUTH_CLIENT_SECRET: netbird/idpClientSecret
+
+backend:
+  split:
+    management:
+      envFromSecret:
+        STUN_SERVER: netbird/stunServer
+        TURN_SERVER: netbird/turnServer
+        TURN_SERVER_USER: netbird/turnServerUser
+        TURN_SERVER_PASSWORD: netbird/turnServerPassword
+        IDP_SERVICE_USER: netbird/idpServiceUser
+        IDP_SERVICE_USER_SECRET: netbird/idpServiceUserSecret
+        IDP_PROJECT_ID: netbird/idpProjectID
+        IDP_CLIENT_ID: netbird/idpClientID
+      config:
+        stuns:
+          - proto: udp
+            uri: "{{ .STUN_SERVER }}"
+            username: ""
+            password: ""
+        turnConfig:
+          timeBasedCredentials: false
+          credentialsTTL: 12h
+          secret: secret
+          turns:
+            - proto: udp
+              uri: "{{ .TURN_SERVER }}"
+              username: "{{ .TURN_SERVER_USER }}"
+              password: "{{ .TURN_SERVER_PASSWORD }}"
+        dataStoreEncryptionKeyRef:
+          name: netbird
+          key: datastoreEncryptionKey
+        embeddedIdp:
+          enabled: false
+        httpConfig:
+          authIssuer: https://zitadel.example.com
+          authAudience: "{{ .IDP_CLIENT_ID }}"
+          oidcConfigEndpoint: https://zitadel.example.com/.well-known/openid-configuration
+          authKeysLocation: https://zitadel.example.com/oauth/v2/keys
+          letsEncryptDomain: ""
+          certFile: ""
+          certKey: ""
+          authUserIDClaim: ""
+          idpSignKeyRefreshEnabled: true
+          extraAuthAudience: "{{ .IDP_PROJECT_ID }}"
+        idpManagerConfig:
+          managerType: zitadel
+          clientConfig:
+            issuer: https://zitadel.example.com
+            tokenEndpoint: https://zitadel.example.com/oauth/v2/token
+            clientID: "{{ .IDP_SERVICE_USER }}"
+            clientSecret: "{{ .IDP_SERVICE_USER_SECRET }}"
+            grantType: client_credentials
+          extraConfig:
+            ManagementEndpoint: https://zitadel.example.com/management/v1
+        deviceAuthorizationFlow:
+          provider: hosted
+          providerConfig:
+            clientID: "{{ .IDP_CLIENT_ID }}"
+            clientSecret: ""
+            domain: zitadel.example.com
+            audience: "{{ .IDP_CLIENT_ID }}"
+            tokenEndpoint: https://zitadel.example.com/oauth/v2/token
+            deviceAuthEndpoint: https://zitadel.example.com/oauth/v2/device_authorization
+            authorizationEndpoint: ""
+            scope: openid
+            useIDToken: false
+            redirectURLs: null
+        pkceAuthorizationFlow:
+          providerConfig:
+            clientID: "{{ .IDP_CLIENT_ID }}"
+            clientSecret: ""
+            domain: ""
+            audience: "{{ .IDP_CLIENT_ID }}"
+            deviceAuthEndpoint: ""
+            scope: openid profile email offline_access api groups zitadel:grants
+            useIDToken: false
+            redirectURLs:
+              - http://localhost:53000/
+              - http://localhost:54000/
+            tokenEndpoint: https://zitadel.example.com/oauth/v2/token
+            authorizationEndpoint: https://zitadel.example.com/oauth/v2/authorize
+      persistence:
+        enabled: true
+        size: 5Gi
+
+    relay:
+      config:
+        authSecretRef:
+          name: netbird
+          key: relayPassword
+        exposedAddress: rels://netbird.example.com:443
+        log:
+          level: info
+
 extraManifests:
   - apiVersion: networking.istio.io/v1
     kind: VirtualService
@@ -157,7 +118,7 @@ extraManifests:
       gateways:
         - istio-gw/ext-gw
       hosts:
-        - "netbird.example.com"
+        - netbird.example.com
       http:
         - match:
             - uri:
@@ -172,7 +133,25 @@ extraManifests:
                 prefix: /management.ManagementService
           route:
             - destination:
-                host: netbird-management
+                host: netbird-management-grpc
+                port:
+                  number: 80
+        # The WebSocket proxies browser clients use, over HTTP/1.1 to the
+        # -http Services: Istio would carry them as HTTP/2 to the -grpc ones.
+        - match:
+            - uri:
+                prefix: /ws-proxy/management
+          route:
+            - destination:
+                host: netbird-management-http
+                port:
+                  number: 80
+        - match:
+            - uri:
+                prefix: /ws-proxy/signal
+          route:
+            - destination:
+                host: netbird-signal-http
                 port:
                   number: 80
         - match:
@@ -188,7 +167,7 @@ extraManifests:
                 prefix: /signalexchange.SignalExchange
           route:
             - destination:
-                host: netbird-signal
+                host: netbird-signal-grpc
                 port:
                   number: 80
   - apiVersion: networking.istio.io/v1
@@ -200,7 +179,7 @@ extraManifests:
       gateways:
         - istio-gw/ext-gw
       hosts:
-        - "netbird-dashboard.example.com"
+        - netbird-dashboard.example.com
       http:
         - match:
             - uri:

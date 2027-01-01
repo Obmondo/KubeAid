@@ -45,10 +45,10 @@ storage directly and reports whether PostgreSQL (CNPG logical and WAL), Velero, 
 backups actually landed. Check status with:
 
 ```bash
-kubeaid-cli backup status
+clusteraid backup status
 ```
 
-See the [backup status docs](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/backup-status.md) for the
+See the [backup status docs](https://github.com/Obmondo/ClusterAid/blob/main/docs/operations/backup-status.md) for the
 metrics reference, JSON output (`-o json`), and alerting behavior.
 
 ## Summary

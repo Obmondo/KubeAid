@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+replicaCount: 3
+podManagementPolicy: OrderedReady
+config:
+  source: existingSecret
+  existingSecret:
+    name: stalwart-bootstrap
+    key: config.json
+persistence:
+  enabled: false
+extraEnvFrom:
+  - secretRef:
+      name: stalwart-store-credentials
+ports:
+  management:
+    servicePort: 18080
+  smtp:
+    servicePort: 10025

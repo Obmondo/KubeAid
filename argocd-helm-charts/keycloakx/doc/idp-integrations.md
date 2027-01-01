@@ -1,115 +1,83 @@
-# Identity Provider (IdP) Integrations
+# Log in with another identity provider
 
-This document covers configuring Keycloak with external identity providers (Google, Azure AD, and Keycloak-to-Keycloak identity brokering) and mapping external provider groups to local Keycloak roles.
+Keycloak can send people to a login they already have, such as Google, Microsoft or another Keycloak, and create the
+local account on their first login.
 
----
+For another Keycloak, see [Keycloak-to-Keycloak login with groups](keycloak-to-keycloak-idp.md).
 
-## Table of Contents
-- [Setup Keycloak with Google as its Identity Provider](#setup-keycloak-with-google-as-its-identity-provider)
-- [Setup Keycloak with Azure AD as its Identity Provider](#setup-keycloak-with-azure-ad-as-its-identity-provider)
-- [Setup Keycloak as Identity Provider on a Keycloak](#setup-keycloak-as-identity-provider-on-a-keycloak)
-- [Allow Group from external Identity provider to mapper with local keycloak](#allow-group-from-external-identity-provider-to-mapper-with-local-keycloak)
+In all cases, the provider needs the redirect URI of your realm. Keycloak shows it when you add the provider:
 
----
+```text
+https://keycloak.example.com/auth/realms/<realm>/broker/<alias>/endpoint
+```
 
-## Setup Keycloak with Google as its Identity Provider
+Do the steps in the realm of your users, not in `master`.
 
-* Log into the keycloak server, using your personal admin account
-* Switch to the `<customer_name>` realm
-* Follow this description:
-  * <https://access.redhat.com/documentation/en-us/red_hat_single_sign-on/7.3/html/server_administration_guide/identity_broker#google>
-    * There is a backup of the documentation [here](../static/GoogleSetup.pdf).
-  * Google project name: `Keycloak`
-  * Hint: Enable `Trust Email`
-* Create roles: Configure -> Roles -> Add Role
-  * Create `kube_admin` role
-  * Create `kube_developer` role
-  * *ToDo*: Add more user roles
-* Create groups, and their role mappings
-  * Manage -> Groups -> New
-  * Create `SRE` group, with role mappings to `kube_admin`
-  * Create `Developer` group, with role mappings to `kube_developer`
-  * *ToDo*: Add more user groups
+## Google
 
----
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and set up the OAuth consent
+   screen. Choose **Internal** if only people in your Google Workspace may log in.
+2. Create an OAuth client of type **Web application**. As redirect URI, use the one above with the alias `google`.
+3. In Keycloak, go to **Identity providers > Google** and enter the client ID and the client secret.
+4. Set **Hosted Domain** to your domain. Without it, and with an external consent screen, anyone with a Google account
+   can create an account in your realm.
+5. Turn on **Trust Email** in the advanced settings, and save.
 
-## Setup Keycloak with Azure AD as its Identity Provider
+More in [Keycloak's docs](https://www.keycloak.org/docs/latest/server_admin/#_google).
 
-### Configure Azure App Registration
-1.  Create an App Registration in Azure AD:
-    - Navigate to Azure AD and create a new app registration
+## Microsoft Entra ID (Azure AD)
 
-    ![azure](../static/1.png)
-    - Register Keycloak as an Application in Azure AD
+### In Azure
 
-    ![azure](../static/2.png)
-    - Save the Client ID and Client Secret from Azure AD. This information will be needed later in Keycloak.
-2. Obtain Client ID and Client Secret
-    - After the registration is complete, go to the app's overview page and copy the "Application (client) ID".
-    - Navigate to "Certificates & secrets" and create a new client secret. Copy the value of the client secret as it will not be shown again.
+1. In Microsoft Entra ID, go to **App registrations > New registration**. Choose accounts in your organisation only.
+2. On the overview page, copy the **Application (client) ID** and the **Directory (tenant) ID**.
+3. Under **Certificates & secrets**, create a client secret and copy its value. Azure shows it only once. It expires,
+   and then nobody can log in, so note the date.
+4. Under **API permissions**, add the delegated Microsoft Graph permissions `User.Read`, `openid`, `profile` and
+   `email`.
 
-    ![azure](../static/3.png)
-3. Configure API Permissions:
-    - Go to "API permissions" and add the required Microsoft Graph API permissions. Typically, you need `User.Read` and `openid`, `profile`, and `email` permissions.
+### In Keycloak
 
-    ![azure](../static/4.png)
+1. Go to **Identity providers** and choose **OpenID Connect v1.0**:
 
-    ![azure](../static/5.png)
-4. On click Add a permission, the above similar pane will be displayed as shown and you will click on Add permission. Then, after Add permission, you will have similar configuration to the below image.
+   ![The list of identity providers with OpenID Connect v1.0 marked](../static/8.png)
 
-    ![azure](../static/6.png)
-5. First, let’s create a realm for this purpose and choose after the realm is selected.
-    ![azure](../static/7.png)
-6. Next, we are going to create the OpenID Connect configuration with the Azure App Registration details already created above.
-    ![azure](../static/8.png)
-    - In the detail page, fill out the details as required below:
-    * Enter the alias of your choice. Enable Use discovery endpoint, if not already enabled
-    * Input the Discovery URL from Azure (copied before) into the Discovery endpoint
-    * Input the Client ID. This is the application (client) ID copied from Azure app registration.
-    * Input Client Secret. This is the application secret copied from Azure app registration
-    ![azure](../static/9.png)
-    - Next, copy the redirect URL. This needs to be updated in the Azure app registration.
-    - Go back to the Azure registered app, and click “Add a Redirect URL” → “Add a platform” → “Web”. Input the redirect URL in the required field and click Configure.
-    ![azure](../static/10.png)
-    - To make sure this integration works, we need to see whether the default account URL redirects to Azure AD SSO as we configured. For this, go to Keycloak interface, choose your realm and go to “Clients” from the left panel and click on “account-console”.
-    ![azure](../static/11.png)
-    - Click on Settings tab
-      * for “Valid Redirect URIs”, fill the appropriate redirect URI for your UI app
-      * for “Web origins”, fill * for all origins (for production, use private secured client network)
-      * click Save.
-    ![azure](../static/12.png)
+2. Choose an alias, for example `entra`. Leave **Use discovery endpoint** on and enter the address with your tenant ID,
+   then the client ID and the secret:
 
----
+   ```text
+   https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration
+   ```
 
-## Setup Keycloak as Identity Provider on a Keycloak
+   ![The form for a new OpenID Connect provider](../static/9.png)
 
-> For the full walk-through — brokering with group sync into NetBird and Kubernetes (ClusterProxy), without creating local groups — see [Keycloak-to-Keycloak identity brokering](keycloak-to-keycloak-idp.md).
+3. Copy the **Redirect URI** at the top, and click **Add**.
+4. Back in Azure, open the app registration and go to **Authentication > Add a platform > Web**. Enter the
+   redirect URI and save.
 
-* Log into the keycloak server, using your personal admin account
-* Switch to the `<customer_name>` realm
-* Click on Identity Provider -> Add provider -> Keycloak OIDC
-* Set the alias and displayname
-* Set the `Authorization Url` as `https://keycloakx.example.com/auth/realms/Obmondo/protocol/openid-account/auth`
-* Set the `Token Url` as `https://keycloakx.example.com/auth/realms/Obmondo/protocol/openid-account/token`
-* Set the `Client Authentication` as `Client secret sent as basic auth`
-* Set the `Client ID` as `kubeaid-employee`
-* Set the `Client Secret` as `secret-from-obmondo`
-* Toggle the `pass login hint`
-* Save
+## Check it works
 
----
+Open `https://keycloak.example.com/auth/realms/<realm>/account/` in a private browser window. The login page has a
+button for the provider, and after the login you see your account. The new user is under **Users** in the admin console.
 
-## Allow Group from external Identity provider to mapper with local keycloak
+## Map groups of the provider to local groups
 
-* Select the relevant realm
-* Select the external Identity Provider (You want groups from this ID to map with local groups)
-* Select Mappers from the tabs
-* Click on "Add mapper" [here](../static/identity_provider_mapper.png)
-* Add a [local group](../static/create_local_group.png), Make sure the group name is same with the external ID.
-* Add a mapper on the client.
-  * Select the relevant client, for example (argocd)
-  * Click on Client Scope
-  * Click on 'argocd-dedicated' (this is created by keycloak for you automatically)
-  * Click on 'Add mapper' and 'By configuration'
-  * Fill in the name and 'Token Claim Name' [here](../static/mapper.png)
-* Save
+This puts people into a group of your realm if they are in a group at the provider. The provider must send the groups in
+its token. Entra ID only does that after you add a groups claim under **Token configuration**, and it sends IDs, not
+names.
+
+1. Create the group in Keycloak under **Groups**, for example `ArgocdDev`.
+2. Go to **Identity providers** > the provider > **Mappers > Add mapper**:
+
+   ![The form for an Advanced Claim to Group mapper](../static/identity_provider_mapper.png)
+
+   - Sync mode override: **Force**, so that changes at the provider arrive with the next login
+   - Mapper type: **Advanced Claim to Group**
+   - Claims: key `groups`, value the group at the provider. With **Regex Claim Values** on, the value is a regular
+     expression.
+   - Group: the group from step 1
+
+3. Send the group to the application. Go to **Clients** > the client, for example `argocd` >
+   **Client scopes** > `argocd-dedicated` > **Add mapper > By configuration > Group Membership**. Set
+   **Token Claim Name** to `groups`, and turn **Full group path** off.
+4. Log in again, and look at **Users** > the user > **Groups**.

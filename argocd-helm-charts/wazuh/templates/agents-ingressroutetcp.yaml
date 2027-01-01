@@ -1,0 +1,30 @@
+{{- /*
+Wazuh 5.0 agents outside the cluster, through a Traefik entrypoint: TLS passthrough of the
+worker managers' HTTPS agent listener (1517). Agents verify the manager certificate, so the
+host must also be in wazuh.wazuh.manager.extraDnsNames. Needs Traefik's kubernetescrd
+provider and an entrypoint (agentsIngressRouteTCP.entryPoints) on the Traefik that serves
+the host.
+*/ -}}
+{{- with .Values.agentsIngressRouteTCP }}
+{{- if .enabled }}
+{{- $sub := $.Subcharts.wazuh }}
+{{- $fullname := include "wazuh.fullname" $sub }}
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata:
+  name: {{ $fullname }}-agents
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $fullname }}-manager
+spec:
+  entryPoints:
+    {{- toYaml .entryPoints | nindent 4 }}
+  routes:
+    - match: HostSNI(`{{ required "agentsIngressRouteTCP.host is required" .host }}`)
+      services:
+        - name: {{ $fullname }}-manager-worker
+          port: {{ $sub.Values.wazuh.manager.ports.agentsHttps }}
+  tls:
+    passthrough: true
+{{- end }}
+{{- end }}

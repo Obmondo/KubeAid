@@ -1,37 +1,39 @@
-# Teleport Cluster
+# Teleport cluster
 
-[Teleport](https://goteleport.com) is a unified access plane for infrastructure (SSH, Kubernetes API, databases,
-apps). This chart deploys the central Teleport proxy/auth cluster (`clusterName` in values.yaml, e.g.
-`teleport.obmondo.com`) that managed clusters join through.
+> [!WARNING]
+> Teleport is deprecated in KubeAid. New clusters use [NetBird](../netbird/README.md) with Keycloak for access. This
+> chart is only here for existing installations.
 
-> **Deprecated:** Teleport is no longer KubeAid's default access layer — new clusters use the NetBird mesh with
-> Keycloak SSO instead. This chart remains available for existing setups.
+[Teleport](https://goteleport.com) gives people access to servers and Kubernetes clusters through a central proxy. This
+chart runs that central part. Each cluster people should reach runs the
+[teleport-kube-agent](../teleport-kube-agent/README.md) chart, which connects to it.
 
-## Why it's in KubeAid
+## Configuration
 
-KubeAid previously used Teleport as the access layer for managed clusters: instead of distributing raw
-kubeconfigs, each managed cluster runs the [`teleport-kube-agent`](../teleport-kube-agent/README.md) chart and
-joins this central cluster, so cluster access can be issued/revoked/audited from one place. On current clusters
-that role is filled by NetBird (mesh access) and Keycloak (SSO).
+Set at least your own hostname and Let's Encrypt contact. The defaults are Obmondo's.
+
+```yaml
+teleport-cluster:
+  clusterName: teleport.example.com
+  acmeEmail: admin@example.com
+```
 
 ## Upgrade
 
-* Check pv is set to `Retain`
-* Backup data by taking a shell on the teleport-cluster pod
+Back up first:
 
-  ```sh
-  tctl get all --with-secrets > state.yaml
-  ```
+1. Check that the volume survives if its claim is deleted. The command should print `Retain`:
 
-* Copy the backup to local laptop/desktop
+   ```sh
+   kubectl get pv -o jsonpath='{.spec.persistentVolumeReclaimPolicy}{"\n"}' \
+     "$(kubectl -n teleport-cluster get pvc teleport-cluster -o jsonpath='{.spec.volumeName}')"
+   ```
 
-  ```sh
-  kubectl cp teleport-cluster/teleport-cluster-7dcbdbfc7d-drhg4:/backup.yaml .
-  ```
+2. Export the configuration to your machine:
 
-  (`teleport-cluster-7dcbdbfc7d-drhg4` is an example pod name — substitute the actual pod from
-  `kubectl get pods -n teleport-cluster`.)
+   ```sh
+   kubectl -n teleport-cluster exec deploy/teleport-cluster-auth -- tctl get all --with-secrets > state.yaml
+   ```
 
-## Docs
-
-- [teleport-kube-agent](../teleport-kube-agent/README.md) — the per-cluster agent that joins this Teleport cluster.
+> [!CAUTION]
+> `state.yaml` contains the private keys of Teleport's certificate authorities. Store it encrypted and don't commit it.

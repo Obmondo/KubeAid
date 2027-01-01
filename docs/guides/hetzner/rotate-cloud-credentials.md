@@ -6,7 +6,7 @@ To rotate the HCloud token or Robot password: reseal, sync, restart consumers, v
 
 `cloud-credentials` holds `hcloud` (every mode) and `robot-user`/`robot-password` (`bare-metal`, `hybrid`). It is
 sealed in `k8s/<cluster>/sealed-secrets/{kube-system,capi-cluster}/` and synced by the `secrets` Argo CD app.
-Update `secrets.yaml` (`hetzner.apiToken`, `hetzner.robot.user`, `hetzner.robot.password`) too, or kubeaid-cli
+Update `secrets.yaml` (`hetzner.apiToken`, `hetzner.robot.user`, `hetzner.robot.password`) too, or ClusterAid
 reseals the old value.
 
 | Consumer | Restart |
@@ -19,8 +19,8 @@ reseals the old value.
 
 ## Reseal one key
 
-`kubeseal --merge-into` panics on kubeaid-cli files, so seal the value with `--raw`. Fetch the cert with the command
-below. kubeaid-cli installs the controller in `sealed-secrets`; the chart's own default is `system`.
+`kubeseal --merge-into` panics on ClusterAid files, so seal the value with `--raw`. Fetch the cert with the command
+below. ClusterAid installs the controller in `sealed-secrets`; the chart's own default is `system`.
 
 ```bash
 # Not sure where the controller runs? This shows its namespace.
@@ -42,12 +42,12 @@ done
 
 ### hcloud-fip-controller token
 
-Multi-CP HCloud VPN clusters run `hcloud-fip-controller`. kubeaid-cli seals the same HCloud token into its own
+Multi-CP HCloud VPN clusters run `hcloud-fip-controller`. ClusterAid seals the same HCloud token into its own
 Secret, `kube-system/hcloud-fip-controller-token`, under the key `HCLOUD_API_TOKEN`. Reseal it whenever you rotate
 `hcloud`, in the same shell (same `CLUSTER`, `CERT` and `VALUE`):
 
 ```bash
-# The file path varies between kubeaid-cli versions, so find it by the Secret's name.
+# The file path varies between ClusterAid versions, so find it by the Secret's name.
 F=$(grep -rlE "name: hcloud-fip-controller-token" k8s/$CLUSTER/sealed-secrets/ | head -1)
 CT=$(printf %s "$VALUE" | kubeseal --cert "$CERT" --raw --scope strict \
   --namespace kube-system --name hcloud-fip-controller-token --from-file=/dev/stdin)

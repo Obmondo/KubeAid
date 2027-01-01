@@ -1,5 +1,10 @@
 # Default values for the Kubescape operator chart
 
+# Marks these defaults as belonging to this chart, so an upgrade with --reuse-values fails with instructions.
+# Not a setting. The key must match appVersion in Chart.yaml: replace it when that changes.
+chartDefaults:
+  "1.43.0": true
+
 # -- Overrides the name of the helm chart
 nameOverride: ""
 # -- Overrides the full name of the helm chart
@@ -92,6 +97,7 @@ customScheduling:
 imagePullSecrets: ""
 
 # -- (optional) generate image pull secret with the provided credentials. Secret name must be provided in the imagePullSecrets field
+# -- when imagePullSecrets is a list, the generated secret takes the first name; the other entries must refer to existing secrets
 # -- must pass in server, username, and password for the secret to be generated
 imagePullSecret:
   server: ""
@@ -159,12 +165,26 @@ capabilities:
   # Requires the SandboxPolicy CRDs and a node-agent release that includes the seccomp
   # layer (kubescape/node-agent#1064); older node-agent images ignore the setting.
   sandboxSeccomp: disable
+  # Experimental: the sandbox gateway DaemonSet, its RBAC, trust webhook and node-agent inputs, plus a read-only synchronizer copy entry for
+  # sandboxgatewaynodestatuses (the backend delivers the http section only after it receives them); see sandboxGateway and docs/features/sandbox-gateway.md.
+  sandboxGateway: disable
+  # Experimental: let the backend deliver SandboxPolicy objects through the synchronizer.
+  # Adds copy sync entries for sandboxpolicies and sandboxpolicyclasses and the matching
+  # synchronizer RBAC, plus a read-only copy entry for sandboxpolicynodestatuses (node-agent's
+  # per-node report, synced up only). Requires the SandboxPolicy CRDs (templates/sandbox-policy-crds/).
+  # Use a node-agent release with kubescape/node-agent#1182: an older one rewrites every report
+  # every 5 s, and the synchronizer copies each rewrite to the backend.
+  sandboxPolicy: disable
   manageWorkloads: disable
   syncSBOM: disable
+  # The operator sends the SBOMs from nodeSbomGeneration to Dependency-Track,
+  # without kubevuln or registry access. Configure it under sbomExport.
+  sbomExport: disable
 
   # ====== Agent runtime posture ======
-  # Grants the scanner read-only access to the Sandbox, SandboxTemplate, and
-  # WorkerPool CRDs currently covered by the scan contract. Tracking issue:
+  # Grants the scanner read-only access to the Sandbox, SandboxTemplate,
+  # WorkerPool, and Kagent RemoteMCPServer, Harness, and SandboxTemplate CRDs
+  # currently covered by the scan contract. Tracking issue:
   # https://github.com/kubescape/kubescape/issues/2557
   # Keep disabled by default so existing installations do not gain extra RBAC or
   # change their scan selection. Enable it for clusters that use these resources.
@@ -231,6 +251,51 @@ alertCRD:
   installDefault: false # install the default CRD
   scopeClustered: true # it is better to have the CRDs in the cluster scope
   scopeNamespaced: false # enable scopeNamespaced when there are no permissions for creating cluster scoped CRDs
+
+# Export of the node SBOMs to Dependency-Track, used when capabilities.sbomExport is enable.
+# By default the operator creates one project per running image and namespace,
+# <cluster>/<namespace>/<repository>:<tag>, under collection projects for the cluster and
+# each namespace (needs Dependency-Track 4.13 or later). Names and versions are Go templates
+# over .Cluster, .Namespace, .Repository, .Tag and .Labels (the namespace's labels), and a
+# namespace can override them with kubescape.io/dtrack-* annotations, see
+# https://github.com/kubescape/operator/blob/main/docs/features/sbom-export.md
+sbomExport:
+  # -- how often every running image is compared with Dependency-Track
+  resyncInterval: 1h
+  # -- largest SBOM, in bytes, the operator converts. Converting takes about nine times its size in
+  # memory, so operator.resources.limits.memory needs nine times this plus 64Mi; the chart warns in
+  # ks-capabilities when it is lower. node-agent keeps SBOMs up to kubevuln.config.maxSBOMSize (20 MiB):
+  # to export bigger ones, raise both and the operator's memory limit, e.g. 32 MiB and 512Mi.
+  maxSBOMSize: 10485760
+  dependencyTrack:
+    # -- base URL of the Dependency-Track API server, e.g. https://dtrack.example.com
+    url: ""
+    # -- more ports the network policy lets the operator reach, besides the port of url. When
+    # Dependency-Track runs behind a Service whose targetPort differs from its port, add the targetPort.
+    egressPorts: []
+    # -- NetworkPolicy peers (podSelector, namespaceSelector, ipBlock) the rule for those ports
+    # allows; empty allows any destination, since a policy cannot name Dependency-Track's host
+    egressTo: []
+    # -- existing Secret in ksNamespace that holds the API key; the chart never creates it.
+    # The key's team needs VIEW_PORTFOLIO, BOM_UPLOAD and PORTFOLIO_MANAGEMENT
+    # (on Dependency-Track 5: PORTFOLIO_MANAGEMENT_CREATE and _UPDATE)
+    apiKeySecret:
+      name: ""
+      key: apiKey
+    # -- the root project, where the operator creates the parents it creates; with create
+    # false it must exist, and the operator never changes it
+    rootProject:
+      name: "{{ .Cluster }}"
+      version: current
+      create: true
+    # -- the project each image goes to, and its parent collection
+    project:
+      name: "{{ .Cluster }}/{{ .Namespace }}/{{ .Repository }}"
+      version: "{{ .Tag }}"
+      parent:
+        name: "{{ .Cluster }}/{{ .Namespace }}"
+        version: current
+        create: true
 
 # -----------------------------------------------------------------------------------------
 # ------------------------ Cloud Providers ------------------------------------------------
@@ -328,7 +393,7 @@ persistence:
 global:
   httpsProxy: ""
   noProxy: ""
-  proxySecretFile: "" # file content (not file path), e.g. `global.proxySecretFile=(cat /path/to/file)`
+  proxySecretFile: "" # PEM file content (not file path), e.g. `--set-file global.proxySecretFile=/path/to/file`; a base64-encoded PEM is also accepted
   proxySecretName: kubescape-proxy-certificate
   enableClusterWideSecretAccess: true
   namespaceTier: ks-control-plane
@@ -370,7 +435,7 @@ global:
   # synchronizer and the operator accept only callers presenting a
   # service-account token (TokenReview) authorized by RBAC
   # (SubjectAccessReview). Enforced by the images this chart pins (operator
-  # v0.2.209, kubescape v4.0.20, kubevuln v0.3.578, synchronizer v0.0.175,
+  # v0.2.307, kubescape v4.0.23, kubevuln v0.3.615, synchronizer v0.0.205,
   # node-agent v0.3.310 and later). Set enabled: false to turn the check off
   # on every server. The chart also turns it off on its
   # own when nodeAgent.gke.allowlist is enabled with an allowlist that lacks
@@ -410,7 +475,7 @@ kubescape:
   image:
     # -- source code: https://github.com/kubescape/kubescape/tree/master/httphandler (public repo)
     repository: quay.io/kubescape/kubescape
-    tag: v4.0.20
+    tag: v4.0.23
     pullPolicy: IfNotPresent
 
   nodeSelector:
@@ -456,6 +521,11 @@ kubescape:
     # Additional labels, e.g. setting a label for service monitor selector as set in prometheus
     additionalLabels: {}
 
+  # NetworkPolicy ingress customization for the kubescape component. The policy is rendered when global.networkPolicy.enabled is true.
+  networkPolicy:
+    # -- NetworkPolicyPeer list that narrows the Prometheus scrape ingress on the kubescape metrics port; empty keeps it unrestricted (from anywhere). See docs/features/network-policies.md
+    prometheusIngressFrom: []
+
   # Additional volumes to be mounted on Kubescape
   volumes: []
 
@@ -476,7 +546,7 @@ operator:
   image:
     # -- source code: https://github.com/kubescape/operator
     repository: quay.io/kubescape/operator
-    tag: v0.2.209
+    tag: v0.2.307
     pullPolicy: IfNotPresent
 
   nodeSelector:
@@ -509,6 +579,71 @@ operator:
     patch:
       retries: 60
       retryIntervalSeconds: 5
+    networkPolicy:
+      # NetworkPolicy ingress peers allowed to reach the admission webhook port
+      # (admission-port / 8443). DEFAULT EMPTY = ingress stays UNRESTRICTED (from
+      # anywhere), which preserves current behaviour.
+      #
+      # Unrestricted is the default on purpose: the kube-apiserver reaches the
+      # webhook from a source that is not reliably constrainable by a Pod or
+      # namespace selector — a node tunnel address, a konnectivity agent, or one
+      # of several control-plane ENIs, depending on the cluster — the same reason
+      # the egress rule is pinned by IP (global.networkPolicy.apiServerIP) rather
+      # than a selector. Restrict this ONLY when you know your control plane's
+      # source addresses; an over-tight rule silently stops API-server webhook
+      # calls (admission still succeeds — failurePolicy is Ignore — but admission
+      # telemetry stops). See docs/features/network-policies.md.
+      #
+      # Provide standard NetworkPolicyPeer entries, e.g.:
+      #   ingressFrom:
+      #     - ipBlock:
+      #         cidr: 10.0.0.0/24
+      #     - namespaceSelector:
+      #         matchLabels:
+      #           kubernetes.io/metadata.name: kube-system
+      #
+      # Each ipBlock.cidr is validated at render time: IPv4 fully (octets 0-255,
+      # prefix 0-32) and IPv6 for charset + prefix 0-128, including an
+      # octet-validated IPv4-mapped tail (e.g. ::ffff:192.0.2.1/128). The API
+      # server remains the final authority on IPv6 address structure. Selector
+      # peers are not CIDR-checked.
+      ingressFrom: []
+    # Opt-in mutual TLS for the admission webhook. When enabled, the operator
+    # requires and verifies a client certificate (chaining to clientAuth.secretName's
+    # ca.crt) on every /validate call, so only the Kubernetes API server — configured
+    # with a matching client certificate via the control plane's
+    # --admission-control-config-file — can submit AdmissionReviews.
+    #
+    # Default off: the API server presents a client certificate only when that
+    # control-plane flag is set, which a chart cannot configure and some managed
+    # control planes do not expose. Enabling this WITHOUT that server-side
+    # configuration makes the API server unable to call the webhook (admission
+    # still succeeds — failurePolicy is Ignore — but admission telemetry stops).
+    # See docs/features/admission-webhook-mtls.md before enabling.
+    clientAuth:
+      enabled: false
+      # Secret (type kubernetes.io/tls or Opaque) holding ca.crt: the CA that
+      # signs the API server's webhook client certificate. Admin-provisioned.
+      secretName: ""
+      # Key within that secret that holds the trusted client CA bundle.
+      caKey: ca.crt
+      # Compatibility attestation. mTLS only works with an operator image that
+      # reads ADMISSION_CLIENT_CA_FILE and enforces client-certificate
+      # verification. No released image supports this yet (kubescape/operator#522
+      # is unmerged) and the default operator.image.tag above ignores the
+      # variable, so enabling mTLS with it would leave the webhook unauthenticated
+      # while appearing secure. Compatibility is ASSERTED by you, not verified by
+      # Helm. To enable mTLS you must satisfy BOTH conditions:
+      #   1. set this to true (an explicit, operator-provided compatibility
+      #      assertion — the chart cannot verify an unreleased feature), and
+      #   2. point operator.image.tag at a build from kubescape/operator#522 (or a
+      #      later release that includes it). Every released version up to and
+      #      including v0.2.307 is verified NOT to read the variable, so any such
+      #      released tag is rejected even when this flag is true; use a custom/dev
+      #      tag or a release newer than that boundary. A digest pin is written
+      #      into the tag (v0.2.308@sha256:<64 lowercase hex>); the tag before "@"
+      #      is checked the same way, and a malformed digest is rejected.
+      operatorSupportsClientCA: false
 
   podAnnotations: {}
   podLabels: {}
@@ -519,7 +654,7 @@ operator:
     limits:
       cpu: 300m
       memory: 300Mi
-  env: {}
+  env: []
 
   podScanGuardTime: "1h"
 
@@ -537,6 +672,12 @@ operator:
   rulesUpdateConfig:
     enabled: false
     interval: 5m
+    # -- while the rules updater is enabled, the admission controller ignores
+    # rule bindings and runs every rule; set this to true to skip cluster-scoped
+    # objects (Nodes, ClusterRoles, ...) in that mode. Needs an operator release
+    # with kubescape/operator#494 (the default image tag above has it; v0.2.220
+    # and earlier ignore this setting).
+    excludeClusterObjects: false
 
 # +++++++++++++++++++++++++++++++ Unittest ++++++++++++++++++++++++++++++++++++++++++++++++
 unittest: false
@@ -559,7 +700,7 @@ kubevuln:
     # -- source code: https://github.com/kubescape/kubevuln
     repository: quay.io/kubescape/kubevuln
     # Note: v0.3.571 and later support GCP, ECR, and Azure Workload Identity ambient ACR auth.
-    tag: v0.3.578
+    tag: v0.3.615
     pullPolicy: IfNotPresent
 
   nodeSelector:
@@ -567,6 +708,14 @@ kubevuln:
   priorityClassName: ""
 
   replicaCount: 1
+
+  # -- Timing of the kubevuln liveness probe on `/v1/liveness`: any of `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, `successThreshold`, `terminationGracePeriodSeconds`. The kubelet restarts kubevuln after `failureThreshold` failed probes in a row, each allowed `timeoutSeconds` (Kubernetes defaults: 1s and 3). Raise `timeoutSeconds`, `periodSeconds` or `failureThreshold` if kubevuln is restarted while busy with large images
+  livenessProbe:
+    initialDelaySeconds: 3
+    periodSeconds: 3
+
+  # -- Timing of the kubevuln readiness probe on `/v1/readiness`, same fields as `livenessProbe` except `terminationGracePeriodSeconds`, which Kubernetes rejects on readiness probes and the chart drops. Empty uses the Kubernetes defaults
+  readinessProbe: {}
 
   service:
     type: ClusterIP
@@ -599,6 +748,8 @@ kubevuln:
     cveMatchingMode: ""
     # -- Distro identifiers treated as trusted vendors in adaptive mode. Empty uses kubevuln's built-in default set (echo, chainguard, wolfi, minimos).
     trustedVendors: []
+    # -- Report the vulnerability matches that kernel-header packages (linux-libc-dev, linux-headers-*, linux-kbuild-*, kernel-headers) get through the upstream kernel source package. kubevuln ignores these matches by default, as the Grype CLI does. Needs a kubevuln version with this option; older versions ignore it.
+    matchUpstreamKernelHeaders: false
     storeFilteredSboms: false
     proxyRegistryMap: {} # map of source registry -> mirror registry; kubevuln rewrites image pull references accordingly (useful for air-gapped/offline registry mirrors)
 
@@ -677,7 +828,7 @@ storage:
   image:
     # -- source code: https://github.com/kubescape/storage
     repository: quay.io/kubescape/storage
-    tag: v0.0.382
+    tag: v0.0.451
     pullPolicy: IfNotPresent
 
   nodeSelector:
@@ -694,6 +845,16 @@ storage:
     enabled: false
     # -- with `enabled`, create the `kubescape-mcp-reader` and `kubescape-mcp-runtime-reader` ClusterRoles to bind to agents
     readerClusterRoles: true
+    # -- longest one MCP tool call may run, as a duration such as `30s`; empty keeps storage's default (20s); needs storage v0.0.391 or later
+    callTimeout: ""
+    # -- largest MCP tool result in bytes; 0 keeps storage's default (262144, 256 KiB); needs storage v0.0.391 or later
+    maxResponseBytes: 0
+    # -- MCP calls storage runs at once, apart from its other requests; 0 keeps storage's default (1); needs storage v0.0.398 or later
+    maxRunning: 0
+    # -- MCP calls that wait for a free slot (0: none wait); empty keeps storage's default (10); needs storage v0.0.398 or later
+    maxWaiting: ""
+    # -- longest an MCP call waits for a slot before it gets HTTP 429, as a duration such as `30s`; empty keeps storage's default (30s); needs storage v0.0.398 or later
+    maxWait: ""
 
   podAnnotations: {}
   podLabels: {}
@@ -747,7 +908,7 @@ storage:
     openvulnerabilityexchangecontainers:
       queueLength: 50
       workerCount: 1
-      maxObjectSize: 500000
+      maxObjectSize: 10000000
     sbomsyftfiltereds:
       queueLength: 50
       workerCount: 1
@@ -763,7 +924,516 @@ storage:
 
 # +++++++++++++++++++++++++++++ Node-agent ++++++++++++++++++++++++++++++++++++++++++++++++
 
+# Sandbox gateway; see capabilities.sandboxGateway.
+sandboxGateway:
+  # Needs an operator image newer than v0.2.279, and a node-agent that sets net.ipv4.tcp_migrate_req and gives the processor's group (65532) its maps.
+  # -- name of the gateway DaemonSet, service account, cluster role and binding; also its pods' component label
+  name: sandbox-gateway
+
+  # Ports on the node address. The listener port is also node-agent's redirect target and the trust webhook's gatewayPort.
+  listenerPort: 18443
+  healthPort: 18444
+
+  # Longest call kept across an upgrade: Envoy drains this long before it exits.
+  drainSeconds: 30
+  updateStrategy:
+    # A surge rollout: the new pod listens beside the old one before the old one drains, so an upgrade drops nothing.
+    # On a full node the surge pod needs a slot: the default kubescape-critical class preempts a lower-priority pod for it;
+    # with a class that cannot preempt (preemptionPolicy: Never, or no class), it stays Pending and the rollout stops there.
+    # Escape hatch, audit only: maxSurge: 0 and maxUnavailable: 1 replace each pod in place, needing no slot,
+    # at the cost of a reported fail-open window on each node while its new pod starts.
+    maxSurge: 1
+    maxUnavailable: 0
+
+  # Most names with a cached leaf on one node; a new name past it fails its handshake.
+  nameCap: 5000
+  # Leaf validity; a leaf is renewed at half of it.
+  leafTTL: 1h
+  # A workload's policy this long without a source makes its decisions degraded.
+  staleAfter: 5m
+  # Inference requests in flight per pod and per node; past either, new ones get the provider's overload error. 0: no limit.
+  maxPodRequests: 64
+  maxNodeRequests: 1024
+  # OTLP/HTTP endpoint for the processor's transaction records (e.g. http://otel-collector:4318); empty sends none.
+  otlpEndpoint: ""
+
+  # Capture config the node controller downloads for the processor.
+  captureConfig:
+    # Report receiver base URL, https only. Empty: no download, and the processor records nothing.
+    reportReceiverUrl: ""
+    # How often the capture config is downloaded.
+    interval: 5m
+
+  # The operator's endpoint that signs each node controller's intermediate CA.
+  issuer:
+    port: 8446
+    networkPolicy:
+      # Sources the operator NetworkPolicy admits to the issuer port. Empty admits any: the gateway pods use the host network, so list the node CIDRs to narrow it.
+      ingressFrom: []
+
+  # node-agent's health gate on the gateway (sandboxPolicyGateway* keys).
+  gate:
+    probeInterval: 500ms
+    probeTimeout: 400ms
+    healthyFor: 10s
+    certificateMargin: 5m
+
+  # Outbound limit node-agent puts on the gateway pods (a NetworkPolicy does not apply on the host network).
+  # Loopback, link-local and cloud metadata addresses are denied by default; pod, service, node and public addresses are not.
+  outboundLimit:
+    # Destinations inside the denied ranges the gateway may still reach: "ip:port", "[ipv6]:port", or a CIDR or IP for every port (e.g. NodeLocal DNSCache 169.254.20.10:53).
+    allowedDestinations: []
+    # Extra ranges the gateway pods may not reach (sandboxPolicyGatewayProxyDeniedCIDRs).
+    deniedCIDRs: []
+
+  # Open every upstream connection inside the source pod's network namespace, so the pod's address and NetworkPolicies apply to what the gateway forwards.
+  # Needs sandbox-gateway and node-agent images with the netns links. Grants the Envoy container SYS_ADMIN (and allowPrivilegeEscalation, for its file capability),
+  # mounts /var/run/netns and the link directory (/run/kubescape-sandbox/netns), and mounts the link directory read-write in node-agent (no privilege change).
+  # Only symlink links work (containerd, CRI-O: named netns); node-agent's bind-mount fallback for runtimes without named netns needs Bidirectional propagation, which the chart does not set, and fails closed.
+  # With Cilium, a pod with an egress NetworkPolicy needs a CiliumNetworkPolicy allowing toEntities: host on listenerPort. Sandboxed pods should drop NET_RAW: on CNIs without source-IP anti-spoofing, a pod holding it could spoof a neighbour's IP and get its network namespace.
+  # Requires envoy.image to be the custom gateway Envoy image from sandbox-gateway#46 or later (static envoy-netns-launch, takes envoy args after --), such as quay.io/kubescape/sandbox-gateway-envoy:v0.1.0, not stock envoyproxy/envoy; rendering fails otherwise.
+  netnsUpstream:
+    # -- see above
+    enabled: false
+
+  envoy:
+    image:
+      repository: envoyproxy/envoy
+      tag: v1.40.2
+      pullPolicy: IfNotPresent
+    # The memory limit is required: Envoy's heap limit is set to 80% of it at start.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+
+  nodeController:
+    image:
+      # -- source code: https://github.com/kubescape/sandbox-gateway
+      repository: quay.io/kubescape/sandbox-gateway-node-controller
+      tag: v0.1.0
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+
+  processor:
+    image:
+      # -- source code: https://github.com/kubescape/sandbox-gateway
+      repository: quay.io/kubescape/sandbox-gateway-processor
+      tag: v0.1.0
+      pullPolicy: IfNotPresent
+    # Extra env, after the OTEL_EVENTS_* entries of nodeAgent.env (an entry here wins by name). With an
+    # OTEL_EVENTS_EXPORTER_ENDPOINT, the processor also mounts the cloud secret at /etc/credentials to upload.
+    env: []
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+
+  # Helper copied into the Envoy container for readiness and the preStop drain over its admin socket.
+  drainHelper:
+    image:
+      repository: quay.io/kubescape/sandbox-gateway-drainctl
+      tag: v0.1.0
+      pullPolicy: IfNotPresent
+
+  # Resources of the dirs and drain-helper init containers.
+  initContainers:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        memory: 64Mi
+
+  # Empty nodeSelector, tolerations and affinity fall back to nodeAgent's, then customScheduling's, so the gateway runs wherever node-agent does
+  # (plus the start gate's taint, like node-agent). Of an inherited affinity only nodeAffinity is kept: node-agent's inter-pod rules
+  # could keep the gateway off node-agent's own node. An affinity set here is used as is.
+  # An empty priorityClassName falls back to kubescape-critical, then customScheduling's, like node-agent.
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+  # Trust webhook served by the operator's admission server.
+  trustWebhook:
+    # Bundle ConfigMap in each workload namespace, and its key; the operator's own sandbox-gateway-trust keeps its fixed name.
+    bundleConfigMap: sandbox-gateway-trust
+    bundleKey: ca.crt
+    # Image of the init container that builds the trust bundles; empty: the operator image.
+    initImage: ""
+    # Image of the Chromium NSS init container; empty: none.
+    nssInitImage: ""
+
 nodeAgent:
+  # Sandbox policy (node-agent enforcement: exec, and the privilege, network
+  # and file sections). When enabled, the chart:
+  # - writes the sandboxPolicy* keys below into the node-agent config;
+  # - grants node-agent the SandboxPolicy RBAC (read SandboxPolicy,
+  #   ClusterSandboxPolicy and SandboxPolicyClasses; create SandboxPolicyNodeStatus
+  #   and update its status);
+  # - sets mountPropagation: HostToContainer on the node-agent /host and /run
+  #   volumeMounts, which node-agent sandbox policy requires (it fails closed
+  #   without it).
+  # Requires the SandboxPolicy CRDs (templates/sandbox-policy-crds/) and a
+  # node-agent release with kubescape/node-agent#1054 (exec); the privilege,
+  # network and file sections need kubescape/node-agent#1067 (older releases
+  # ignore their keys).
+  sandboxPolicy:
+    enabled: false
+    # Image of the per-binding enforce_exec owner gadget (sandboxPolicyImage).
+    # Not needed from node-agent v0.3.389 on: it runs the shared exec engine
+    # from the product images compiled into node-agent
+    # (kubescape/node-agent#1101) and does not read this. Required only with a
+    # node-agent release before v0.3.389 (the render fails without it there).
+    image: ""
+    # Gadget images of the privilege, network and file sections
+    # (sandboxPolicyPrivilegeImage, sandboxPolicyNetworkImage,
+    # sandboxPolicyFileImage). node-agent loads them from the tracers.tar in its
+    # own image, not from a registry; the defaults are the names its build gives
+    # them. An empty name turns that section off: node-agent then refuses its
+    # policies (PrivilegeNotConfigured, NetworkNotConfigured, FileNotConfigured).
+    privilegeImage: ghcr.io/inspektor-gadget/gadget/enforce_privilege:latest
+    networkImage: ghcr.io/inspektor-gadget/gadget/enforce_network:latest
+    fileImage: ghcr.io/inspektor-gadget/gadget/enforce_file:latest
+    # Exempt OCI runtime hooks in a pod's cgroup from the privilege section
+    # (sandboxPolicyRuntimeHelperExemption). This is the node operator's
+    # consent; when false, a Strict privilege section judges the hooks too.
+    runtimeHelperExemption: false
+    # NRI start gate (off by default): node-agent registers as an NRI plugin
+    # and binds exec enforcement before a Strict pod's container starts.
+    # startGate.* needs node-agent v0.3.422 or later (kubescape/node-agent#1239
+    # and #1240), the chart's default image; an older node-agent ignores these
+    # keys and reports no start gate status. On v0.3.422 or later the gate
+    # needs a runtime with NRI enabled; without it the gate is reported
+    # Unavailable. Once the gate ran on a node, a node
+    # record keeps its cleanup rules after it is turned off, until an
+    # authorized fence retirement or a reboot. See "NRI start gate" in
+    # node-agent's docs/features/sandbox-policy.md.
+    #
+    # With sandboxPolicy.enabled, node-agent is granted `patch` on `nodes`
+    # whether or not the gate is on: it sets the
+    # sandbox.kubescape.io/start-gate label on its own Node (a merge patch of
+    # that key only) and must still be able to remove that label after the
+    # gate is turned off. A ClusterRole cannot limit this to the agent's own
+    # Node.
+    startGate:
+      # sandboxPolicyStartGateEnabled. Requires sandboxPolicy.enabled. To turn
+      # the gate off, clear exemptionAnnotation as well (the render fails if
+      # it is set with the gate off).
+      # The gate needs containerd 2.0 or later: on containerd 1.7 builds with
+      # containerd/nri before v0.7.0 it stays Unavailable, and a startup
+      # taint, if set, is never removed. Upstream 1.7.26 and later can
+      # connect but are untested and unsupported. See the README.
+      # With the gate on, the chart adds CAP_DAC_READ_SEARCH to node-agent's
+      # container: the gate's cgroup-gone self-test refuses to enable the gate
+      # without it (open_by_handle_at on cgroup v2 handles).
+      enabled: false
+      # sandboxPolicyStartGateExemptionAnnotation: pods carrying this
+      # annotation key are not held by the gate. Empty (default): no pod is
+      # exempt. Requires startGate.enabled. A lowercase DNS subdomain of at
+      # most 63 characters (node-agent needs <key> and <key>/pod to be
+      # qualified annotation names). It must equal the runtime's NRI default
+      # validator setting tolerate_missing_plugins_annotation (containerd:
+      # [plugins.'io.containerd.nri.v1.nri'.default_validator]).
+      # Setting the key also renders:
+      # - exemptionPolicy below: an admission restriction on who may set the
+      #   annotation (node-agent's "Exempt pods" condition 1);
+      # - the annotation <key>/pod: "true" on node-agent's own pod template.
+      #   node-agent is the plugin the runtime requires, so its own pod must
+      #   tolerate the plugin's absence; the runtime accepts any
+      #   strconv.ParseBool true value, and the chart writes "true";
+      # - ConfigMap <nodeAgent.name>-containerd-nri-validator, key
+      #   kubescape-start-gate.toml: the containerd (2.2.0 or later) drop-in
+      #   with enable = true, required_plugins = ["10-kubescape-start-gate"]
+      #   and tolerate_missing_plugins_annotation = <key>. This is the "one
+      #   value" of node-agent's condition 2, but the chart writes nothing to
+      #   the nodes: node provisioning must install the file on every node,
+      #   imported by containerd's main config, and restart containerd. It has
+      #   no version line on purpose (containerd migrates it to the root
+      #   config's version; a drop-in with a higher version than the root
+      #   fails to load on containerd 2.3). See the README, "NRI start gate:
+      #   containerd drop-in".
+      # Order matters: on a node with the drop-in but no registered plugin,
+      # containerd refuses every container whose pod lacks the annotation,
+      # node-agent's own pod too if it runs without the self-exemption.
+      # 1. Install the drop-in only after the chart release with this key
+      #    (and node-agent's self-exemption) is rolled out on every node, and
+      #    after the bootstrap pods (CNI, kube-proxy, CoreDNS, CSI node
+      #    plugins, static pod manifests) and the pods of every plugin in
+      #    additionalRequiredPlugins carry the annotation too (see below;
+      #    exemptionPolicy decides who may set it); otherwise they are
+      #    refused on the node's next reboot, and a required plugin whose pod
+      #    is refused never registers. If the root config already used
+      #    another tolerate_missing_plugins_annotation key, the drop-in
+      #    replaces it: first copy every annotation under the old key to
+      #    the same form under this key with the same value (<old> -> <key>,
+      #    <old>/pod -> <key>/pod, <old>/container.<name> ->
+      #    <key>/container.<name>), so containerd's precedence and values
+      #    stay identical; exemptionPolicy still applies.
+      #    Annotate the owning workloads' pod templates (DaemonSet,
+      #    Deployment) and the static pod manifests in node provisioning,
+      #    not only running pods, so new nodes are covered.
+      # 2. Before turning the gate off, turning off sandboxPolicy.enabled,
+      #    disabling the node-agent component, unsetting the key, downgrading
+      #    node-agent or uninstalling the chart, first remove the drop-in
+      #    from every node and restart containerd.
+      # 3. Changing the key takes two steps: remove the drop-in and restart
+      #    containerd, change the key and roll out, then install the new
+      #    drop-in. In between, the old and the new keys do not match.
+      # The root containerd config must not disable NRI
+      # ([plugins.'io.containerd.nri.v1.nri'] disable = true): the drop-in
+      # cannot undo that, pods would start ungated, and node-agent would
+      # report the gate Unavailable.
+      # With the drop-in installed, containerd refuses to create any
+      # container whose pod lacks the annotation while node-agent's plugin is
+      # not registered: on a fresh or rebooted node, and while node-agent is
+      # replaced. Annotate the other pods that must run before node-agent (the
+      # bootstrap inventory: CNI, kube-proxy, CoreDNS, CSI node plugins, and
+      # static pods in their manifests) with <key>/pod: "true".
+      # Set the key only if node provisioning will install the drop-in on
+      # every node from this same value. Set the key and roll out first, and
+      # install the drop-in after (step 1 above); until then, a node without
+      # it, or with another key, keeps the runtime and node-agent out of
+      # step. The drop-in's required_plugins replaces any required_plugins
+      # list in the root config (it is not merged): list other required NRI
+      # plugins in additionalRequiredPlugins below.
+      exemptionAnnotation: ""
+      # Other NRI plugins the containerd drop-in requires, rendered after
+      # "10-kubescape-start-gate" in its required_plugins. The drop-in's list
+      # replaces any required_plugins list in the root containerd config, so
+      # list here every other NRI plugin the nodes already require, or that
+      # requirement is dropped. Each entry is "<idx>-<name>" (two-digit idx)
+      # or "<name>": lowercase letters, digits, '.', '_' and '-', starting
+      # with a letter or digit, and a leading number must be exactly two
+      # digits. No duplicates, and not kubescape-start-gate (always
+      # required). Needs exemptionAnnotation; the render fails otherwise.
+      # Each plugin listed here brings the same lockout and ordering hazard
+      # as the gate: while it is not registered on a node, containerd
+      # refuses every container whose pod lacks the exemption annotation.
+      # The exemption annotation tolerates ALL required plugins, not only the
+      # gate (containerd returns before checking the list).
+      additionalRequiredPlugins: []
+      # Startup taint (opt-in; needs node-agent v0.3.426 or later, the
+      # chart's default image). Node provisioning puts <taint-key>:NoSchedule on
+      # each new node (kubelet --register-with-taints=<taint-key>=:NoSchedule,
+      # k3s --node-taint, an EKS node group taint with effect NO_SCHEDULE,
+      # Karpenter NodePool startupTaints); the chart writes nothing to the
+      # nodes. With enabled, the chart renders
+      # sandboxPolicyStartGateStartupTaint = key and a matching node-agent
+      # toleration (appended to nodeAgent.tolerations). node-agent removes
+      # the taint from its own Node on the gate's first Connected, keeps it
+      # while the gate is Unavailable (and reports why), and does not put it
+      # back (not on a reboot either). It covers new scheduling only: pods
+      # already bound to a rebooting node are held by the runtime's
+      # required_plugins (the drop-in above), not by this taint.
+      # Needs sandboxPolicy.enabled; meant for use with startGate.enabled.
+      # With the gate off and this set, node-agent removes a stale taint with
+      # the key once its sandbox policy service has started. Retiring it: stop provisioning the taint first, keep
+      # this set until node-agent has removed it from every node (or remove it
+      # with kubectl taint node <node> <taint-key>:NoSchedule-), then disable. See
+      # the README, "NRI start gate: startup taint".
+      # node-agent waits for kubescape storage before it connects the gate or
+      # removes the taint, so the chart appends the same toleration to
+      # storage's pod template (after storage.tolerations); storage's CNI, CSI
+      # node plugin and volume provisioner or CSI controller (for its PVC)
+      # must tolerate the taint too, or run on an untainted node. In autoscaler mode the
+      # operator creates node-agent's DaemonSets, so the chart appends the
+      # same toleration to the operator's pod template too (after
+      # operator.tolerations; see the README, "Autoscaler mode"). The chart checks the
+      # node-agent version only for a semver tag.
+      startupTaint:
+        enabled: false
+        # A valid taint key (qualified name). The cluster autoscaler treats
+        # keys prefixed startup-taint.cluster-autoscaler.kubernetes.io/ as
+        # startup taints.
+        key: sandbox.kubescape.io/start-gate-not-ready
+        # Only NoSchedule: the render fails on NoExecute or any other effect.
+        effect: NoSchedule
+      # Admission restriction on the exemption annotation (condition 1),
+      # rendered only when exemptionAnnotation is set: a
+      # ValidatingAdmissionPolicy and its binding (admissionregistration.k8s.io/v1).
+      # The render fails below Kubernetes 1.30, including a `helm template`
+      # without --kube-version when the Helm build's default Kubernetes
+      # version is below 1.30 (pass --kube-version). It denies a
+      # request that adds or changes <key>, <key>/pod or
+      # <key>/container.<name> (any value):
+      # - a Pod CREATE or UPDATE, a pods/status UPDATE, or a Binding
+      #   CREATE (pods/binding or the legacy bindings resource: the API server
+      #   copies a Binding's annotations onto the pod);
+      # - a Deployment, DaemonSet, StatefulSet, ReplicaSet, Job or CronJob
+      #   CREATE or UPDATE (its pod template);
+      # unless:
+      # - the object is in one of allowedNamespaces (the only way a Binding
+      #   is allowed: it has no pod spec);
+      # - the pod (or template) runs as one of allowedServiceAccounts
+      #   (<namespace>/<name>). node-agent's own service account is always
+      #   allowed: the gate's own pod must start where the runtime requires
+      #   the plugin. So is kubescape storage's (when storage is enabled):
+      #   node-agent waits for storage before it registers the gate, and the
+      #   chart sets <key>/pod on storage's pod template. So is the
+      #   operator's (when the operator is enabled): in autoscaler mode it
+      #   creates node-agent's DaemonSets, and the chart sets <key>/pod on its
+      #   pod template. This is the service account in the pod spec, not the
+      #   requester, because controllers create pods on a workload's behalf.
+      #   An entry is only as strong as pod-create RBAC in its namespace:
+      #   anyone who can create pods there can set that serviceAccountName.
+      #   Run allowed components in dedicated namespaces;
+      # - it is a mirror pod (annotation kubernetes.io/config.mirror, created
+      #   by a node: system:node:<name> in group system:nodes). The kubelet
+      #   runs a static pod from the node's manifest, not from the API object,
+      #   so admission cannot restrict static pods; whoever can write the
+      #   node's manifest directory decides.
+      # Removing an exemption is allowed, and so is an update that leaves both
+      # the exemption forms and the pod's service account unchanged. Outside
+      # the allowed namespaces, an object that carries an exemption may not
+      # move to a service account that is not allowed (a mirror pod is
+      # admitted regardless; in an allowed namespace the namespace check
+      # admits the move).
+      # failurePolicy is Fail: a matched request the policy cannot evaluate is
+      # denied, which can block pod, binding and workload writes cluster-wide
+      # until the policy is fixed or removed. Every kubelet pod status write is
+      # evaluated too (a small in-process cost).
+      # The drop-in above must still be installed on the nodes (condition 2).
+      exemptionPolicy:
+        # Every pod in these namespaces may carry the exemption. The default
+        # covers the bootstrap inventory there (CNI, kube-proxy, CoreDNS, CSI
+        # node plugins), but it trusts every workload in kube-system, and
+        # anyone who can create pods there. To narrow it, remove kube-system
+        # and list those components' service accounts instead (their names
+        # depend on the distribution).
+        allowedNamespaces:
+          - kube-system
+        # <namespace>/<serviceaccount> entries; see above for how strong
+        # each entry is.
+        allowedServiceAccounts: []
+    # containerd socket node-agent uses for the bindings
+    # (sandboxPolicyContainerdSocket), and the legacy cgroup control root
+    # (sandboxPolicyControlRoot). node-agent v0.3.389 and later read no control
+    # root (a set one is only warned about), so it is empty by default; a
+    # release before v0.3.389 requires it (for example
+    # /sys/fs/cgroup/kubescape-sandbox-policy). A set path must be absolute and
+    # not "/"; node-agent also requires paths to be canonical (no "..", "." or
+    # repeated "/").
+    containerdSocket: /run/containerd/containerd.sock
+    controlRoot: ""
+    # Per-node cap on per-binding owners (sandboxPolicyMaxOwners). 0 keeps
+    # node-agent's default (IG's legacy owner hard cap); node-agent refuses a
+    # value above that cap.
+    maxOwners: 0
+    # Exec restart fence and its uninstall lift (off by default). Every
+    # node-agent image from v0.3.395 carries the fence for amd64 and arm64,
+    # dormant unless this is enabled. When enabled, the chart renders:
+    # - the cluster-scoped FenceRetirement CRD (deleted by a successful uninstall);
+    # - read and status-patch rights for node-agent on the one request
+    #   <release-namespace>.<release-name>, and EXEC_RESTART_FENCE=enabled,
+    #   FENCE_RETIREMENT_NAME, FENCE_RELEASE_NAME and FENCE_OBJECT_SHA256_<ARCH>
+    #   in the node-agent env (the first turns the fence on);
+    # - ConfigMap <release>-fence-release with the release revision and
+    #   fenceObjectSHA256 (no checksum covers it, so an upgrade does not restart
+    #   node-agent);
+    # - a pre-delete hook: a transient ServiceAccount + RBAC (weight -10) and an
+    #   unprivileged Job (weight 0) that runs `node-agent fence-retire-hook` from
+    #   the node-agent image, creates the request and waits until every node-agent
+    #   node reports Retired or NoGraph.
+    # If the hook fails the uninstall fails, but the fence is not necessarily
+    # still armed: each node retires on its own before it reports Retired, and
+    # retirement is never rolled back, so some or all nodes may already be
+    # retired. A node with Failed or no result is in an unknown state
+    # (kernelRetired: false does not prove it armed). Inspect the per-node
+    # results in the kept hook Job's log (README, Uninstall). Requires
+    # sandboxPolicy.enabled, a digest-pinned nodeAgent.image.tag
+    # (<tag>@sha256:<digest>; a version tag must be v0.3.395 or later),
+    # fenceObjectSHA256, ksNamespace equal to the
+    # release namespace, and
+    # neither nodeAgent.multipleDaemonSets nor nodeAgent.autoscaler. Run
+    # `helm uninstall --timeout 360s` (or longer). See the README (Uninstall) for
+    # the operator rules.
+    # node-agent provisions its fence node-locally (it runs
+    # /usr/bin/fence-provision from its own image at every start, records the
+    # graph per boot under the host /run/kubescape/fence-enrollment-v1) with the
+    # mounts node-agent has anyway; the chart mounts no enrollment ConfigMap and
+    # no /etc/kubescape/fence-retirement. fenceSelector must stay disabled (it
+    # mounts the fleet-wide enrollment, which makes the agent refuse its
+    # node-local record).
+    # resources: the hook container's resources (default: none rendered); set
+    # them where a ResourceQuota requires requests or limits, else the hook
+    # Job cannot start and the uninstall fails.
+    fenceRetirement:
+      enabled: false
+      # fenceBuild: deprecated and ignored. Every node-agent image from v0.3.395
+      # carries the fence; the render checks a version tag instead.
+      # fenceObjectSHA256: required when enabled. A map from node architecture
+      # (amd64, arm64) to the SHA-256 (64 lowercase hex characters) of the fence
+      # object embedded in nodeAgent.image for that architecture: `sha256sum` of
+      # gadgets/enforce_exec/restartfence/bpf/fence_<arch>.elf at the
+      # inspektor-gadget version node-agent's go.mod pins, or the objectSHA256
+      # node-agent logs for its provisioning outcome. Each key is optional; set
+      # the ones your nodes use. The chart cannot check them against the image;
+      # node-agent compares its own architecture's entry with its object at
+      # start and reports Degraded ExecFenceObjectMismatch when they differ.
+      # node-agent v0.3.395:
+      #   fenceObjectSHA256:
+      #     amd64: 6609d8ecb3d47049b948e7ee121e4091922662ad7a63656973429d07b7d9db89
+      #     arm64: e3465ef20fe684f42450da1937646c89eb17d0d762d31f1dc844199ac37811ce
+      # Rendered as FENCE_OBJECT_SHA256_<ARCH>. Stored per architecture in
+      # <release>-fence-release; see acknowledgeNodeCycling.
+      fenceObjectSHA256: {}
+      # acknowledgeNodeCycling: empty, or a map from architecture to that
+      # architecture's new fenceObjectSHA256. An upgrade that changes an
+      # architecture's digest (or the first upgrade of a release whose
+      # <release>-fence-release has none stored for it) fails to render unless
+      # this maps that architecture to the new digest: node-agent cannot adopt
+      # the fence graph of the previous object, so every exec in a Strict pod is
+      # denied on each node of that architecture until it reboots or is
+      # replaced. Roll those node groups (README, Changing the fence object).
+      # Removing a stored architecture's entry likewise needs this set to the
+      # removed digest.
+      # The guard reads the live ConfigMap with `lookup`, so it does not run
+      # under `helm template`, a client-side --dry-run, Argo CD or
+      # `helm rollback`.
+      acknowledgeNodeCycling: {}
+      resources: {}
+    # Selector-intent consumer (F3 only; off by default). node-agent verifies each
+    # FenceSelectorIntent body: root (owner) key -> root-signed mandate -> scope
+    # (its delegate key) -> delegate-signed body, and derives boot_id and the
+    # node itself. Requires a node-agent built with the
+    # fence_selector_publisher tag (not in the release image). Enabling it mounts
+    # /etc/kubescape/fence-retirement read-write (node-agent can write
+    # authority.json: a stated power increase) and the durable reservation
+    # store /var/lib/kubescape/fence-selector (hostPath, survives pod replacement).
+    # profileSHA256 must be re-pinned to the 9-step delegated-lifecycle profile
+    # once signer r4 exists; node-agent refuses its named placeholder.
+    fenceSelector:
+      enabled: false
+      rootPublicEd25519: ""
+      rootPublicSHA256: ""
+      profileSHA256: ""
+      enrollmentConfigMap: ""
+    # Caps of the hourly file-write activity counts
+    # (sandboxPolicyFileWriteActivity). Counting is on only for the workloads a
+    # policy with the annotation kubescape.io/file-write-activity: "true"
+    # selects. Each value must be a positive integer; node-agent also refuses
+    # values above 2000 paths, 1000 files and 500 containers. A bad value makes
+    # node-agent warn and use the defaults for all three caps. Memory worst case
+    # (each row in its own directory, ~900 B per row, two live hours): about
+    # 90 MB at the defaults and about 1.8 GB at the maximums.
+    fileWriteActivity:
+      # Most rows of one container in one hour; more paths go to one overflow row.
+      maxPathsPerContainerHour: 200
+      # Distinct files of one directory kept by name; one more folds it to dir/**.
+      maxFilesPerDirectory: 20
+      # Most containers counted in one hour on a node.
+      maxContainersPerHour: 250
+
   name: node-agent
   # GOMEMLIMIT as a fraction of resources.limits.memory. 0.8 = 80%.
   # Lower values give the runtime more headroom. Raise toward 1.0 only
@@ -772,11 +1442,30 @@ nodeAgent:
   image:
     # -- source code: https://github.com/kubescape/node-agent
     repository: quay.io/kubescape/node-agent
-    tag: v0.3.310
+    tag: v0.3.474
     pullPolicy: IfNotPresent
 
+  # Rolling update of the node-agent DaemonSets (the single DaemonSet, the
+  # multipleDaemonSets ones and the autoscaler template; not the
+  # capabilities.testing.nodeAgentMultiplication Deployment). The chart always
+  # renders type RollingUpdate with maxSurge 0: node-agent requires that the
+  # previous node-agent on a node has exited before the new one starts
+  # (node-agent docs/features/sandbox-policy.md, "One node-agent per node at a
+  # time": "do not set maxSurge above 0"). With overlapping node-agents, the
+  # old one could still mark newer pods, and sandbox policy restart survival
+  # and the NRI start gate rely on one agent per node. The chart therefore
+  # exposes no maxSurge, and the render fails if updateStrategy.maxSurge is
+  # set to anything but 0. While a node's agent is replaced, that node has no
+  # agent: with the start gate and the runtime's required_plugins, pod
+  # creates there are refused (fail-closed) until the new agent registers.
+  updateStrategy:
+    # Nodes updated at once: an integer from 1 to 2147483647 or a percentage
+    # from "1%" to "100%".
+    maxUnavailable: 1
+
   # -- Experimental SecCheck container/start observations on prepared self-managed Linux nodes.
-  # Requires a node-agent image containing node-agent#1069; v0.3.308 predates it.
+  # Requires node-agent#1069 (v0.3.310 and later); health reports and stop observations
+  # need v0.3.325 or later.
   # See docs/features/gvisor-start-source.md before enabling.
   gVisorStart:
     enabled: false
@@ -785,6 +1474,9 @@ nodeAgent:
     # Empty reuses node-agent's detected CRI endpoint and existing runtime mounts.
     runtimeEndpoint: ""
     runtimeHandler: runsc
+    # Also export container stops matched to verified starts. Requires node-agent#1094
+    # and a runsc trace session that selects the exit points and start-time fields.
+    stopObservations: false
 
   config:
     maxLearningPeriod: 24h # duration string
@@ -817,6 +1509,18 @@ nodeAgent:
       ruleCooldownMaxSize: 20000
     alertDeduplication:
       bypass: false # DAST / security-testing only: disables ALL sensor-side dedup/cooldown
+    # -- Forward DNS queries and error responses (NXDOMAIN, SERVFAIL, REFUSED), which the
+    # DNS tracer otherwise drops, to rule evaluation so rules can catch DNS exfiltration
+    # and tunneling that never gets an answer. Forwarded events reach rule expressions
+    # written for eventType "dnsQuery" only (none of the default rules use it yet); existing
+    # "dns" rules keep seeing answered responses. Requires capabilities.runtimeDetection=enable
+    # and the DNS tracer.
+    # See https://github.com/kubescape/node-agent/blob/main/docs/features/dns-query-rule-forwarding.md
+    dnsRuleForwarding:
+      enabled: false
+      # -- extra name suffixes that are never forwarded, on top of the built-in
+      # cluster.local, in-addr.arpa and ip6.arpa zones (e.g. ec2.internal)
+      excludedSuffixes: []
     # -- Generic passthrough merged flat into config.json's top level. Intended
     # for downstream/private chart consumers that need node-agent config fields
     # this public chart intentionally does not expose by name. Note: a field set
@@ -832,6 +1536,12 @@ nodeAgent:
     hostSensor:
       enabled: true
       interval: 5m # duration string
+      # -- host sensors to skip, by kind, e.g. [KubeProxyInfo] on clusters that run without
+      # kube-proxy (Cilium kube-proxy replacement), where that sensor fails on every interval.
+      # Valid kinds: OsReleaseFile, KernelVersion, LinuxSecurityHardeningStatus, OpenPortsList,
+      # LinuxKernelVariables, KubeletInfo, KubeProxyInfo, ControlPlaneInfo, CloudProviderInfo, CNIInfo.
+      # Existing host-data objects of an excluded kind are kept (not cleared) until their Node is deleted.
+      excludedSensors: []
     # Advanced/debug options for force-disabling individual node-agent tracers.
     tracers:
       capSys: enable
@@ -890,6 +1600,7 @@ nodeAgent:
       cpu: 100m
       memory: 180Mi
     limits:
+      # With sandboxPolicy or the sandbox gateway on, this default 500m (or an explicit 500m) is raised to 1000m; any other value is used as is.
       cpu: 500m
       memory: 1400Mi
 
@@ -1022,7 +1733,7 @@ nodeAgent:
     resourcePercentages:
       requestCPU: 2      # % of node allocatable CPU for requests
       requestMemory: 2   # % of node allocatable memory for requests
-      limitCPU: 5        # % of node allocatable CPU for limits
+      limitCPU: 5        # % of node allocatable CPU for limits; with sandboxPolicy or the sandbox gateway on, this default 5 (or an explicit 5) is raised to 25 (any other value is used as is)
       limitMemory: 5     # % of node allocatable memory for limits
     # -- minimum resources regardless of node size
     minResources:
@@ -1086,7 +1797,7 @@ synchronizer:
   image:
     # -- source code: https://github.com/kubescape/synchronizer
     repository: quay.io/kubescape/synchronizer
-    tag: v0.0.175
+    tag: v0.0.205
     pullPolicy: IfNotPresent
   nodeSelector:
     kubernetes.io/os: linux
@@ -1167,7 +1878,7 @@ prometheusExporter:
   name: "prometheus-exporter"
   image:
     repository: quay.io/kubescape/prometheus-exporter
-    tag: v0.2.27
+    tag: v0.2.29
     pullPolicy: IfNotPresent
 
   nodeSelector:
@@ -1194,6 +1905,10 @@ prometheusExporter:
     enabled: false
 
   enableWorkloadMetrics: false
+
+  networkPolicy:
+    # -- NetworkPolicyPeer list that narrows the Prometheus scrape ingress on the prometheus-exporter metrics port; empty keeps it unrestricted (from anywhere). See docs/features/network-policies.md
+    prometheusIngressFrom: []
 
   # Additional volumes to be mounted on the prometheus exporter
   volumes: []
@@ -1279,7 +1994,10 @@ kubescapeScheduler:
     #     │ │ │ │ │
     #     │ │ │ │ │
   #     * * * * *
-  # -- scan schedule frequency
+  # -- scan schedule frequency. Leave the default to get a daily time chosen per cluster from `clusterName`, the namespace and the release name.
+  # With the default, an upgrade that can look up the existing CronJob keeps its schedule. Rendering without cluster access,
+  # such as `helm template` or Argo CD, cannot look it up and renders the chosen daily time.
+  # Any other cron string is used as given and replaces the existing schedule. Set one to pin the time or to keep a custom schedule under Argo CD.
   scanSchedule: "0 8 * * *"
   nodeSelector:
     kubernetes.io/os: linux
@@ -1319,6 +2037,10 @@ kubevulnScheduler:
     #     │ │ │ │ │
     #     │ │ │ │ │
   #     * * * * *
+  # Leave the default to get a daily time chosen per cluster from `clusterName`, the namespace and the release name.
+  # With the default, an upgrade that can look up the existing CronJob keeps its schedule. Rendering without cluster access,
+  # such as `helm template` or Argo CD, cannot look it up and renders the chosen daily time.
+  # Any other cron string is used as given and replaces the existing schedule. Set one to pin the time or to keep a custom schedule under Argo CD.
   scanSchedule: "0 0 * * *"
   nodeSelector:
     kubernetes.io/os: linux
@@ -1363,6 +2085,9 @@ registryScanScheduler:
   scanSchedule: "0 0 * * *"
   nodeSelector:
     kubernetes.io/os: linux
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
 
   # Additional volumes to be mounted on the scan scheduler
   volumes: []

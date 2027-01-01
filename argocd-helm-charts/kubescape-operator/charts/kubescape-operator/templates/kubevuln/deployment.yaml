@@ -39,14 +39,7 @@ spec:
         {{- end }}
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       securityContext:
         seccompProfile:
@@ -66,18 +59,22 @@ spec:
               drop:
                 - ALL
           ports:
-          - containerPort: {{ .Values.kubevuln.service.port }}
+          - containerPort: {{ .Values.kubevuln.service.targetPort }}
             protocol: TCP
           livenessProbe:
             httpGet:
               path: /v1/liveness
-              port: {{ .Values.kubevuln.service.port }}
-            initialDelaySeconds: 3
-            periodSeconds: 3
+              port: {{ .Values.kubevuln.service.targetPort }}
+            {{- with omit (.Values.kubevuln.livenessProbe | default dict) "httpGet" "exec" "tcpSocket" "grpc" }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /v1/readiness
-              port: {{ .Values.kubevuln.service.port }}
+              port: {{ .Values.kubevuln.service.targetPort }}
+            {{- with omit (.Values.kubevuln.readinessProbe | default dict) "httpGet" "exec" "tcpSocket" "grpc" "terminationGracePeriodSeconds" }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           resources:
 {{ toYaml .Values.kubevuln.resources | indent 12 }}
           env:
@@ -104,7 +101,7 @@ spec:
             {{- end }}
             {{- range .Values.kubevuln.env }}
             - name: {{ .name }}
-              value: "{{ .value }}"
+              value: {{ include "kubescape-operator.envValue" .value }}
             {{- end }}
             {{- if ne .Values.global.httpsProxy "" }}
             - name: HTTPS_PROXY

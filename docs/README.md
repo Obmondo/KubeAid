@@ -70,7 +70,7 @@ Provider-specific details and considerations:
 | [Prometheus Configuration](./kubeaid/prometheus-configuration.md) | Per-cluster monitoring config: vars, namespaces, autoscaling, dashboards |
 | [Application Catalogue](../argocd-helm-charts/) | The 100+ curated chart wrappers KubeAid can deploy |
 | [Features Technical Details](./kubeaid/features-technical-details.md) | Implementation status of every feature |
-| [Configuration Reference](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/config-reference.md) | Generated `general.yaml` / `secrets.yaml` schema (kubeaid-cli) |
+| [Configuration Reference](https://github.com/Obmondo/ClusterAid/blob/main/docs/reference/config-reference.md) | Generated `general.yaml` / `secrets.yaml` schema (ClusterAid) |
 | [SBOM](../sbom.md) | Software bill of materials for all chart images |
 
 ## Understanding KubeAid

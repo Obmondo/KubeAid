@@ -17,6 +17,10 @@ spec:
   imageName: {{ . }}
   {{- end }}
 
+  {{- if $postgresql.enableSuperuserAccess }}
+  enableSuperuserAccess: true
+  {{- end }}
+
   affinity:
     podAntiAffinityType: {{ $postgresql.podAntiAffinityType }}
 
@@ -61,12 +65,18 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 
-  {{- with $postgresql.parameters }}
+  {{- if or $postgresql.parameters $postgresql.synchronous }}
   postgresql:
+    {{- with $postgresql.parameters }}
     parameters:
       {{- range $name, $value := . }}
       {{ $name }}: {{ $value | toString | quote }}
       {{- end }}
+    {{- end }}
+    {{- with $postgresql.synchronous }}
+    synchronous:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
   {{- end }}
 
   storage:
@@ -88,6 +98,16 @@ spec:
     {{- if $postgresql.recover.enabled }}
     recovery:
       source: {{ .Values.global.postgresql.instanceName }}-pgsql
+      database: {{ .Values.global.postgresql.database | default .Values.global.postgresql.instanceName }}
+      owner: {{ .Values.global.postgresql.owner | default .Values.global.postgresql.instanceName }}
+      {{- with $postgresql.existingSecret }}
+      secret:
+        name: {{ . }}
+      {{- end }}
+      {{- with $postgresql.recover.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
     {{- else }}
     initdb:
       database: {{ .Values.global.postgresql.database | default .Values.global.postgresql.instanceName }}

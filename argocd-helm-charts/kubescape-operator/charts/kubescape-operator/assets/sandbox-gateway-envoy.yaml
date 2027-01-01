@@ -1,0 +1,209 @@
+# Copy of deploy/envoy/envoy.yaml from kubescape/sandbox-gateway; keep the two in step.
+# Envoy bootstrap for the per-node egress gateway. Floor: Envoy 1.40 (tested image: 1.40.2).
+#
+# This file holds only what never changes while Envoy runs: the clusters, the stats and
+# memory settings and the admin socket. The two listeners, the routes of the two HTTP
+# chains and every leaf certificate come from the node controller over one delta ADS
+# stream. The redirect listener:
+#
+#   redirected pod connection -> original_dst restores the destination, then the
+#   listener filters wait up to 1s for the client's first bytes
+#     - TLS: the TLS chain terminates it with a leaf minted on demand for the SNI
+#       (on_demand_secret over ADS) -> ext_proc -> TLS to the original destination,
+#       its certificate checked against the Host
+#     - plain HTTP: the HTTP chain -> ext_proc -> the original destination
+#     - anything else, or nothing in time: the L4 chain, to the original destination
+#     - a source that is no pod on this node: no chain, the connection is reset
+#
+# The health listener (port 18444) answers node-agent's probes, from on-node sources only:
+#   /healthz/envoy by Envoy, /healthz/processor by the processor, /healthz/certs by the
+#   node controller. It bypasses the overload manager, so overload never fails a probe.
+#
+# The chains themselves are internal/xds/templates/*.yaml. static_resources stays last:
+# test stacks append clusters to this file.
+
+# Envoy needs both to open an xDS stream, and aborts on the first handshake without them.
+# The DaemonSet overrides the id per node with --service-node.
+node:
+  id: sandbox-gateway
+  cluster: sandbox-gateway
+
+admin:
+  # A unix socket, not a port. The admin interface has no authentication and can stop
+  # Envoy (/quitquitquit); on the host network a loopback port is open to every process on
+  # the node. The socket lives in a directory private to the gateway pod, not in
+  # /run/kubescape-sandbox, which node-agent mounts too. Mode 0660 (432): the node
+  # controller, in Envoy's group, reads stats from it.
+  address: { pipe: { path: /run/sandbox-gateway/envoy-admin.sock, mode: 432 } }
+
+dynamic_resources:
+  # One delta stream for listeners, routes and secrets. Per-secret streams were capped by
+  # the cluster's max_requests, and new names hung past 1,023.
+  ads_config:
+    api_type: DELTA_GRPC
+    transport_api_version: V3
+    grpc_services: [{ envoy_grpc: { cluster_name: xds } }]
+    set_node_on_first_message_only: true
+  lds_config:
+    resource_api_version: V3
+    ads: {}
+    # Wait for the node controller without a limit. With the default (15s) an Envoy that
+    # starts while the node controller is down would come up with no redirect listener
+    # and look healthy; this way it serves nothing until it has its listeners.
+    initial_fetch_timeout: 0s
+
+# Route host regexes reach RE2 program size ~530 for a 253-character host; the default limit is 100.
+layered_runtime:
+  layers:
+  - name: static
+    static_layer:
+      re2.max_program_size.error_level: 2048
+  - name: admin
+    admin_layer: {}
+
+# Per-name stats cost about 9 KiB a name and nothing reads them; the certificate time
+# comes from the node controller, not from these.
+stats_config:
+  stats_matcher:
+    exclusion_list:
+      patterns:
+      - safe_regex: { regex: '^sds\..*' }
+      - safe_regex: { regex: '.*on_demand_secret\.ssl\.certificate\..*' }
+
+# Give memory freed by released names back to the system. tcmalloc keeps it otherwise.
+memory_allocator_manager:
+  bytes_to_release: 104857600
+  memory_release_interval: 1s
+
+# Near the heap limit, give memory back, then shed new requests on the redirect listener
+# with a 503. Connections are never refused: a refused connection fails the pod's call
+# with no answer. The processor sheds first, with the provider's own overload error, at
+# its per-pod and node request limits.
+#
+# Envoy must be started with run-envoy.sh, which replaces max_heap_size_bytes with a share
+# of the container's memory limit. The value here is a placeholder: left as is, a container
+# limit near or under it gets Envoy OOM-killed before overload fires.
+overload_manager:
+  refresh_interval: 0.25s
+  resource_monitors:
+  - name: envoy.resource_monitors.fixed_heap
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.resource_monitors.fixed_heap.v3.FixedHeapConfig
+      max_heap_size_bytes: 1073741824 # placeholder; run-envoy.sh sets it
+  actions:
+  - name: envoy.overload_actions.shrink_heap
+    triggers: [{ name: envoy.resource_monitors.fixed_heap, threshold: { value: 0.90 } }]
+  - name: envoy.overload_actions.stop_accepting_requests
+    triggers: [{ name: envoy.resource_monitors.fixed_heap, threshold: { value: 0.98 } }]
+
+static_resources:
+  clusters:
+  # Requests decrypted on the TLS chain go to the connection's original destination,
+  # over TLS. auto_sni takes the name from the Host and sends none for an IP Host; the
+  # upstream certificate is checked against the same name, or the IP by exact match.
+  # Keepalive on every upstream cluster: a NAT gateway forgets an idle connection (AWS: 350 s)
+  # and resets the next request on it (503 UC).
+  - name: orig_dst_tls
+    type: ORIGINAL_DST
+    lb_policy: CLUSTER_PROVIDED
+    connect_timeout: 5s
+    upstream_connection_options: &upstream_keepalive
+      tcp_keepalive: { keepalive_time: 10, keepalive_interval: 5, keepalive_probes: 2 }
+    typed_extension_protocol_options: &upstream_tls_http
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        upstream_http_protocol_options: { auto_sni: true, auto_san_validation: true }
+        auto_config: { http2_protocol_options: {}, http_protocol_options: {} }
+    transport_socket: &upstream_tls
+      name: envoy.transport_sockets.tls
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+        common_tls_context:
+          alpn_protocols: [h2, http/1.1]
+          validation_context:
+            trusted_ca: { filename: /etc/ssl/certs/ca-certificates.crt }
+
+  # Plain HTTP and L4 connections go to their original destination: the address the pod
+  # was connecting to, which the listener's original_dst filter restored from the
+  # kernel's connection table. A connection with no restored address is refused here.
+  - name: orig_dst
+    type: ORIGINAL_DST
+    lb_policy: CLUSTER_PROVIDED
+    connect_timeout: 5s
+    upstream_connection_options: *upstream_keepalive
+
+  # orig_dst_tls and orig_dst, but each connection is opened in the source pod's network
+  # namespace, so the destination sees the pod's address and the pod's network policies
+  # apply. The node controller's chains use these with -netns-upstream, and every one of
+  # them sets the namespace path (a link node-agent writes) in filter state: without it
+  # Envoy would connect from the node's namespace. A path Envoy cannot open fails the
+  # connection; it never falls back to the node's namespace. Pools are per
+  # downstream connection, so no pod ever gets another pod's upstream connection, and
+  # keepalive closes a connection stuck in a deleted pod's namespace in about 20 s.
+  - name: orig_dst_tls_netns
+    type: ORIGINAL_DST
+    lb_policy: CLUSTER_PROVIDED
+    connect_timeout: 5s
+    typed_extension_protocol_options: *upstream_tls_http
+    transport_socket: *upstream_tls
+    connection_pool_per_downstream_connection: true
+    upstream_connection_options: *upstream_keepalive
+    upstream_bind_config: &netns_bind
+      source_address: { address: 0.0.0.0, port_value: 0 }
+      extra_source_addresses: [{ address: { address: "::", port_value: 0 } }]
+      local_address_selector:
+        name: envoy.upstream.local_address_selector.filter_state_override
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.local_address_selectors.filter_state_override.v3.Config
+
+  - name: orig_dst_netns
+    type: ORIGINAL_DST
+    lb_policy: CLUSTER_PROVIDED
+    connect_timeout: 5s
+    connection_pool_per_downstream_connection: true
+    upstream_connection_options: *upstream_keepalive
+    upstream_bind_config: *netns_bind
+
+  # The node controller: the ADS stream.
+  - name: xds
+    type: STATIC
+    connect_timeout: 1s
+    typed_extension_protocol_options: &h2_only
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        explicit_http_config: { http2_protocol_options: {} }
+    load_assignment:
+      cluster_name: xds
+      endpoints: [{ lb_endpoints: [{ endpoint: { address: { pipe: { path: /run/kubescape-sandbox/xds.sock } } } }] }]
+
+  - name: ext_proc
+    type: STATIC
+    connect_timeout: 1s
+    typed_extension_protocol_options: *h2_only
+    load_assignment:
+      cluster_name: ext_proc
+      endpoints: [{ lb_endpoints: [{ endpoint: { address: { pipe: { path: /run/kubescape-sandbox/extproc.sock } } } }] }]
+
+  # The health listener's two routed paths. Plain HTTP/1 over each process's unix socket.
+  - name: processor_health
+    type: STATIC
+    connect_timeout: 0.25s
+    load_assignment:
+      cluster_name: processor_health
+      endpoints: [{ lb_endpoints: [{ endpoint: { address: { pipe: { path: /run/kubescape-sandbox/processor-health.sock } } } }] }]
+
+  - name: node_controller
+    type: STATIC
+    connect_timeout: 0.25s
+    load_assignment:
+      cluster_name: node_controller
+      endpoints: [{ lb_endpoints: [{ endpoint: { address: { pipe: { path: /run/kubescape-sandbox/gateway.sock } } } }] }]
+
+  # The node controller's access log service, on its own socket so log bursts never share the ADS connection.
+  - name: access_log
+    type: STATIC
+    connect_timeout: 1s
+    typed_extension_protocol_options: *h2_only
+    load_assignment:
+      cluster_name: access_log
+      endpoints: [{ lb_endpoints: [{ endpoint: { address: { pipe: { path: /run/kubescape-sandbox/access-log.sock } } } }] }]

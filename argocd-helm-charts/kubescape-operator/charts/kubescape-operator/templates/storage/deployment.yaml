@@ -26,6 +26,19 @@ spec:
       annotations:
         {{- with $podAnnotations }}{{- . | nindent 8 }}{{- end }}
         {{- with .Values.storage.podAnnotations }}{{- toYaml . | nindent 8 }}{{- end }}
+        {{- $sandboxPolicy := default dict .Values.nodeAgent.sandboxPolicy }}
+        {{- $startGate := default dict $sandboxPolicy.startGate }}
+        {{- if and $components.nodeAgent.enabled $sandboxPolicy.enabled $startGate.enabled $startGate.exemptionAnnotation }}
+        {{- $selfExempt := printf "%s/pod" $startGate.exemptionAnnotation }}
+        {{- /* additionalAnnotations is refused for these keys by node-agent.podAnnotations, under the same condition. */}}
+        {{- range $k, $_ := (default dict .Values.storage.podAnnotations) }}
+        {{- if or (eq $k $startGate.exemptionAnnotation) (eq $k $selfExempt) (hasPrefix (printf "%s/container." $startGate.exemptionAnnotation) $k) }}
+        {{- fail (printf "storage.podAnnotations must not set %s: the chart sets %s on kubescape storage's pod when nodeAgent.sandboxPolicy.startGate.exemptionAnnotation is set, and the runtime reads <key>, <key>/pod and <key>/container.<name> for the same toleration" $k $selfExempt) }}
+        {{- end }}
+        {{- end }}
+        {{- /* node-agent waits for kubescape storage before it registers the gate: storage must start on a node whose runtime requires the gate. */}}
+        {{ $selfExempt }}: "true"
+        {{- end }}
         checksum/storage-config: {{ $checksums.storageConfig }}
         checksum/cloud-config: {{ $checksums.cloudConfig }}
       labels:
@@ -34,14 +47,7 @@ spec:
         kubescape.io/tier: "core"
     spec:
       {{- if .Values.imagePullSecrets }}
-      imagePullSecrets:
-      {{- if kindIs "string" .Values.imagePullSecrets }}
-      - name: {{ .Values.imagePullSecrets }}
-      {{- else }}
-      {{- range .Values.imagePullSecrets }}
-      - name: {{ . }}
-      {{- end }}
-      {{- end }}
+      {{- include "kubescape-operator.imagePullSecrets" . | nindent 6 }}
       {{- end }}
       serviceAccountName: {{ .Values.storage.name }}
       {{- if .Values.storage.hostNetwork }}
@@ -197,6 +203,13 @@ spec:
       {{- toYaml .Values.storage.tolerations | nindent 8 }}
       {{- else if .Values.customScheduling.tolerations }}
       {{- toYaml .Values.customScheduling.tolerations | nindent 8 }}
+      {{- end }}
+      {{- $startupTaint := default dict (default dict (default dict .Values.nodeAgent.sandboxPolicy).startGate).startupTaint }}
+      {{- if and $components.nodeAgent.enabled (default dict .Values.nodeAgent.sandboxPolicy).enabled $startupTaint.enabled }}
+      {{- /* node-agent waits for kubescape storage before it removes the startup taint: storage must schedule on a tainted node. */}}
+        - key: {{ $startupTaint.key | toJson }}
+          operator: Exists
+          effect: NoSchedule
       {{- end }}
       {{- include "kubescape-operator.priorityClassName" (dict "component" .Values.storage "global" .Values.customScheduling) | nindent 6 }}
       volumes:

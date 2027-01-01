@@ -58,17 +58,21 @@ spec:
               mkdir -p /etc/puppetlabs/code/environments;
               mkdir -p /etc/puppetlabs/puppet/manifests;
               mkdir -p /etc/puppetlabs/code/r10k_cache;
+              {{- if eq .Values.puppetserver.persistence.data.enabled true }}
               mkdir -p /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/;
               touch /opt/puppetlabs/server/data/puppetserver/dropsonde/bin/dropsonde;
+              {{- end }}
               {{- if or (.Values.hiera.eyaml.public_key) (.Values.hiera.eyaml.private_key) (.Values.hiera.eyaml.existingMap) (.Values.hiera.eyaml.existingSecret) }}
               echo "Copy eyaml config"
               cp /tmp/puppet/configmap/eyaml/*private_key.pkcs7.pem /etc/puppetlabs/puppet/eyaml/keys/;
               cp /tmp/puppet/configmap/eyaml/*public_key.pkcs7.pem /etc/puppetlabs/puppet/eyaml/keys/;
               {{- end }}
-              echo "Update files owner to puppet:puppet in /etc/puppetlabs/";
-              chown -R puppet:puppet /etc/puppetlabs/ -v;
-              echo "Update files owner to puppet:puppet in /opt/puppetlabs/server/data/puppetserver/";
-              chown -R puppet:puppet /opt/puppetlabs/server/data/puppetserver/ -v;
+              echo "Update files owner to {{ include "puppetserver.ownership" $ }} in /etc/puppetlabs/";
+              chown -R {{ include "puppetserver.ownership" $ }} /etc/puppetlabs/ -v;
+              {{- if eq .Values.puppetserver.persistence.data.enabled true }}
+              echo "Update files owner to {{ include "puppetserver.ownership" $ }} in /opt/puppetlabs/server/data/puppetserver/";
+              chown -R {{ include "puppetserver.ownership" $ }} /opt/puppetlabs/server/data/puppetserver/ -v;
+              {{- end }}
               {{- if .Values.puppetserver.extraInitArgs }}
               {{- .Values.puppetserver.extraInitArgs | nindent 14 }}
               {{- end }}
@@ -132,12 +136,12 @@ spec:
               cp /tmp/puppetserver/ca.pem /etc/puppetlabs/puppet/ssl/certs/ca.pem;
               cp /tmp/puppetserver/{{ template "singleCA.puppetserver.certname" . }}.pem /etc/puppetlabs/puppet/ssl/certs/puppet.pem;
               cp /tmp/puppetserver/{{ template "singleCA.puppetserver.certname" . }}.key /etc/puppetlabs/puppet/ssl/private_keys/puppet.pem;
-              chown puppet:puppet /etc/puppetlabs/puppet/ssl/certs/puppet.pem /etc/puppetlabs/puppet/ssl/private_keys/puppet.pem /etc/puppetlabs/puppet/ssl/certs/ca.pem;
+              chown {{ include "puppetserver.ownership" $ }} /etc/puppetlabs/puppet/ssl/certs/puppet.pem /etc/puppetlabs/puppet/ssl/private_keys/puppet.pem /etc/puppetlabs/puppet/ssl/certs/ca.pem;
               {{- if .Values.singleCA.crl.asSidecar }}
               cp /tmp/crl/crl_entrypoint.sh /etc/puppetlabs/puppet/ssl/crl_entrypoint.sh;
               cp /tmp/crl/crl_cronjob.sh /etc/puppetlabs/puppet/ssl/crl_cronjob.sh;
               cp /tmp/crl/crl.sh /etc/puppetlabs/puppet/ssl/crl.sh;
-              chown puppet:puppet /etc/puppetlabs/puppet/ssl/crl_entrypoint.sh /etc/puppetlabs/puppet/ssl/crl_cronjob.sh /etc/puppetlabs/puppet/ssl/crl.sh;
+              chown {{ include "puppetserver.ownership" $ }} /etc/puppetlabs/puppet/ssl/crl_entrypoint.sh /etc/puppetlabs/puppet/ssl/crl_cronjob.sh /etc/puppetlabs/puppet/ssl/crl.sh;
               chmod +x /etc/puppetlabs/puppet/ssl/crl_entrypoint.sh /etc/puppetlabs/puppet/ssl/crl_cronjob.sh /etc/puppetlabs/puppet/ssl/crl.sh;
               {{- else }}
               /tmp/crl/crl_kubernetes_cronjob.sh;

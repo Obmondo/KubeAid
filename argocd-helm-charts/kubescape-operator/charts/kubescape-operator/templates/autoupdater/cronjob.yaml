@@ -26,6 +26,9 @@ spec:
             {{- with .Values.helmReleaseUpgrader.podLabels }}{{- toYaml . | nindent 12 }}{{- end }}
         spec:
           serviceAccountName: {{ .Values.helmReleaseUpgrader.name }}
+          {{- if .Values.imagePullSecrets }}
+          {{- include "kubescape-operator.imagePullSecrets" . | nindent 10 }}
+          {{- end }}
           securityContext:
             runAsNonRoot: true
             # User and Group IDs of the distroless `nonroot` user in the kubescape-ops-tool image

@@ -1,35 +1,20 @@
-# kubeaid-custom-azure
+# KubeAid custom resources for Azure
 
-A small KubeAid-authored chart carrying custom Kubernetes resources for Azure clusters. Today it contains exactly
-one resource: the `kubeaid-azurefile-ext4` StorageClass.
+Creates the StorageClass `kubeaid-azurefile-ext4`. The StorageClasses that come with Azure Files mount SMB shares, and
+some applications can't run on those. This class gives them an ext4 file system on Azure Files. It was added for the
+PostgreSQL database of Keycloak.
 
-## Why it's in KubeAid
+Add the Application as described in [Applications](../Readme.md). ClusterAid doesn't install it. The cluster needs the
+[Azure File CSI driver](https://github.com/kubernetes-sigs/azurefile-csi-driver), which AKS has already.
 
-Azure's stock Azure Files storage classes mount SMB shares, whose filesystem semantics some workloads cannot use.
-This chart was added to give Keycloak's PostgreSQL an ext4-formatted volume on Azure; other apps needing the same
-can reference the class by name.
-
-## Key values / KubeAid-specific configuration
-
-`values.yaml` is empty — there is nothing to configure. The rendered StorageClass is:
+The chart has no values. To use the class, name it in a PersistentVolumeClaim:
 
 ```yaml
-kind: StorageClass
-metadata:
-  name: kubeaid-azurefile-ext4
-provisioner: file.csi.azure.com
-reclaimPolicy: Delete
-volumeBindingMode: Immediate
-allowVolumeExpansion: true
-parameters:
-  skuName: Standard_LRS
-  fsType: ext4
+storageClassName: kubeaid-azurefile-ext4
 ```
 
-## Prerequisites
+Volumes are locally redundant (`Standard_LRS`) and are deleted together with their claim.
 
-- An Azure cluster with the Azure File CSI driver (`file.csi.azure.com`) installed.
-
-## Docs links
-
-- Azure File CSI driver: <https://github.com/kubernetes-sigs/azurefile-csi-driver>
+Choose the size with room to grow. The StorageClass accepts a larger size later, but the driver refuses it
+(`vhd disk volume ... is not supported on ControllerExpandVolume`), and the volume keeps its old size. To get a bigger
+one, create a new volume and copy the data. The driver calls ext4 on Azure Files experimental.

@@ -25,7 +25,9 @@ done
 shift $((OPTIND - 1))
 
 log_verbose() {
-  [[ $VERBOSE -eq 1 ]] && echo "$1"
+  if [[ $VERBOSE -eq 1 ]]; then
+    echo "$1"
+  fi
 }
 
 get_todays_date() {

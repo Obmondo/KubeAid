@@ -1,0 +1,40 @@
+{{- if .Values.backend.split.management.enabled }}
+{{- if .Values.backend.split.management.ingress.grpc.enabled }}
+{{- $ingress := .Values.backend.split.management.ingress.grpc -}}
+{{- $serviceName := include "netbird.componentName" (dict "root" . "component" "management-grpc") -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "netbird.componentName" (dict "root" . "component" "management-grpc") }}
+  namespace: {{ include "netbird.componentNamespace" (dict "root" . "component" "management") }}
+  labels:
+    {{- include "netbird.labels" (dict "root" . "component" "management") | nindent 4 }}
+  {{- with $ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $serviceName }}
+                port:
+                  number: {{ $.Values.backend.split.management.service.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

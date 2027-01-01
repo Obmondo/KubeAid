@@ -1,0 +1,158 @@
+---
+name: Labels
+
+# pull_request_target can label pull requests from forks. Never check out or run the pull request's code here.
+"on":
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened, synchronize]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: labels-${{ github.event.issue.number || github.event.pull_request.number }}
+
+jobs:
+  label:
+    # Bots set their own labels.
+    if: github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      # Titles are free text, so they aren't used. Only the size changes after a push: other labels are set once, so one
+      # that someone removes stays removed.
+      - name: Label by the files a pull request changes, or the answers in an issue form
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          IS_MEMBER: ${{ contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association) }}
+        run: |
+          labels=()
+
+          # area_of <chart>: add new charts here, with the short name people use in an issue if it differs.
+          area_of() {
+            case $1 in
+              kubeaid-agent | linuxaid-agents | obmondo-k8s-agent | openvox)
+                echo 'area: agents' ;;
+              bulwark-mail | buzz | calcom | castopod | collabora-online | dokuwiki | erpnext | errbot | friendica | \
+                funkwhale | gitea | gitea-actions | gitlab-runner | gpu-operator | hami | harbor | \
+                homeassistant-operator | kserve | lemmy | mail | mastodon | matomo | mattermost | \
+                mattermost-operator | nextcloud | odoo | open-xchange | opendesk | opendesk-coturn | openolat | \
+                opsbridge | peertube | pixelfed | redmine | relate | sftpgo | sonarqube | spegel | \
+                stalwart | twenty | whoami)
+                echo 'area: apps' ;;
+              argo-cd | argocd | argocd-image-updater)
+                echo 'area: argocd' ;;
+              azure-workload-identity-webhook | capi-cluster | ccm-aws | ccm-azure | ccm-hetzner | \
+                cluster-api-operator | cluster-autoscaler | crossplane | crossplane-compositions | \
+                hcloud-fip-controller | hetzner-robot | keda | kube2iam | kubelet-csr-approver | metal3)
+                echo 'area: cluster' ;;
+              cloudnative-pg | cnpg | everest | kafka | kubeaid-addons | mariadb | mariadb-operator | mongodb | \
+                mongodb-kubernetes | postgres | postgres-operator | postgresql | qdrant | rabbitmq | \
+                rabbitmq-operator | redis | redis-operator | strimzi-kafka-operator)
+                echo 'area: databases' ;;
+              alertmanager | alloy | cerebro | filebeat | fluent-bit | goalerts | grafana | grafana-operator | \
+                graylog | k8s-event-logger | kube-prometheus | loki | metrics-server | mimir | ntfy | opencost | \
+                openobserve | opensearch | opensearch-dashboards | opensearch-operator | opentelemetry | \
+                opentelemetry-operator | prometheus | prometheus-adapter | prometheus-linuxaid | smartmon-exporter)
+                echo 'area: monitoring' ;;
+              cert-manager | cilium | coredns | egress-node-labeller | external-dns | haproxy | ingress-nginx | \
+                metallb | netbird | netbird-operator | network-policies | tigera-operator | traefik)
+                echo 'area: networking' ;;
+              ciso-assistant | gatekeeper | keycloak | keycloakx | kubeaid-security-config | \
+                kubeaid-security-exporter | kubearmor | kubescape-operator | kyverno | \
+                linuxaid-security-exporter | openbao | reloader | sealed-secrets | step-ca | teleport | \
+                teleport-cluster | teleport-kube-agent | tetragon | traefik-forward-auth | trivy | trivy-operator | \
+                version-checker | vuls-dictionary | wazuh)
+                echo 'area: security' ;;
+              aws-ebs-csi-driver | aws-efs-csi-driver | azuredisk-csi-driver | ceph | etcd-backup | garage | \
+                hcloud-csi-driver | kubeaid-backup-exporter | kubeaid-custom-azure | localpv-provisioner | \
+                rook-ceph | rustfs | seaweedfs | snapshot-controller | velero | zfs-localpv)
+                echo 'area: storage' ;;
+            esac
+          }
+
+          # field <question>: the answer in the issue form.
+          field() {
+            awk -v q="### $1" '{sub(/\r$/, "")} $0 == q {p = 1; next} /^### / {p = 0} p && NF' <<<"$ISSUE_BODY"
+          }
+
+          if [ -n "$ISSUE" ]; then
+            if [ "$IS_MEMBER" = false ]; then labels+=("needs triage"); fi
+            case $(field 'What is it about') in
+              'A new chart') labels+=("new chart") ;;
+              'Monitoring and alerts') labels+=("area: monitoring") ;;
+              Documentation) labels+=(documentation) ;;
+            esac
+            # "Cert Manager" is the chart cert-manager, so also try every two words together.
+            previous=''
+            for word in $(field 'Chart or page' | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9-' '\n'); do
+              for name in "$word" "$previous-$word"; do
+                area=$(area_of "$name")
+                if [ -n "$area" ]; then labels+=("$area"); fi
+              done
+              previous=$word
+            done
+          else
+            # A file name can contain a line break. Keep each file on one line: the arithmetic below would run commands
+            # from a name that starts a line of its own.
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files" \
+              --jq '.[] | "\(.changes) \(.filename | gsub("[\r\n]"; " "))"')
+            # only <pattern>: every changed file matches it.
+            only() { ! cut -d' ' -f2- <<<"$files" | grep -qvE "$1"; }
+            if only '\.(md|svg|png|gif)$|^docs/'; then labels+=(documentation); fi
+            if only '^\.github/(workflows|scripts)/'; then labels+=(github-actions); fi
+
+            # An area needs 30% of the changed lines, so there are three at most and small side changes don't count.
+            declare -A lines=()
+            total=0
+            size=0
+            while read -r changes file; do
+              # The chart is the second folder, as in argocd-helm-charts/traefik/ and build/kube-prometheus/.
+              chart=${file#*/}
+              chart=${chart%%/*}
+              case $file in */kubeaid-addons/*network*polic* | */charts/network-policies/*) chart=network-policies ;; esac
+              total=$((total + changes))
+              area=$(area_of "$chart")
+              if [ -n "$area" ]; then lines[$area]=$((${lines[$area]:-0} + changes)); fi
+              # Vendored charts and generated files don't count for the size. The charts/ folder of these charts is ours.
+              case $chart in
+                capi-cluster | ciso-assistant | kubeaid-addons | mastodon | network-policies | odoo | opendesk-coturn | \
+                  openolat | openvox | opsbridge | pixelfed | relate | twenty | wazuh) ;;
+                *) case $file in argocd-helm-charts/*/charts/*) continue ;; esac ;;
+              esac
+              case $file in
+                */Chart.lock | CHANGELOG.md | .release-notes.md | sbom.md) continue ;;
+                build/kube-prometheus/libraries/* | build/opendesk/versions/*) continue ;;
+              esac
+              size=$((size + changes))
+            done <<<"$files"
+
+            # The limits Kubernetes uses.
+            label=size/XXL
+            for step in XL:1000 L:500 M:100 S:30 XS:10; do
+              if [ "$size" -lt "${step#*:}" ]; then label=size/${step%:*}; fi
+            done
+            for old in $(gh api "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/labels" --jq '.[].name | select(startswith("size/"))'); do
+              if [ "$old" != "$label" ]; then
+                gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/labels/${old/\//%2F}" --silent
+              fi
+            done
+            if [ "$ACTION" = synchronize ]; then labels=(); fi
+            labels+=("$label")
+
+            for area in "${!lines[@]}"; do
+              if [ "$ACTION" = synchronize ]; then break; fi
+              if [ $((lines[$area] * 100)) -ge $((total * 30)) ] && [ "$total" -gt 0 ]; then labels+=("$area"); fi
+            done
+          fi
+
+          if [ ${#labels[@]} -gt 0 ]; then
+            jq -n '{labels: ($ARGS.positional | unique)}' --args "${labels[@]}" |
+              gh api "repos/$GITHUB_REPOSITORY/issues/${ISSUE:-$PULL_REQUEST}/labels" --input - --silent
+          fi

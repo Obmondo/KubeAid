@@ -1,40 +1,33 @@
-# Teleport Kube Agent
+# Teleport kube agent
 
-This chart deploys the [Teleport](https://goteleport.com) kube-agent — a lightweight agent that joins a managed
-cluster's Kubernetes API to the central [`teleport-cluster`](../teleport-cluster/README.md) (see `proxyAddr` in
-values.yaml), so operators access it through Teleport instead of a distributed kubeconfig.
+> [!WARNING]
+> Teleport is deprecated in KubeAid. New clusters use [NetBird](../netbird/README.md) with Keycloak for access. This
+> chart is only here for existing installations.
 
-> **Deprecated:** Teleport is no longer KubeAid's default access layer — new clusters use the NetBird mesh with
-> Keycloak SSO instead. This chart remains available for existing setups.
+Connects a cluster to a central [Teleport](../teleport-cluster/README.md), so that people can reach its Kubernetes API
+through Teleport.
 
-## Why it's in KubeAid
+## Install
 
-This is the per-managed-cluster half of KubeAid's previous Teleport-based access model: `teleport-cluster` runs the
-central proxy/auth service, and every managed cluster runs this agent to expose its API through it. On current
-clusters that role is filled by NetBird (mesh access) and Keycloak (SSO).
+1. Create a join token in Teleport, and seal it into the namespace you install into. The agent doesn't start without
+   this Secret:
 
-**NOTE: if there is no join-token secret, the pod would fail to start.**
+   ```sh
+   kubectl create secret generic teleport-kube-agent-join-token --namespace <namespace> \
+     --dry-run=client --from-literal=auth-token=<token> -o yaml \
+     | kubeseal --controller-name sealed-secrets-controller --controller-namespace sealed-secrets -o yaml \
+     > teleport-kube-agent-join-token.yaml
+   ```
 
-## Setup
+   On older clusters the Sealed Secrets controller can be in the `system` namespace, see the
+   [sealed-secrets README](../sealed-secrets/README.md#a-note-on-the-controller-namespace).
 
-### Get the cert from sealed-secrets (optional — for info only)
+2. Add the Application as described in [adding an application](../Readme.md), with these values:
 
-```sh
-kubectl get secret --namespace system -l sealedsecrets.bitnami.com/sealed-secrets-key=active -o jsonpath='{'.items[0].data."tls\.crt"'}' | base64 -d > /tmp/staging.pem
-```
+   ```yaml
+   teleport-kube-agent:
+     kubeClusterName: my-cluster
+     proxyAddr: teleport.example.com:443
+   ```
 
-### Generate the join-token secret
-
-`joinTokenSecret.name` in values.yaml (default `teleport-kube-agent-join-token`) must match the secret created here:
-
-```sh
-kubectl create secret generic teleport-kube-agent-join-token -n obmondo --dry-run=client --from-literal=auth-token=xxx -o yaml | kubeseal --controller-name sealed-secrets --controller-namespace system --cert /tmp/staging.pem -o yaml - > /tmp/teleport-kube-agent-join-token.yaml
-```
-
-> NOTE: `--controller-namespace system` above is this chart's default sealed-secrets controller namespace — see the
-> [sealed-secrets README](../sealed-secrets/README.md#a-note-on-the-controller-namespace) if your cluster deploys
-> the controller elsewhere.
-
-## Docs
-
-- [teleport-cluster](../teleport-cluster/README.md) — the central Teleport cluster this agent joins.
+To use another Secret name, set `teleport-kube-agent.joinTokenSecret.name`.

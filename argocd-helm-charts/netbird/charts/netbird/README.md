@@ -1,276 +1,237 @@
-# netbird
+# NetBird Helm chart
 
-Forked from [TOT MICRO's Helm Repository](https://github.com/totmicro/helms).
-![Version: 1.8.0](https://img.shields.io/badge/Version-1.8.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.46.0](https://img.shields.io/badge/AppVersion-0.46.0-informational?style=flat-square)
+Deploys the NetBird dashboard and separate management, signal, and relay services.
 
-## NetBird Helm Chart
+Focused guides: [installation](docs/installation.md), [configuration and secrets](docs/configuration.md), [enterprise edition](docs/enterprise.md), [high availability](docs/ha.md), and [template development](docs/development.md).
 
-This Helm chart installs and configures the [NetBird](https://github.com/netbirdio/netbird) services within a Kubernetes cluster. The chart includes the management, signal, and relay components of NetBird, providing secure peer-to-peer network connections across various environments.
+`edition` picks the build: `community` (the default) or `enterprise`, which runs the enterprise images with traffic flow and a license key, single instance or several replicas with `enterprise.highAvailability`. See [Enterprise edition](docs/enterprise.md) and [High availability](docs/ha.md).
 
-## Prerequisites
+## Requirements
 
-- Helm 3.x
-- Kubernetes 1.19+
+- Kubernetes 1.24+
+- Helm 3.12+
+- An ingress controller when any ingress is enabled
+- A TLS Secret or certificate controller for HTTPS ingress
 
-## Installation
+## Version compatibility
 
-To install the chart with the release name `netbird`:
+| Chart | Tested backend versions | Default backend | Dashboard |
+| --- | --- | --- | --- |
+| `2.0.1` | `0.74.0`–`0.85.2` | `0.85.2` | `v2.103.0` |
+| `2.0.1`, `edition: enterprise` | `0.85.2-enterprise.1` | `0.85.2-enterprise.1` | `v2.103.0` (`dashboard-cloud`) |
 
-```bash
-helm repo add netbirdio https://netbirdio.github.io/helms
-helm install netbird netbirdio/netbird
+Backend versions apply to the management, signal, and relay images. The dashboard has an independent compatibility pin and is not derived from the chart `appVersion`.
+
+## Install
+
+Create the `netbird-external-credentials` Secret first (see [Secrets](#secrets)). Then configure the public endpoints, embedded identity provider, credential references, and service-specific ingresses:
+
+```yaml
+dashboard:
+  config:
+    api:
+      httpEndpoint: https://netbird.example.com
+      grpcEndpoint: https://netbird.example.com
+    auth:
+      authority: https://netbird.example.com/oauth2
+  ingress:
+    enabled: true
+    className: nginx
+
+backend:
+  split:
+    management:
+      config:
+        relay:
+          addresses:
+            - rels://netbird.example.com:443
+        signal:
+          proto: https
+          uri: netbird.example.com:443
+        dataStoreEncryptionKeyRef:
+          name: netbird-external-credentials
+          key: datastore-encryption-key
+        embeddedIdp:
+          issuer: https://netbird.example.com/oauth2
+          sessionCookieEncryptionKeyRef:
+            name: netbird-external-credentials
+            key: idp-session-cookie-encryption-key
+          owner:
+            email: admin@example.com
+            password: replace-me
+      ingress:
+        http:
+          enabled: true
+          className: nginx
+        grpc:
+          enabled: true
+          className: nginx
+          annotations:
+            nginx.ingress.kubernetes.io/backend-protocol: GRPC
+    signal:
+      ingress:
+        grpc:
+          enabled: true
+          className: nginx
+          annotations:
+            nginx.ingress.kubernetes.io/backend-protocol: GRPC
+        http:
+          enabled: true
+          className: nginx
+    relay:
+      config:
+        exposedAddress: rels://netbird.example.com:443
+        authSecretRef:
+          name: netbird-external-credentials
+          key: relay-auth-secret
+      ingress:
+        enabled: true
+        className: nginx
 ```
 
-You can override default values by specifying a `values.yaml` file:
-
 ```bash
-helm install netbird netbirdio/netbird -f values.yaml
+helm upgrade --install netbird ./charts/netbird \
+  --namespace netbird \
+  --create-namespace \
+  --values values-production.yaml \
+  --wait
 ```
 
-### Uninstalling the Chart
+The complete value surface, including probes, scheduling, persistence, services, and ingress routes, is documented inline in [`values.yaml`](values.yaml).
 
-To uninstall/delete the `netbird` release:
+## Backend configuration
 
-```bash
-helm uninstall netbird
+The chart always renders separate management, signal, and relay workloads:
+
+- `backend.split.management.config` is serialized as `management.json` and mounted at `/etc/netbird/management.json`.
+- `backend.split.signal.config` is translated to signal command-line flags supported by NetBird 0.74.0 through 0.85.2.
+- `backend.split.relay.config` is translated to relay command-line flags and Secret-backed environment supported by NetBird 0.74.0 through 0.85.2.
+
+Only management supports `overrideConfig`. It replaces the generated `management.json`; provide any variables needed by the override through `env`, `envRaw`, or `envFromSecret`. Signal and relay deliberately expose typed values and portable runtime arguments instead of raw config-file overrides.
+
+These additive settings require NetBird 0.77.0 or newer and are harmlessly ignored by 0.74.0:
+
+- `backend.split.management.config.agentNetwork.pricingDefaultsFile`
+- `backend.split.signal.config.pprofAddress`
+- `backend.split.relay.config.trustedProxies`
+
+Provider-specific examples under `examples/nginx-ingress`, `examples/traefik-ingress`, and `examples/istio` use the same split layout. [`examples/openshift`](examples/openshift) exposes it through OpenShift Routes with the Red Hat certified images.
+
+## Secrets
+
+Sensitive typed values accept either an inline value or an adjacent `*Ref` selector:
+
+```yaml
+backend:
+  split:
+    relay:
+      config:
+        authSecretRef:
+          name: netbird-external-credentials
+          key: relay-auth-secret
 ```
 
-This will remove all the resources associated with the release.
+References select a Secret key in the namespace of the component that uses them and are mutually exclusive with the corresponding inline value. Management expands referenced values into its JSON at process start, so their data is not copied into the management ConfigMap. See [configuration and secrets](docs/configuration.md) for every supported pair, including dashboard client credentials, TURN/STUN credentials, datastore and embedded-IdP values, and the initial owner hash.
 
-## Configuration
+The chart does not generate credentials. Create them once before the first install:
 
-The following table lists the configurable parameters of the NetBird Helm chart and their default values.
+```bash
+kubectl create namespace netbird
+kubectl --namespace netbird create secret generic netbird-external-credentials \
+  --from-literal=datastore-encryption-key="$(openssl rand -base64 32)" \
+  --from-literal=idp-session-cookie-encryption-key="$(openssl rand -hex 16)" \
+  --from-literal=relay-auth-secret="$(openssl rand -base64 32)"
+```
 
-## Values
+Then reference them with `dataStoreEncryptionKeyRef`, `embeddedIdp.sessionCookieEncryptionKeyRef` (embedded IdP only) and `relay.config.authSecretRef`. The render fails if one of these has no value and no reference.
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| dashboard.volumeMounts | list | `[]` |  |
-| dashboard.volumes | list | `[]` |  |
-| dashboard.affinity | object | `{}` |  |
-| dashboard.containerPort | int | `80` |  |
-| dashboard.enabled | bool | `true` |  |
-| dashboard.env | object | `{}` |  |
-| dashboard.envFromSecret | object | `{}` |  |
-| dashboard.envRaw | list | `[]` |  |
-| dashboard.image.pullPolicy | string | `"IfNotPresent"` |  |
-| dashboard.image.repository | string | `"netbirdio/dashboard"` |  |
-| dashboard.image.tag | string | `"v2.13.1"` |  |
-| dashboard.imagePullSecrets | list | `[]` |  |
-| dashboard.ingress.annotations | object | `{}` |  |
-| dashboard.ingress.className | string | `""` |  |
-| dashboard.ingress.enabled | bool | `false` |  |
-| dashboard.ingress.hosts[0].host | string | `"chart-example.local"` |  |
-| dashboard.ingress.hosts[0].paths[0].path | string | `"/"` |  |
-| dashboard.ingress.hosts[0].paths[0].pathType | string | `"ImplementationSpecific"` |  |
-| dashboard.ingress.tls | list | `[]` |  |
-| dashboard.lifecycle | object | `{}` |  |
-| dashboard.livenessProbe.httpGet.path | string | `"/"` |  |
-| dashboard.livenessProbe.httpGet.port | string | `"http"` |  |
-| dashboard.livenessProbe.periodSeconds | int | `5` |  |
-| dashboard.nodeSelector | object | `{}` |  |
-| dashboard.podAnnotations | object | `{}` |  |
-| dashboard.podCommand.args | list | `[]` |  |
-| dashboard.podSecurityContext | object | `{}` |  |
-| dashboard.readinessProbe.httpGet.path | string | `"/"` |  |
-| dashboard.readinessProbe.httpGet.port | string | `"http"` |  |
-| dashboard.readinessProbe.initialDelaySeconds | int | `5` |  |
-| dashboard.readinessProbe.periodSeconds | int | `5` |  |
-| dashboard.replicaCount | int | `1` |  |
-| dashboard.resources | object | `{}` |  |
-| dashboard.securityContext | object | `{}` |  |
-| dashboard.service.name | string | `"http"` |  |
-| dashboard.service.port | int | `80` |  |
-| dashboard.service.type | string | `"ClusterIP"` |  |
-| dashboard.service.externalIPs | list | `[]` |  |
-| dashboard.service.annotations | object | `{}` |  |
-| dashboard.serviceAccount.annotations | object | `{}` |  |
-| dashboard.serviceAccount.create | bool | `true` |  |
-| dashboard.serviceAccount.name | string | `""` |  |
-| dashboard.tolerations | list | `[]` |  |
-| extraManifests | object | `{}` |  |
-| fullnameOverride | string | `""` |  |
-| global.namespace | string | `""` |  |
-| management.volumeMounts | list | `[]` |  |
-| management.volumes | list | `[]` |  |
-| management.affinity | object | `{}` |  |
-| management.configmap | string | `""` |  |
-| management.containerPort | int | `80` |  |
-| management.deploymentAnnotations | object | `{}` |  |
-| management.enabled | bool | `true` |  |
-| management.env | object | `{}` |  |
-| management.envFromSecret | object | `{}` |  |
-| management.envRaw | list | `[]` |  |
-| management.grpcContainerPort | int | `33073` |  |
-| management.image.pullPolicy | string | `"IfNotPresent"` |  |
-| management.image.repository | string | `"netbirdio/management"` |  |
-| management.image.tag | string | `""` |  |
-| management.imagePullSecrets | list | `[]` |  |
-| management.ingress.annotations | object | `{}` |  |
-| management.ingress.className | string | `""` |  |
-| management.ingress.enabled | bool | `false` |  |
-| management.ingress.hosts[0].host | string | `"example.com"` |  |
-| management.ingress.hosts[0].paths[0].path | string | `"/"` |  |
-| management.ingress.hosts[0].paths[0].pathType | string | `"ImplementationSpecific"` |  |
-| management.ingress.tls | list | `[]` |  |
-| management.ingressGrpc.annotations | object | `{}` |  |
-| management.ingressGrpc.className | string | `""` |  |
-| management.ingressGrpc.enabled | bool | `false` |  |
-| management.ingressGrpc.hosts[0].host | string | `"example.com"` |  |
-| management.ingressGrpc.hosts[0].paths[0].path | string | `"/"` |  |
-| management.ingressGrpc.hosts[0].paths[0].pathType | string | `"ImplementationSpecific"` |  |
-| management.ingressGrpc.tls | list | `[]` |  |
-| management.lifecycle | object | `{}` |  |
-| management.livenessProbe.failureThreshold | int | `3` |  |
-| management.livenessProbe.initialDelaySeconds | int | `15` |  |
-| management.livenessProbe.periodSeconds | int | `10` |  |
-| management.livenessProbe.tcpSocket.port | string | `"http"` |  |
-| management.livenessProbe.timeoutSeconds | int | `3` |  |
-| management.metrics.enabled | bool | `false` |  |
-| management.metrics.port | int | `9090` |  |
-| management.nodeSelector | object | `{}` |  |
-| management.persistentVolume.accessModes[0] | string | `"ReadWriteOnce"` |  |
-| management.persistentVolume.enabled | bool | `true` |  |
-| management.persistentVolume.existingPVName | string | `""` |  |
-| management.persistentVolume.size | string | `"10Mi"` |  |
-| management.persistentVolume.storageClass | string | `nil` |  |
-| management.podAnnotations | object | `{}` |  |
-| management.podCommand.args[0] | string | `"--port=80"` |  |
-| management.podCommand.args[1] | string | `"--log-file=console"` |  |
-| management.podCommand.args[2] | string | `"--log-level=info"` |  |
-| management.podCommand.args[3] | string | `"--disable-anonymous-metrics=false"` |  |
-| management.podCommand.args[4] | string | `"--single-account-mode-domain=netbird.selfhosted"` |  |
-| management.podCommand.args[5] | string | `"--dns-domain=netbird.selfhosted"` |  |
-| management.podSecurityContext | object | `{}` |  |
-| management.readinessProbe.failureThreshold | int | `3` |  |
-| management.readinessProbe.initialDelaySeconds | int | `15` |  |
-| management.readinessProbe.periodSeconds | int | `10` |  |
-| management.readinessProbe.tcpSocket.port | string | `"http"` |  |
-| management.readinessProbe.timeoutSeconds | int | `3` |  |
-| management.replicaCount | int | `1` |  |
-| management.resources | object | `{}` |  |
-| management.securityContext | object | `{}` |  |
-| management.service.name | string | `"http"` |  |
-| management.service.port | int | `80` |  |
-| management.service.type | string | `"ClusterIP"` |  |
-| management.service.externalIPs | list | `[]` |  |
-| management.service.annotations | object | `{}` |  |
-| management.serviceAccount.annotations | object | `{}` |  |
-| management.serviceAccount.create | bool | `true` |  |
-| management.serviceAccount.name | string | `""` |  |
-| management.serviceGrpc.name | string | `"grpc"` |  |
-| management.serviceGrpc.port | int | `33073` |  |
-| management.serviceGrpc.type | string | `"ClusterIP"` |  |
-| management.serviceGrpc.externalIPs | list | `[]` |  |
-| management.serviceGrpc.annotations | object | `{}` |  |
-| management.tolerations | list | `[]` |  |
-| management.useBackwardsGrpcService | bool | `false` |  |
-| metrics.serviceMonitor.annotations | object | `{}` |  |
-| metrics.serviceMonitor.enabled | bool | `false` |  |
-| metrics.serviceMonitor.honorLabels | bool | `false` |  |
-| metrics.serviceMonitor.interval | string | `""` |  |
-| metrics.serviceMonitor.jobLabel | string | `""` |  |
-| metrics.serviceMonitor.labels | object | `{}` |  |
-| metrics.serviceMonitor.metricRelabelings | list | `[]` |  |
-| metrics.serviceMonitor.namespace | string | `""` |  |
-| metrics.serviceMonitor.relabelings | list | `[]` |  |
-| metrics.serviceMonitor.scrapeTimeout | string | `""` |  |
-| metrics.serviceMonitor.selector | object | `{}` |  |
-| nameOverride | string | `""` |  |
-| relay.volumeMounts | list | `[]` |  |
-| relay.volumes | list | `[]` |  |
-| relay.affinity | object | `{}` |  |
-| relay.containerPort | int | `33080` |  |
-| relay.deploymentAnnotations | object | `{}` |  |
-| relay.enabled | bool | `true` |  |
-| relay.env | object | `{}` |  |
-| relay.envFromSecret | object | `{}` |  |
-| relay.envRaw | list | `[]` |  |
-| relay.image.pullPolicy | string | `"IfNotPresent"` |  |
-| relay.image.repository | string | `"netbirdio/relay"` |  |
-| relay.image.tag | string | `""` |  |
-| relay.imagePullSecrets | list | `[]` |  |
-| relay.ingress.annotations | object | `{}` |  |
-| relay.ingress.className | string | `""` |  |
-| relay.ingress.enabled | bool | `false` |  |
-| relay.ingress.hosts[0].host | string | `"example.com"` |  |
-| relay.ingress.hosts[0].paths[0].path | string | `"/relay"` |  |
-| relay.ingress.hosts[0].paths[0].pathType | string | `"ImplementationSpecific"` |  |
-| relay.ingress.tls | list | `[]` |  |
-| relay.livenessProbe.initialDelaySeconds | int | `5` |  |
-| relay.livenessProbe.periodSeconds | int | `5` |  |
-| relay.livenessProbe.tcpSocket.port | string | `"http"` |  |
-| relay.logLevel | string | `"info"` |  |
-| relay.metrics.enabled | bool | `false` |  |
-| relay.metrics.port | int | `9090` |  |
-| relay.nodeSelector | object | `{}` |  |
-| relay.podAnnotations | object | `{}` |  |
-| relay.podSecurityContext | object | `{}` |  |
-| relay.readinessProbe.initialDelaySeconds | int | `5` |  |
-| relay.readinessProbe.periodSeconds | int | `5` |  |
-| relay.readinessProbe.tcpSocket.port | string | `"http"` |  |
-| relay.replicaCount | int | `1` |  |
-| relay.resources | object | `{}` |  |
-| relay.securityContext | object | `{}` |  |
-| relay.service.name | string | `"http"` |  |
-| relay.service.port | int | `33080` |  |
-| relay.service.type | string | `"ClusterIP"` |  |
-| relay.service.externalIPs | list | `[]` |  |
-| relay.service.annotations | object | `{}` |  |
-| relay.serviceAccount.annotations | object | `{}` |  |
-| relay.serviceAccount.create | bool | `true` |  |
-| relay.serviceAccount.name | string | `""` |  |
-| relay.tolerations | list | `[]` |  |
-| signal.volumeMounts | list | `[]` |  |
-| signal.volumes | list | `[]` |  |
-| signal.affinity | object | `{}` |  |
-| signal.containerPort | int | `80` |  |
-| signal.deploymentAnnotations | object | `{}` |  |
-| signal.enabled | bool | `true` |  |
-| signal.image.pullPolicy | string | `"IfNotPresent"` |  |
-| signal.image.repository | string | `"netbirdio/signal"` |  |
-| signal.image.tag | string | `""` |  |
-| signal.imagePullSecrets | list | `[]` |  |
-| signal.ingress.annotations | object | `{}` |  |
-| signal.ingress.className | string | `""` |  |
-| signal.ingress.enabled | bool | `false` |  |
-| signal.ingress.hosts[0].host | string | `"example.com"` |  |
-| signal.ingress.hosts[0].paths[0].path | string | `"/signalexchange.SignalExchange"` |  |
-| signal.ingress.hosts[0].paths[0].pathType | string | `"ImplementationSpecific"` |  |
-| signal.ingress.tls | list | `[]` |  |
-| signal.livenessProbe.initialDelaySeconds | int | `5` |  |
-| signal.livenessProbe.periodSeconds | int | `5` |  |
-| signal.livenessProbe.tcpSocket.port | string | `"grpc"` |  |
-| signal.logLevel | string | `"info"` |  |
-| signal.metrics.enabled | bool | `false` |  |
-| signal.metrics.port | int | `9090` |  |
-| signal.nodeSelector | object | `{}` |  |
-| signal.podAnnotations | object | `{}` |  |
-| signal.podSecurityContext | object | `{}` |  |
-| signal.readinessProbe.initialDelaySeconds | int | `5` |  |
-| signal.readinessProbe.periodSeconds | int | `5` |  |
-| signal.readinessProbe.tcpSocket.port | string | `"grpc"` |  |
-| signal.replicaCount | int | `1` |  |
-| signal.resources | object | `{}` |  |
-| signal.securityContext | object | `{}` |  |
-| signal.service.name | string | `"grpc"` |  |
-| signal.service.port | int | `80` |  |
-| signal.service.type | string | `"ClusterIP"` |  |
-| signal.service.externalIPs | list | `[]` |  |
-| signal.service.annotations | object | `{}` |  |
-| signal.serviceAccount.annotations | object | `{}` |  |
-| signal.serviceAccount.create | bool | `true` |  |
-| signal.serviceAccount.name | string | `""` |  |
-| signal.tolerations | list | `[]` |  |
+Inline values are stored in Kubernetes Secrets, never in the management ConfigMap:
 
-For more configuration options, refer to the [values.yaml](./values.yaml) file.
+- `<fullname>-management-credentials`: datastore and session-cookie keys, inline TURN/STUN/signal passwords, IdP storage DSN, and optional initial-owner password hash
+- `<fullname>-relay-credentials`: relay authentication secret used by both management and relay
 
-You can find working [examples](./examples).
+Referenced keys are omitted; a chart-managed Secret with no remaining keys is not rendered.
 
-## STUN/TURN Server
+Inline `backend.split.management.config.embeddedIdp.owner.password` is plaintext in Helm input and release values, then stored only as a bcrypt hash in the workload Secret. `owner.passwordRef` must reference a precomputed bcrypt hash. The owner is seeded only when the embedded IdP database is first created; changing either value later does not reset that account.
 
-If you need to deploy a High Available stun/turn server, please refer to this [blog](https://medium.com/l7mp-technologies/deploying-a-scalable-stun-service-in-kubernetes-c7b9726fa41d)
+## Environment values
 
-## Contributing
+Every component supports:
 
-We welcome contributions to improve this chart! Please submit a pull request to the GitHub repository with any changes or suggestions.
+```yaml
+env:
+  NAME: value
+envRaw:
+  - name: NAME_FROM_FIELD_REF
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+envFromSecret:
+  NAME_FROM_SECRET: secret-name/secret-key
+```
+
+Dashboard values under `dashboard.config` are translated to the dashboard image's environment contract. Explicit entries in `dashboard.env` override generated values.
+
+## Persistence and STUN
+
+Management data is mounted at `backend.split.management.persistence.mountPath`. Keep the path aligned with `backend.split.management.config.datadir` or the data directory used by a management `overrideConfig`. Set `persistence.existingClaim` to reuse a pre-created claim. SQLite requires one management replica with its default `ReadWriteOnce` claim.
+
+Kubernetes Ingress does not expose UDP. To publish the relay's STUN endpoint, enable both `backend.split.relay.config.stun.enabled` and `backend.split.relay.stunService.enabled`, then select a suitable `LoadBalancer` or `NodePort` configuration. To serve the relay, QUIC and STUN from one `LoadBalancer`, see [One load balancer for the relay](docs/configuration.md#one-load-balancer-for-the-relay).
+
+## Upgrade from 1.x
+
+Chart 2.0 keeps the 1.x resource names and selector labels (`app.kubernetes.io/name: <chart name>-<component>` and `app.kubernetes.io/instance: <release>`), so `helm upgrade` works for any release name. The values do not carry over:
+
+1. Move the top-level `management`, `signal` and `relay` trees to `backend.split.management`, `backend.split.signal` and `backend.split.relay`, and rewrite them against [`values.yaml`](values.yaml). A 1.x values file fails schema validation, so nothing is ignored by mistake. `dashboard.imagePullSecrets` is now `dashboard.image.pullSecrets`.
+2. Point the credential references at the Secret that already holds your datastore key and relay secret (see [Secrets](#secrets)). A different datastore key makes the stored data unreadable.
+3. Keep the management volume: set `backend.split.management.persistence.size` to the size of the existing claim (`kubectl get pvc`; the 1.x default is 10Mi). A smaller size is a shrink, which Kubernetes rejects; a larger one needs a storage class that allows volume expansion. The claim name does not change. `persistentVolume.existingPVName` has no replacement; bind the volume to a claim and set `persistence.existingClaim`.
+4. On a MySQL store, [migrate to PostgreSQL](https://docs.netbird.io/selfhosted/migration/mysql-to-postgresql) on NetBird 0.81.x first. 0.82.0 removed the MySQL store, and the chart refuses `storeConfig.engine: mysql`.
+5. Metrics moved off the main Services to `<fullname>-<component>-metrics` (see [Metrics](docs/configuration.md#metrics)), and the relay Service no longer carries the health port; `relay.config.health.enabled` is gone. Point your own ServiceMonitors or scrape configurations at the new Services.
+6. The ingresses now point at `<fullname>-<component>-grpc` and `-http` Services, one per protocol (see [Persistence and network exposure](docs/configuration.md#persistence-and-network-exposure)):
+   - Signal's ingress is now `signal.ingress.grpc`, and keeps its name, `<fullname>-signal`. A values file with the old `signal.ingress.enabled` fails schema validation.
+   - The WebSocket proxy at `/ws-proxy/signal` needs the new `signal.ingress.http`, off by default. Enable it with the host, class and TLS of the gRPC ingress; it is `<fullname>-signal-http`:
+
+     ```yaml
+     backend:
+       split:
+         signal:
+           ingress:
+             http:
+               enabled: true
+               className: nginx
+               hosts:
+                 - host: netbird.example.com
+                   paths:
+                     - path: /ws-proxy/signal
+                       pathType: ImplementationSpecific
+               tls: []
+     ```
+
+   - A `hosts` list of your own replaces the default paths. Add `/ws-proxy/management` to management's `ingress.http` paths.
+   - Move Service annotations your ingress controller reads, such as GKE's `cloud.google.com/backend-config`, from `service.annotations` to `service.grpcAnnotations` or `service.httpAnnotations`. `service.annotations` stays on the main Service.
+   - The upgrade turns the 1.x `<fullname>-management-grpc` Service on port 33073 into the new one on `service.port`. Point your own routes, if any, at the new Services.
+7. Render with `helm template` and compare with the running objects before you upgrade.
+
+## Local kind environment
+
+The repository Taskfile creates a dedicated kind cluster, installs ingress-nginx, creates a local TLS Secret, and deploys [`examples/kind/values.yaml`](examples/kind/values.yaml):
+
+```bash
+task dev:up
+```
+
+Open `https://dashboard.netbird.localhost` and sign in with:
+
+- User: `admin@netbird.local`
+- Password: `Netbird1!`
+
+Useful commands:
+
+```bash
+task chart:verify
+task chart:template -- --values charts/netbird/examples/kind/values.yaml
+task dev:status
+task dev:down
+```
+
+The kind credentials and cryptographic keys are development-only.

@@ -88,6 +88,18 @@ spec:
                       "1h"). If empty, the defaults block value (or global default)
                       applies.
                     type: string
+                  device_trust:
+                    description: DeviceTrustMode overrides the role defaults for application
+                      sessions.
+                    nullable: true
+                    properties:
+                      mode:
+                        description: 'Allowed values: "off", "optional", "required",
+                          and "required-for-humans". If unset, it will not impose
+                          Device Trust requirement. The cluster-wide Device Trust
+                          mode is always enforced regardless of this setting.'
+                        type: string
+                    type: object
                   disconnect_expired_cert:
                     description: DisconnectExpiredCert controls whether App sessions
                       are disconnected when the user certificate expires. If empty,
@@ -276,6 +288,20 @@ spec:
                       The cluster-wide default is used only when neither this nor
                       the protocol's equivalent control is set.
                     type: string
+                  device_trust:
+                    description: DeviceTrust configures the default Device Trust requirement
+                      for access sessions across all protocols that do not specify
+                      their own value. Cluster-wide Device Trust mode is always enforced,
+                      regardless of this setting.
+                    nullable: true
+                    properties:
+                      mode:
+                        description: 'Allowed values: "off", "optional", "required",
+                          and "required-for-humans". If unset, it will not impose
+                          Device Trust requirement. The cluster-wide Device Trust
+                          mode is always enforced regardless of this setting.'
+                        type: string
+                    type: object
                   disconnect_expired_cert:
                     description: DisconnectExpiredCert defines the default behavior
                       of all protocols when certs expire for a session. The cluster-wide
@@ -322,6 +348,47 @@ spec:
                       day, but exclusive offers tighter control.
                     type: string
                 type: object
+              join_tokens:
+                description: JoinTokens is a list of entries granting permissions
+                  on scoped join tokens (e.g. 'scoped_token:create'), limited to join
+                  tokens with particular system roles. A request is allowed when every
+                  system role on the join token is granted for the request's verb
+                  by some entry. The bot it names must also match for a [Bot] role.
+                  Entries are combined across the user's roles assigned at the join
+                  token's scope or an ancestor of it, except for roles in exclusive
+                  evaluation mode. A role with JoinTokens cannot also have a rule
+                  whose resources include 'scoped_token'.
+                items:
+                  properties:
+                    bot_names:
+                      description: BotNames is the list of scope-qualified bots whose
+                        join tokens the entry grants. It is required when roles is
+                        exactly ['Bot'], and is not accepted otherwise. ['*'] grants
+                        join tokens for any bot the role's scope covers, and must
+                        be the only value. Names aren't checked against existing bots,
+                        so a name also covers a bot created later with that name.
+                      items:
+                        type: string
+                      nullable: true
+                      type: array
+                    roles:
+                      description: Roles is the list of system roles the entry grants.
+                      items:
+                        type: string
+                      nullable: true
+                      type: array
+                    verbs:
+                      description: Verbs is the list of action verbs the entry grants
+                        on matching join tokens i.e create, delete, list, read, secrets
+                        and update. Both the current and the new version of the join
+                        token must be allowed for update.
+                      items:
+                        type: string
+                      nullable: true
+                      type: array
+                  type: object
+                nullable: true
+                type: array
               kube:
                 description: The kubernetes specific configuration for a scoped role.
                 nullable: true
@@ -332,6 +399,18 @@ spec:
                       "30m", "1h"). If empty, the defaults block value (or global
                       default) applies.
                     type: string
+                  device_trust:
+                    description: DeviceTrustMode overrides the role defaults for Kubernetes
+                      sessions.
+                    nullable: true
+                    properties:
+                      mode:
+                        description: 'Allowed values: "off", "optional", "required",
+                          and "required-for-humans". If unset, it will not impose
+                          Device Trust requirement. The cluster-wide Device Trust
+                          mode is always enforced regardless of this setting.'
+                        type: string
+                    type: object
                   disconnect_expired_cert:
                     description: DisconnectExpiredCert controls whether Kube sessions
                       are disconnected when the user certificate expires. If empty,
@@ -442,6 +521,18 @@ spec:
                       string (e.g. "30m", "1h"). If empty, the defaults block value
                       (or global default) applies.
                     type: string
+                  device_trust:
+                    description: DeviceTrustMode overrides the role defaults for SSH
+                      sessions.
+                    nullable: true
+                    properties:
+                      mode:
+                        description: 'Allowed values: "off", "optional", "required",
+                          and "required-for-humans". If unset, it will not impose
+                          Device Trust requirement. The cluster-wide Device Trust
+                          mode is always enforced regardless of this setting.'
+                        type: string
+                    type: object
                   disconnect_expired_cert:
                     description: DisconnectExpiredCert controls whether SSH sessions
                       are disconnected when the user certificate expires. If empty,

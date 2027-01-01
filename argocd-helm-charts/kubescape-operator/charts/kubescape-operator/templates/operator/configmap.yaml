@@ -1,5 +1,6 @@
 {{- $filters := fromYaml (include "namespaceFilters.config" .) }}
 {{- $components := fromYaml (include "components" .) }}
+{{- $gates := fromYaml (include "capabilities.gates" .) }}
 {{- /* node-agent autoscaler floor. Only the chart defaults are raised; any other value is used as is. */}}
 {{- $naMinCPU := .Values.nodeAgent.autoscaler.minResources.cpu }}
 {{- $naMinMemory := .Values.nodeAgent.autoscaler.minResources.memory }}
@@ -16,6 +17,11 @@
   {{- if eq (toString $naMinCPU) "100m" }}
     {{- $naMinCPU = "200m" }}
   {{- end }}
+{{- end }}
+{{- /* Sandbox policy: the default 5% CPU limit (about 200m on 4 CPUs) throttles node-agent; 25% gives about 1 CPU there. */}}
+{{- $naLimitCPU := .Values.nodeAgent.autoscaler.resourcePercentages.limitCPU }}
+{{- if and (include "node-agent.sandboxCPU" .) (eq (toString $naLimitCPU) "5") }}
+  {{- $naLimitCPU = 25 }}
 {{- end }}
 {{- $excludedControls := list }}
 {{- if not (kindIs "invalid" .Values.excludeControls) }}
@@ -64,11 +70,40 @@ data:
       "rulesUpdateConfig": {
         "Enabled": {{ .Values.operator.rulesUpdateConfig.enabled }},
         "Interval": "{{ .Values.operator.rulesUpdateConfig.interval }}",
-        "Namespace": "{{ .Values.ksNamespace }}"
+        "Namespace": "{{ .Values.ksNamespace }}",
+        "ExcludeClusterObjects": {{ .Values.operator.rulesUpdateConfig.excludeClusterObjects | default false }}
       },
         {{- end }}
       {{- if $components.synchronizer.enabled }}
       "httpExporterConfig": {{- .Values.nodeAgent.config.httpExporterConfig | toJson }},
+      {{- end }}
+      {{- if eq $gates.effectiveCapabilities.sbomExport "enable" }}
+      "sbomExport": {
+        "resyncInterval": {{ .Values.sbomExport.resyncInterval | quote }},
+        "maxSBOMSize": {{ .Values.sbomExport.maxSBOMSize | int64 }},
+        "dependencyTrack": {
+          "url": {{ .Values.sbomExport.dependencyTrack.url | quote }},
+          "apiKeyFile": "/etc/sbom-export/api-key",
+          "rootProject": {{ .Values.sbomExport.dependencyTrack.rootProject | toJson }},
+          "project": {{ .Values.sbomExport.dependencyTrack.project | toJson }}
+        }
+      },
+      {{- end }}
+      {{- if eq .Values.capabilities.sandboxGateway "enable" }}
+      {{- $tw := .Values.sandboxGateway.trustWebhook }}
+      "sandboxGateway": {
+        "issuerPort": {{ .Values.sandboxGateway.issuer.port | int }},
+        "serviceAccount": {{ .Values.sandboxGateway.name | toJson }},
+        "daemonSet": {{ .Values.sandboxGateway.name | toJson }},
+        "serviceName": {{ .Values.operator.name | toJson }},
+        "trustWebhook": {
+          "bundleConfigMap": {{ $tw.bundleConfigMap | toJson }},
+          "bundleKey": {{ $tw.bundleKey | toJson }},
+          "initImage": {{ default (printf "%s:%s" .Values.operator.image.repository (toString .Values.operator.image.tag)) $tw.initImage | toJson }},
+          "nssInitImage": {{ default "" $tw.nssInitImage | toJson }},
+          "gatewayPort": {{ .Values.sandboxGateway.listenerPort | int }}
+        }
+      },
       {{- end }}
       "nodeAgentAutoscaler": {
         "enabled": {{ .Values.nodeAgent.autoscaler.enabled }},
@@ -76,7 +111,7 @@ data:
         "resourcePercentages": {
           "requestCPU": {{ .Values.nodeAgent.autoscaler.resourcePercentages.requestCPU }},
           "requestMemory": {{ .Values.nodeAgent.autoscaler.resourcePercentages.requestMemory }},
-          "limitCPU": {{ .Values.nodeAgent.autoscaler.resourcePercentages.limitCPU }},
+          "limitCPU": {{ $naLimitCPU }},
           "limitMemory": {{ .Values.nodeAgent.autoscaler.resourcePercentages.limitMemory }}
         },
         "minResources": {

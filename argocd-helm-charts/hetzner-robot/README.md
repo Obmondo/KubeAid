@@ -1,44 +1,42 @@
-# hetzner-robot
+# Hetzner failover IP
 
-Automatic Kubernetes control-plane endpoint failover on Hetzner bare-metal servers. The chart runs Obmondo's
-[failover script](https://github.com/obmondo) (`ghcr.io/obmondo/hetzner-failover-script`) as a single-replica
-Deployment pinned to control-plane nodes; on the configured interval it checks the Hetzner Failover IP and, in a
-failover scenario, re-points it to a healthy control-plane node via the Hetzner Robot API. This chart is authored
-in KubeAid (not a vendored upstream wrapper).
+Moves a Hetzner [failover IP](https://docs.hetzner.com/robot/dedicated-server/ip/failover/) to a healthy control-plane
+server when the current one fails. Use it on Hetzner bare metal when the failover IP is the address of the Kubernetes API
+server.
 
-## Why it's in KubeAid
+It runs Obmondo's [failover script](https://github.com/Obmondo/dockerfiles/tree/main/hetzner-failover-script) on a
+control-plane node.
 
-Hetzner bare-metal clusters built by KubeAid can use a Hetzner Failover IP as the Kubernetes API endpoint.
-`kubeaid-cli` includes this chart automatically as the `hetzner-robot` Argo CD app (namespace `kube-system`,
-sync-order 5) whenever the control plane is on Hetzner Bare Metal and the endpoint is a Failover IP, and sets
-`failoverIP` from that endpoint in the generated `values-hetzner-robot.yaml`.
+## Install
 
-## Prerequisites
+ClusterAid installs it in `kube-system` when the control plane is on bare metal and its endpoint is a failover IP. It
+writes `failoverIP`.
 
-- A Secret (default name `cloud-credentials`) in the release namespace with keys `robot-user`, `robot-password`
-  (the Hetzner Robot webservice user) and `hcloud` (a Hetzner Cloud API token). KubeAid's cluster bootstrap
-  creates it — see [cluster-api-operator/docs/hetzner.md](../cluster-api-operator/docs/hetzner.md).
-- A Failover IP ordered on the Robot account, routed to one of the control-plane servers.
+If you install it yourself, order the failover IP in Robot first and route it to one of the control-plane servers. The
+chart needs the Secret `cloud-credentials` in its namespace, with these keys:
 
-## Key values / KubeAid-specific configuration
+- `robot-user` and `robot-password`: the Robot web service user
+- `hcloud`: a Hetzner Cloud API token
 
-| Value | Default | Meaning |
+[Hetzner credentials](../cluster-api-operator/docs/hetzner.md#api-credentials) shows where to get them and how to seal
+them. Use the namespace of this chart instead of `capi-cluster`.
+
+## Configuration
+
+```yaml
+failoverIP: 192.0.2.10
+```
+
+| Key | Default | Meaning |
 |---|---|---|
-| `failoverIP` | `""` | The Failover IP to manage. Required — rendering fails when empty. |
-| `cloudCredentialsSecretName` | `cloud-credentials` | Secret holding the Robot user/password and hcloud token. |
-| `cronTimeInterval` | `5m` | How often the script runs its check. |
-| `image.repository` / `image.tag` | `ghcr.io/obmondo/hetzner-failover-script` / `v1.2.0` | Script image. |
+| `failoverIP` | none | The failover IP. Required. |
+| `cloudCredentialsSecretName` | `cloud-credentials` | Secret with the credentials. |
+| `cronTimeInterval` | `5m` | How often it checks. The API server can be unreachable for this long after a failure. |
 
-## Operational notes
+## Check it works
 
-- The pod resolves its own node's public address by `GET`-ing the Node object from the Kubernetes API
-  (`status.addresses` → `ExternalIP`), so the chart ships a ServiceAccount with exactly cluster-wide `get` on
-  `nodes` — nothing else.
-- It is pinned to control-plane nodes (`node-role.kubernetes.io/control-plane` nodeSelector) and tolerates both
-  the `control-plane` and legacy `master` `NoSchedule` taints; without the tolerations it would stay Pending.
-- After provisioning, verify on the Robot UI that the Failover IP points at the intended node.
+```sh
+kubectl -n kube-system logs deploy/hetzner-robot-failover
+```
 
-## Docs links
-
-- Hetzner cluster setup: [cluster-api-operator/docs/hetzner.md](../cluster-api-operator/docs/hetzner.md)
-- Hetzner Failover IP: <https://docs.hetzner.com/robot/dedicated-server/ip/failover/>
+In Robot, the failover IP should point to the control-plane server you expect.

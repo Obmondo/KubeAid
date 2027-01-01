@@ -32,7 +32,7 @@
       {{- end }}
       serviceAccountName: {{ include "traefik.serviceAccountName" . }}
       automountServiceAccountToken: true
-      terminationGracePeriodSeconds: {{ default 60 .Values.deployment.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ ternary 60 .Values.deployment.terminationGracePeriodSeconds (kindIs "invalid" .Values.deployment.terminationGracePeriodSeconds) }}
       hostNetwork: {{ .Values.hostNetwork }}
       {{- if not (kindIs "invalid" .Values.deployment.hostUsers) }}
       hostUsers: {{ .Values.deployment.hostUsers }}
@@ -136,6 +136,9 @@
            {{- if $config.hostPort }}
           hostPort: {{ default $config.hostPort $config.http3.advertisedPort }}
            {{- end }}
+           {{- if $config.hostIP }}
+          hostIP: {{ $config.hostIP | quote }}
+           {{- end }}
           protocol: UDP
           {{- end }}
         {{- end }}
@@ -226,6 +229,20 @@
           - "--serversTransport.forwardingTimeouts.writeTimeout={{ if kindIs "float64" . }}{{ printf "%.0f" . }}{{ else }}{{ . }}{{ end }}"
            {{- end }}
           {{- end }}
+          {{- range $path, $tls := dict "serversTransport" .Values.serversTransport "tcpServersTransport.tls" .Values.tcpServersTransport.tls }}
+           {{- with $tls.cipherSuites }}
+          - "--{{ $path }}.cipherSuites={{ join "," . }}"
+           {{- end }}
+           {{- with $tls.minVersion }}
+          - "--{{ $path }}.minVersion={{ . }}"
+           {{- end }}
+           {{- with $tls.maxVersion }}
+          - "--{{ $path }}.maxVersion={{ . }}"
+           {{- end }}
+           {{- with $tls.curvePreferences }}
+          - "--{{ $path }}.curvePreferences={{ join "," . }}"
+           {{- end }}
+          {{- end }}
           {{- range $name, $config := $enabledPorts }}
             {{- $entryPoints := (empty $config.uplink) | ternary "entryPoints" "hub.uplinkEntryPoints" }}
             {{- $hostIP := "" }}
@@ -274,6 +291,9 @@
            {{- end }}
            {{- if .strictTLSOptions }}
           - "--core.strictTLSOptions=true"
+           {{- end }}
+           {{- if .strictHTTPServersTransport }}
+          - "--core.strictHTTPServersTransport=true"
            {{- end }}
           {{- end }}
 
@@ -671,6 +691,12 @@
             {{- if .disableNonTLSRouters }}
               {{- $nginxArgs = omit $nginxArgs "httpEntryPoint" }}
             {{- end }}
+            {{- /* Traefik rejects 0, the default up to v43.3.1 */}}
+            {{- with .ipAllowListStrategy }}
+              {{- if not .ipv6Subnet }}
+                {{- $_ := set $nginxArgs "ipAllowListStrategy" (omit . "ipv6Subnet") }}
+              {{- end }}
+            {{- end }}
             {{- include "traefik.yaml2CommandLineArgs" (dict "path" "providers.kubernetesingressnginx" "content" $nginxArgs) | nindent 10 }}
            {{- end }}
           {{- end }}
@@ -917,6 +943,9 @@
           - "--hub.aigateway"
               {{- with .maxRequestBodySize }}
           - "--hub.aigateway.maxRequestBodySize={{ . | int }}"
+              {{- end }}
+              {{- with (.pricing).filePath }}
+          - "--hub.aigateway.pricing.filePath={{ . }}"
               {{- end }}
              {{- end }}
             {{- end -}}

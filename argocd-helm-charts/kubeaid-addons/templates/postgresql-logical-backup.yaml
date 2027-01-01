@@ -1,4 +1,8 @@
 {{- if (((.Values.global).postgresql).logicalbackup).enabled }}
+{{- $postgresql := .Values.global.postgresql }}
+{{- $backup := $postgresql.logicalbackup }}
+{{- $owner := $postgresql.owner | default $postgresql.instanceName }}
+{{- $user := $backup.user | default $postgresql.owner | default (empty $backup.secretName | ternary $owner "postgres") }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -23,7 +27,7 @@ spec:
         spec:
           containers:
             - name: logical-backup
-              image: "{{ (((((.Values.global).postgresql).logicalbackup).image)).repository | default "ghcr.io/obmondo/postgres-logical-backup" }}:{{ (((((.Values.global).postgresql).logicalbackup).image)).tag | default "26.10.0" }}"
+              image: "{{ (((((.Values.global).postgresql).logicalbackup).image)).repository | default "ghcr.io/obmondo/postgres-logical-backup" }}:{{ (((((.Values.global).postgresql).logicalbackup).image)).tag | default (eq (((.Values.global).postgresql).logicalbackup).provider "s3" | ternary "26.12.54-s3" "26.12.54") }}"
               imagePullPolicy: IfNotPresent
               env:
                 - name: POD_NAMESPACE
@@ -41,9 +45,9 @@ spec:
                 - name: PGPORT
                   value: {{ (((.Values.global).postgresql).logicalbackup).port | default "5432" | quote }}
                 - name: PGUSER
-                  value: {{ (((.Values.global).postgresql).logicalbackup).user | default ((.Values.global).postgresql).owner | default "postgres" | quote }}
+                  value: {{ $user | quote }}
                 - name: PGDATABASE
-                  value: {{ (((.Values.global).postgresql).logicalbackup).db | default ((.Values.global).postgresql).database | default "postgres" | quote }}
+                  value: {{ $backup.db | default $postgresql.database | default $postgresql.instanceName | quote }}
                 - name: CLUSTER_NAME_LABEL
                   value: {{ (((.Values.global).postgresql).logicalbackup).pgOperatorClusterName | default ((.Values.global).postgresql).instanceName | quote }}
 
@@ -62,7 +66,7 @@ spec:
                 - name: LOGICAL_BACKUP_S3_BUCKET
                   value: {{ (((.Values.global).postgresql).logicalbackup).azurecontainer | quote }}
                 - name: LOGICAL_BACKUP_S3_BUCKET_SCOPE_SUFFIX
-                  value: {{ (((.Values.global).postgresql).logicalbackup).s3bucketscopesuffix | default "logicalbackup" | quote }}
+                  value: {{ $backup.s3bucketscopesuffix | default (printf "%s/%s" .Release.Namespace $postgresql.instanceName) | quote }}
 
               {{- else if eq (((.Values.global).postgresql).logicalbackup).provider "s3" }}
                 - name: LOGICAL_BACKUP_PROVIDER
@@ -82,19 +86,19 @@ spec:
                 - name: LOGICAL_BACKUP_S3_ENDPOINT
                   value: {{ (((.Values.global).postgresql).logicalbackup).s3endpoint | quote }}
                 - name: LOGICAL_BACKUP_S3_BUCKET_SCOPE_SUFFIX
-                  value: {{ (((.Values.global).postgresql).logicalbackup).s3bucketscopesuffix | default "logicalbackup" | quote }}
+                  value: {{ $backup.s3bucketscopesuffix | default (printf "%s/%s" .Release.Namespace $postgresql.instanceName) | quote }}
                 - name: LOGICAL_BACKUP_S3_REGION
                   value: {{ (((.Values.global).postgresql).logicalbackup).s3region | quote }}
                 - name: LOGICAL_BACKUP_S3_BUCKET
                   value: {{ (((.Values.global).postgresql).logicalbackup).s3bucket | quote }}
                 - name: LOGICAL_BACKUP_S3_RETENTION_TIME
-                  value: {{ (((.Values.global).postgresql).logicalbackup).retention | quote }}
+                  value: {{ regexReplaceAll "^([0-9]+)d$" ($backup.retention | default "" | toString) "${1} days" | quote }}
               {{- end }}
 
                 - name: PG_VERSION
                   value: {{ (((.Values.global).postgresql).logicalbackup).pgversion | default "16" | quote }}
                 - name: USE_PG_DUMP
-                  value: {{ (((.Values.global).postgresql).logicalbackup).usePgDump | default false | quote }}
+                  value: {{ hasKey $backup "usePgDump" | ternary $backup.usePgDump (eq $user $owner) | quote }}
                 - name: POSTGRES_OPERATOR
                   value: cnpg
               {{- with (((.Values.global).postgresql).logicalbackup).extraEnv }}

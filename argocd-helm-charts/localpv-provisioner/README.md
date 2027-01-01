@@ -1,31 +1,29 @@
-# LocalPV Provisioner
+# LocalPV provisioner
 
-Wrapper chart (chart name `dynamic-localpv`) for the upstream
-[`localpv-provisioner`](https://github.com/openebs/dynamic-localpv-provisioner) chart (pinned to `4.5.1`, appVersion
-`4.5.1`), OpenEBS's dynamic **hostPath** local-PV provisioner.
+OpenEBS [Dynamic LocalPV](https://github.com/openebs/dynamic-localpv-provisioner) creates volumes as directories on the
+disk of the node. It needs no storage hardware and no preparation, which makes it the simplest storage for bare metal and
+single-node clusters.
 
-## Why it's in KubeAid
+> [!CAUTION]
+> The data exists on one node only. If the node or its disk is lost, so is the volume. Use it for applications that
+> replicate their data themselves, or use [`rook-ceph`](../rook-ceph/README.md).
 
-Rendered on **bare-metal** clusters — `BareMetalSpecificNonSecretTemplateNames` in `kubeaid-cli` (alongside
-Cilium and KubeOne), deployed into the `localpv-provisioner` namespace. It gives bare-metal clusters a default
-local-storage `StorageClass` backed by node-local host paths, without requiring a dedicated ZFS pool
-(see [`zfs-localpv`](../zfs-localpv) for the ZFS-backed alternative).
+## Install
 
-## Key values / KubeAid-specific configuration
+ClusterAid installs it in the namespace `localpv-provisioner` on bare-metal clusters, on clusters built from existing
+hosts (BYOH), and on local k0s clusters.
 
-Upstream values live under the `localpv-provisioner:` key.
+## Use it
 
-- `localpv.basePath: "/var/openebs/local"` (`values.yaml`) — the host directory each provisioned volume gets a
-  subdirectory under.
+The StorageClass is `openebs-hostpath`. A volume is created on the node where its pod is scheduled, and the pod stays on
+that node from then on. The directories are in `/var/openebs/local`.
 
-## Operational notes
+Only on local k0s clusters does ClusterAid make it the default class. To do that elsewhere:
 
-- Data locality is per-node: a pod using a `localpv-provisioner` volume is pinned to whichever node the volume was
-  provisioned on. Prefer this for workloads that tolerate node loss (or replicate at the application layer) —
-  for anything needing real redundancy on bare metal, use Rook Ceph instead.
+```yaml
+localpv-provisioner:
+  hostpathClass:
+    isDefaultClass: true
+```
 
-## Docs links
-
-- Upstream chart: <https://github.com/openebs/dynamic-localpv-provisioner>
-- OpenEBS docs: <https://openebs.io/docs>
-- [KubeAid: Helm umbrella pattern](../../docs/kubeaid/helm-umbrella-pattern.md)
+[`zfs-localpv`](../zfs-localpv/README.md) is the alternative for nodes with a ZFS pool. It adds snapshots.

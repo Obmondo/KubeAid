@@ -1,24 +1,12 @@
-# MongoDB Kubernetes Operator (MCK)
+# MongoDB operator
 
-[MongoDB Controllers for Kubernetes (MCK)](https://github.com/mongodb/mongodb-kubernetes) is MongoDB's unified
-operator: it reconciles MongoDB deployments (including the `MongoDBCommunity` replica-set CRs previously handled
-by the separate MongoDB Community Operator, MCO) into standardized, repeatable StatefulSet deployments.
+[MongoDB Controllers for Kubernetes](https://github.com/mongodb/mongodb-kubernetes) (MCK) runs MongoDB replica sets from
+`MongoDBCommunity` resources. It replaces the MongoDB Community Operator (MCO), which KubeAid shipped as
+`mongodb-operator`. To change over, see [Migration](#migration-from-the-community-operator).
 
-This is a KubeAid wrapper around the upstream
-[mongodb-kubernetes chart](https://github.com/mongodb/helm-charts) (version 1.9.1), which installs the operator
-and its CRDs.
+## Install
 
-## Why it's in KubeAid
-
-Application charts in KubeAid do not run their own MongoDB — [`kubeaid-addons`](../kubeaid-addons) provisions a
-`MongoDBCommunity` replica set plus a logical-backup CronJob per namespace (`global.mongodb.enabled`). This
-operator is the controller that turns those CRs into running database pods. It replaces the retired
-`mongodb-operator` (MCO) chart; see the migration section below.
-
-## Key values / KubeAid-specific configuration
-
-The wrapper's `values.yaml` is intentionally empty — upstream defaults are used as-is. Override upstream values
-under the `mongodb-kubernetes:` key in your cluster's values file in kubeaid-config, e.g.:
+[Add the Argo CD app](../Readme.md) with these values:
 
 ```yaml
 mongodb-kubernetes:
@@ -26,99 +14,101 @@ mongodb-kubernetes:
     watchNamespace: "*"
 ```
 
-See the vendored chart's [values.yaml](./charts/mongodb-kubernetes/values.yaml) for the full set.
+Without `watchNamespace`, the operator only looks at its own namespace and ignores the databases of your apps.
 
-## Operational notes
+> [!CAUTION]
+> Never delete the CRDs. Kubernetes then deletes every MongoDB on the cluster. Argo CD doesn't delete them: they stay
+> when you delete the app or sync with prune.
 
-- The CRDs ship with the chart. `MongoDBCommunity` CRs from an MCO install keep working — the new operator
-  assumes ownership of them (details below).
-- Deleting the Argo CD app with cascade would delete CRDs and, with them, every database. Keep the
-  `helm.sh/resource-policy: keep` annotation on the CRDs and prune carefully.
+All other values are in the [upstream chart](./charts/mongodb-kubernetes/values.yaml).
 
-## Docs links
+## Create a database
 
-- Upstream operator: <https://github.com/mongodb/mongodb-kubernetes>
-- Upstream chart: <https://github.com/mongodb/helm-charts>
-- KubeAid MongoDB provisioning: [`kubeaid-addons`](../kubeaid-addons)
+Apps in KubeAid get their MongoDB from [`global.mongodb`](../kubeaid-addons/charts/mongodb/README.md) in
+`kubeaid-addons`. [Graylog](../graylog/README.md#connecting-mongodb) uses it.
 
-## Migration: MCO → MCK
+## Backup and restore
 
-This guide outlines the procedure for migrating from the legacy **MongoDB Community Operator (MCO)** to the new
-**MongoDB Kubernetes Operator (MCK)** when managed via **ArgoCD**.
+`global.mongodb.logicalbackup` in the values of the app adds a CronJob `<instanceName>-backup`, which runs `mongodump` and
+uploads the dump to S3 or Azure, into `mongodb/<namespace>/<instanceName>/logical_backups`. Run it once by hand after
+you set it up:
 
-This migration ensures that CustomResourceDefinitions (CRDs) and running database instances are preserved,
-preventing data loss or service disruption.
+```bash
+kubectl create job -n <namespace> --from=cronjob/<instance>-backup manual-backup
+kubectl logs -n <namespace> job/manual-backup
+```
 
-### Prerequisites
+The job doesn't delete old dumps. Set a lifecycle rule on the bucket.
 
-1. **Verify CRD Keep Annotations**:
-   Ensure your existing `MongoDBCommunity` CRD has Helm's `keep` resource policy annotation. Without this,
-   uninstalling the old chart will cause Kubernetes to delete the CRD and all associated databases and PVs.
+To restore, download the file you want. Its name is the time of the backup, `<date>_<time>_UTC.gz`, and it is a tar
+archive of the dump directory:
+
+```bash
+aws s3 cp s3://<bucket>/<path>/<file>_UTC.gz dump.tgz
+tar tzf dump.tgz | head
+```
+
+> [!CAUTION]
+> `mongorestore --drop` deletes each collection in the target that is also in the dump, and puts the dump's version in its
+> place. Everything written after the backup is lost. Stop the app first, and make a fresh dump of the target if it still
+> works.
+
+```bash
+kubectl cp -c mongod dump.tgz <namespace>/<instance>-0:/tmp/dump.tgz
+kubectl exec -it -n <namespace> <instance>-0 -c mongod -- bash
+mkdir -p /tmp/restore && tar xzf /tmp/dump.tgz -C /tmp/restore
+find /tmp/restore -name '*.bson*' | head        # shows the directory of your database
+HOME=/tmp mongorestore --uri '<connection string>' --drop --db <database> <directory of your database>
+```
+
+The connection string is in the Secret `<instance>-<database>-<user>`, under `connectionString.standard`. Graylog has a
+[complete example](../graylog/README.md#backup-and-restore-source---target-migration-runbook).
+
+## Migration from the Community Operator
+
+The new operator takes over the `MongoDBCommunity` resources that you have. The databases stay, but their pods restart
+one by one.
+
+> [!CAUTION]
+> The order matters. If the CRD `mongodbcommunity.mongodbcommunity.mongodb.com` is deleted on the way, Kubernetes deletes
+> every MongoDB with it. Back up the databases first.
+
+1. Check that the CRD is protected:
+
    ```bash
    kubectl get crd mongodbcommunity.mongodbcommunity.mongodb.com -o yaml | grep 'helm.sh/resource-policy'
    ```
-   *Expected Output:*
-   ```yaml
-   helm.sh/resource-policy: keep
+
+   The output must be `helm.sh/resource-policy: keep`. If it's empty, add the annotation. It protects against
+   `helm uninstall`, but not against a cascading delete in Argo CD.
+
+2. Turn off auto-sync and prune for the old Argo CD app.
+
+3. Stop the old operator, so that the two don't work on the same databases. The databases keep running:
+
+   ```bash
+   kubectl scale deployment mongodb-kubernetes-operator --replicas=0 -n <operator-namespace>
    ```
 
-2. **ArgoCD Sync Policy**:
-   During the migration, you should temporarily disable automatic pruning (`Prune=false`) on the ArgoCD
-   application managing the old operator to prevent accidental deletion of resources.
+   If the name is different in your cluster, look it up with `kubectl get deployment -n <operator-namespace>`.
 
-### Migration Steps
+4. Delete the old Argo CD app without cascade. In the UI, choose the propagation policy **Non-cascading**. With the
+   CLI, use `argocd app delete <app> --cascade=false`.
 
-#### Step 1: Scale Down the Old Operator (Prevent Split-Brain)
+5. Delete the old Deployment. The new one has the same name but another selector, which can't be changed in place. If
+   you skip this, the sync fails with `spec.selector: Invalid value: ... field is immutable`.
 
-Before introducing the new operator, scale down the old MCO deployment to 0 replicas to prevent both operators
-from trying to reconcile resources at the same time:
-```bash
-kubectl scale deployment mongodb-community-operator --replicas=0 -n <operator-namespace>
-```
+   ```bash
+   kubectl delete deployment mongodb-kubernetes-operator -n <operator-namespace>
+   ```
 
-#### Step 2: Remove the Old Operator Chart via Orphan Delete
+6. Add the app for `mongodb-kubernetes` in the same namespace, with `watchNamespace: "*"` as above, and sync it without
+   prune.
 
-To delete the old Helm release/ArgoCD resources without deleting the CRD or database resources, remove the old
-operator's resources using an **orphan delete**:
+7. Watch the operator take over the databases. All their pods must be ready again at the end:
 
-* In ArgoCD: Delete the old operator application and make sure to **disable/uncheck "Cascade"** (orphan the
-  resources).
-* Or via CLI:
-  ```bash
-  kubectl delete deployment mongodb-community-operator -n <operator-namespace> --cascade=orphan
-  ```
-
-#### Step 3: Handle the Immutable Selector Error (Gotcha)
-
-When syncing the new MCK chart (`mongodb-kubernetes`), ArgoCD will try to patch the existing operator deployment.
-If the deployment's label selector changed (e.g. from the community operator's selector to the new unified
-operator selector), ArgoCD will throw the following error:
-```text
-one or more objects failed to apply, reason: error when patching "/dev/shm/2542400350": Deployment.apps "mongodb-kubernetes-operator" is invalid: spec.selector: Invalid value: v1.LabelSelector{MatchLabels:v1.LabelSelectorRequirement(nil)}: field is immutable
-```
-
-Since `spec.selector` is immutable, you must manually delete the active operator deployment so ArgoCD can
-recreate it from scratch:
-```bash
-kubectl delete deployment mongodb-kubernetes-operator -n <operator-namespace>
-```
-
-#### Step 4: Sync the New MCK Chart
-
-1. Point your ArgoCD application (or Helm values) to the new repository and chart `mongodb-kubernetes`
-   (version `>= 1.8.1`).
-2. Sync the new chart in ArgoCD.
-3. ArgoCD will now successfully deploy the new `mongodb-kubernetes-operator` deployment.
-
-### Verification
-
-1. Watch the new operator pod start up and begin reconciliation:
    ```bash
    kubectl logs -f deployment/mongodb-kubernetes-operator -n <operator-namespace>
-   ```
-2. The new operator will automatically assume ownership of the existing `MongoDBCommunity` CRs.
-3. It will update the database RBAC and service accounts, triggering a **rolling restart** of your database pods.
-   Verify all database pods return to a `2/2` or `3/3` healthy and running state:
-   ```bash
+   kubectl get mongodbcommunity -A
    kubectl get pods -n <database-namespace> -w
    ```

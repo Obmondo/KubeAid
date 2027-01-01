@@ -345,6 +345,10 @@
                     "description": "Can be used to use globally v2 router syntax. Deprecated since v3.4 /!\\. See https://doc.traefik.io/traefik/v3.0/migration/v2-to-v3/#new-v3-syntax-notable-changes",
                     "type": "string"
                 },
+                "strictHTTPServersTransport": {
+                    "description": "Puts routers in error instead of using the default TLS config on invalid servers transports. Requires traefik v3.7.22+ or v3.8.2+.",
+                    "type": "boolean"
+                },
                 "strictTLSOptions": {
                     "description": "Disables the unsafe fallback to default TLS options on conflict, mitigating [GHSA-g55h-rg46-x9c5](https://github.com/traefik/traefik/security/advisories/GHSA-g55h-rg46-x9c5). Requires traefik v3.7.11+.",
                     "type": "boolean"
@@ -638,6 +642,37 @@
                                 }
                             }
                         }
+                    },
+                    "patternProperties": {
+                        ".*": {
+                            "type": [
+                                "object",
+                                "null"
+                            ],
+                            "properties": {
+                                "mode": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "enum": [
+                                        "Terminate",
+                                        "Passthrough",
+                                        "",
+                                        null
+                                    ]
+                                },
+                                "options": {
+                                    "type": [
+                                        "object",
+                                        "null"
+                                    ],
+                                    "additionalProperties": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
                     }
                 },
                 "name": {
@@ -774,6 +809,15 @@
                                 "null"
                             ],
                             "minimum": 0
+                        },
+                        "pricing": {
+                            "type": "object",
+                            "properties": {
+                                "filePath": {
+                                    "description": "Path to a YAML file of custom AI model prices, mounted with `deployment.additionalVolumes` and `additionalVolumeMounts`. Requires Traefik Hub v3.22.0-ea.3 or later.",
+                                    "type": "string"
+                                }
+                            }
                         }
                     }
                 },
@@ -2354,8 +2398,13 @@
                                 },
                                 "labels": {
                                     "type": "object"
+                                },
+                                "spec": {
+                                    "description": "Additional entries here will be added to the dedicated metrics Service [spec](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#servicespec-v1-core), e.g. ipFamilyPolicy or ipFamilies. Cannot contain selector or ports entries.",
+                                    "type": "object"
                                 }
-                            }
+                            },
+                            "additionalProperties": false
                         },
                         "serviceMonitor": {
                             "type": "object",
@@ -3351,7 +3400,10 @@
                             "properties": {
                                 "depth": {
                                     "description": "Number of trusted proxy hops to skip when extracting the client IP from the X-Forwarded-For header. 0 disables depth-based extraction. (default: 0)",
-                                    "type": "integer"
+                                    "type": [
+                                        "integer",
+                                        "null"
+                                    ]
                                 },
                                 "excludedIPS": {
                                     "description": "List of IPs to exclude when scanning the X-Forwarded-For header to find the client IP.",
@@ -3359,7 +3411,10 @@
                                 },
                                 "ipv6Subnet": {
                                     "description": "IPv6 subnet size used to group IPv6 addresses when checking the allow list. 0 disables subnet grouping.",
-                                    "type": "integer"
+                                    "type": [
+                                        "integer",
+                                        "null"
+                                    ]
                                 }
                             }
                         },
@@ -3382,7 +3437,7 @@
                             "additionalProperties": false
                         },
                         "proxyBodySize": {
-                            "description": "Default maximum size of a client request body in bytes (default: 1048576)",
+                            "description": "Default maximum size of a client request body in bytes. 0 disables the limit (default: 1048576)",
                             "type": [
                                 "integer",
                                 "null"
@@ -3428,7 +3483,7 @@
                             ]
                         },
                         "proxyNextUpstreamTries": {
-                            "description": "Limits the number of possible tries if the backend server does not reply (default: 3)",
+                            "description": "Limits the number of possible tries if the backend server does not reply. 0 tries every available server (default: 3)",
                             "type": [
                                 "integer",
                                 "null"
@@ -3594,6 +3649,14 @@
         "serversTransport": {
             "type": "object",
             "properties": {
+                "cipherSuites": {
+                    "description": "Cipher suites used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+.",
+                    "type": "array"
+                },
+                "curvePreferences": {
+                    "description": "Key exchanges offered to backend servers. Requires traefik v3.7.22+ or v3.8.2+.",
+                    "type": "array"
+                },
                 "forwardingTimeouts": {
                     "type": "object",
                     "properties": {
@@ -3615,6 +3678,34 @@
                         }
                     },
                     "additionalProperties": false
+                },
+                "maxVersion": {
+                    "description": "Maximum TLS version used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "VersionTLS10",
+                        "VersionTLS11",
+                        "VersionTLS12",
+                        "VersionTLS13",
+                        null
+                    ]
+                },
+                "minVersion": {
+                    "description": "Minimum TLS version used to contact backend servers. Requires traefik v3.7.22+ or v3.8.2+.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "VersionTLS10",
+                        "VersionTLS11",
+                        "VersionTLS12",
+                        "VersionTLS13",
+                        null
+                    ]
                 }
             },
             "additionalProperties": false
@@ -3712,6 +3803,54 @@
         "startupProbe": {
             "description": "Define [Startup Probe](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes)",
             "type": "object"
+        },
+        "tcpServersTransport": {
+            "type": "object",
+            "properties": {
+                "tls": {
+                    "type": "object",
+                    "properties": {
+                        "cipherSuites": {
+                            "description": "Cipher suites used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+.",
+                            "type": "array"
+                        },
+                        "curvePreferences": {
+                            "description": "Key exchanges offered to TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+.",
+                            "type": "array"
+                        },
+                        "maxVersion": {
+                            "description": "Maximum TLS version used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+.",
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "enum": [
+                                "VersionTLS10",
+                                "VersionTLS11",
+                                "VersionTLS12",
+                                "VersionTLS13",
+                                null
+                            ]
+                        },
+                        "minVersion": {
+                            "description": "Minimum TLS version used to contact TCP backend servers. Requires traefik v3.7.22+ or v3.8.2+.",
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "enum": [
+                                "VersionTLS10",
+                                "VersionTLS11",
+                                "VersionTLS12",
+                                "VersionTLS13",
+                                null
+                            ]
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            },
+            "additionalProperties": false
         },
         "tlsOptions": {
             "description": "TLS Options are created as [TLSOption CRDs](https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/crd/tls/tlsoption/) When using `labelSelector`, you'll need to set labels on tlsOption accordingly. See EXAMPLE.md for details.",

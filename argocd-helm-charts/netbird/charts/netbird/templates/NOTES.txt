@@ -1,0 +1,23 @@
+NetBird {{ .Chart.AppVersion }} ({{ include "netbird.edition" . }} edition) is installed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+Check the workloads:
+  kubectl --namespace {{ .Release.Namespace }} get pods,services -l app.kubernetes.io/instance={{ .Release.Name }}
+{{- if not (or .Values.dashboard.ingress.enabled .Values.backend.split.management.ingress.enabled) }}
+
+No ingress is enabled. Expose the dashboard, management, signal and relay
+Services (Ingress, OpenShift Route or Gateway) before peers can connect.
+{{- end }}
+{{- $management := .Values.backend.split.management }}
+{{- if and $management.enabled (not $management.overrideConfig) (empty $management.config.reverseProxy.trustedPeers) }}
+
+WARNING: backend.split.management.config.reverseProxy.trustedPeers is empty, so
+management trusts X-Forwarded-For from every client: any client can choose the
+address management records for it and rate-limits it by. Set trustedPeers to
+the addresses of the proxy in front of management, such as your ingress
+controller's or gateway's pods. To trust every client on purpose, set it to
+["0.0.0.0/0", "::/0"]. See "Client addresses behind a proxy" in
+docs/installation.md.
+{{- end }}
+
+Run the chart tests:
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}

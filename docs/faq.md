@@ -4,12 +4,12 @@ Answers to common questions from engineers evaluating or operating KubeAid. For 
 [Getting Started guide](./getting-started/README.md); for symptom-driven fixes, see
 [Troubleshooting](./troubleshooting.md).
 
-## What is the difference between KubeAid, kubeaid-cli, and kubeaid-config?
+## What is the difference between KubeAid, ClusterAid, and kubeaid-config?
 
 Three pieces, three jobs. **KubeAid** (this repository) contains the curated Helm wrapper charts in
 [`argocd-helm-charts/`](../argocd-helm-charts/) and templates - the software catalogue your clusters deploy from.
 **kubeaid-config** is your own repository holding cluster-specific configuration: values files, ArgoCD Application
-manifests, and sealed secrets, laid out per cluster under `k8s/<cluster-name>/`. **kubeaid-cli** is the command-line
+manifests, and sealed secrets, laid out per cluster under `k8s/<cluster-name>/`. **ClusterAid** is the command-line
 tool that generates configuration and bootstraps, upgrades, and deletes clusters. See
 [Prerequisites](./getting-started/prerequisites.md#git-repositories) for how the repositories relate and the
 [Helm Umbrella Pattern](./kubeaid/helm-umbrella-pattern.md) for how they combine at runtime.
@@ -65,7 +65,7 @@ table in the [Getting Started guide](./getting-started/README.md#choosing-your-p
 
 ## How do I upgrade Kubernetes - and why is EKS/AKS different?
 
-For self-managed clusters, edit `cluster.k8sVersion` in your `general.yaml` and run `kubeaid-cli cluster upgrade`;
+For self-managed clusters, edit `cluster.k8sVersion` in your `general.yaml` and run `clusteraid cluster upgrade`;
 the CLI upgrades the cluster to the declared Kubernetes version and machine images. On EKS and AKS, `cluster upgrade`
 refuses to run because the control plane is owned by the cloud provider - instead you bump
 `global.kubernetes.version` in `argocd-apps/values-capi-cluster.yaml` in your kubeaid-config repo and let ArgoCD
@@ -105,13 +105,13 @@ disconnected install (every image pre-mirrored, with no upstream access at all) 
 A cluster configured with `cluster.type: vpn`, which uses NetBird (with Keycloak) to put cluster access on a private
 mesh network. After bootstrap, the public kube-apiserver load balancer is disabled and API access moves to the
 NetBird mesh, so the generic kubeconfig flow doesn't apply - follow the
-[post-bootstrap operator guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/post-bootstrap.md) instead.
+[post-bootstrap operator guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/post-bootstrap.md) instead.
 The related `keycloak`, `netbird`, and `acme` secrets are described in
 [Pre-Configuration](./getting-started/pre-configuration.md#keycloak--netbird--acme-vpn-type-clusters).
 
 ## Do I need Terraform or other infrastructure tooling?
 
-No. `kubeaid-cli` bundles its tooling (K3D, Helm, clusterctl, KubeOne) as Go libraries, so you don't install
+No. ClusterAid bundles its tooling (K3D, Helm, clusterctl, KubeOne) as Go libraries, so you don't install
 Terraform, Terragrunt, or similar tools. Your workstation needs `kubectl`, `jq`, `yq`, Docker, and optionally
 `cilium-cli` (for `cluster test`) and WireGuard (for private cluster access). See
 [Prerequisites](./getting-started/prerequisites.md#common-dependencies).
@@ -127,5 +127,5 @@ recovery. See [Prerequisites](./getting-started/prerequisites.md#choose-your-dep
 For general questions, bug reports, and feature requests, use
 [GitHub Issues](https://github.com/Obmondo/KubeAid/issues). For platform-level problems, check
 [Troubleshooting](./troubleshooting.md) first, and for bootstrap failures the
-[kubeaid-cli troubleshooting guide](https://github.com/Obmondo/kubeaid-cli/blob/main/docs/troubleshooting.md).
+[ClusterAid troubleshooting guide](https://github.com/Obmondo/ClusterAid/blob/main/docs/setup/troubleshooting.md).
 Professional support for KubeAid-managed clusters is available from [Obmondo](https://obmondo.com).

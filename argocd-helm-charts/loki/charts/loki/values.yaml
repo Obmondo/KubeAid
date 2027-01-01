@@ -102,7 +102,6 @@ defaults:
   #      - domain.tld
   # -- Use the host's user namespace for loki pods
   hostUsers: null
-  # @schema type:[string, null]
   # -- The name of the PriorityClass for loki pods
   priorityClassName: ""
   # @schema skipProperties:true;additionalProperties:true
@@ -907,6 +906,9 @@ loki:
   frontend:
     scheduler_address: '{{ include "loki.querySchedulerAddress" . }}'
     tail_proxy_url: '{{ include "loki.querierAddress" . }}'
+    # Loki 3.4.0 to 3.7.x default this to false because of a flag registration bug
+    # (grafana/loki#23885, fixed in 4.0), so set the documented default explicitly.
+    compress_responses: true
   # @schema skipProperties:true;additionalProperties:true
   frontend_worker:
     scheduler_address: '{{ include "loki.querySchedulerAddress" . }}'
@@ -1034,7 +1036,7 @@ lokiCanary:
   nodeSelector: {}
   # -- Tolerations for canary pods
   tolerations: []
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for canary pods
   affinity: {}
   # -- Set this toggle to false to opt out of automounting API credentials for the service account
@@ -1122,7 +1124,6 @@ lokiCanary:
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
-      # @schema type:[string, integer, null]
       # -- Pod Disruption Budget maxUnavailable
       maxUnavailable: 1
   # -- Replicas for `loki-canary` when using a Deployment
@@ -1191,7 +1192,8 @@ rbac:
   sccEnabled: false
   # -- Toggle this to true to allow the use of hostPath volumes on OpenShift
   sccAllowHostDirVolumePlugin: false
-  # -- Whether to install RBAC in the namespace only or cluster-wide. Useful if you want to watch ConfigMap globally.
+  # -- Whether to install RBAC in the namespace only or cluster-wide. When true, the chart never creates a ClusterRole,
+  # even if `sidecar.rules.searchNamespace` is `ALL`; the rules sidecar then only gets a Role in the release namespace.
   namespaced: false
 
 ######################################################################################################################
@@ -1293,7 +1295,6 @@ gateway:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the gateway
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the gateway
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -1426,7 +1427,6 @@ gateway:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[array, null]
   # -- Containers to add to the gateway pods
   extraContainers: []
   # -- Grace period to allow the gateway to shutdown before it is killed
@@ -1450,7 +1450,7 @@ gateway:
     # @schema type:[string, null]
     # -- Pod Disruption Budget unhealthyPodEvictionPolicy
     unhealthyPodEvictionPolicy: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for gateway pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -1785,7 +1785,6 @@ gateway:
       remoteJwks:
         # -- HTTPS or HTTP URI used by Envoy to fetch the JWKS. The value is rendered with `tpl`. The default is the Kubernetes ServiceAccount JWKS endpoint, addressed by its absolute DNS name to skip resolver search-domain lookups.
         uri: 'https://kubernetes.default.svc.{{ .Values.global.clusterDomain }}./openid/v1/jwks'
-        # @schema type:[string, null]
         # -- File whose contents Envoy sends as `Authorization: Bearer` when fetching the JWKS, through a loopback credential-injector listener. The default path is a projected token of the gateway ServiceAccount that the chart mounts and Envoy reloads on rotation; the Kubernetes API accepts it for the JWKS endpoint without extra RBAC. Point this at another mounted file for a different credential, or set it to `null` to fetch the JWKS anonymously.
         bearerTokenFile: /etc/envoy/kubernetes/token
         # -- Loopback port of the Envoy listener that adds the bearer token to JWKS requests. Only bound on 127.0.0.1 inside the gateway pod. Used when `bearerTokenFile` is set.
@@ -1819,7 +1818,7 @@ gateway:
       # -- NGINX access log exporter image repository. Not used by the Envoy gateway.
       repository: "jkroepke/access-log-exporter"
       # -- NGINX access log exporter image tag. Not used by the Envoy gateway.
-      tag: "1.0.5"
+      tag: "1.0.6"
       # -- NGINX access log exporter image pull policy. Not used by the Envoy gateway.
       pullPolicy: IfNotPresent
     # @schema additionalProperties:true
@@ -2128,7 +2127,6 @@ singleBinary:
   enabled: true
     # -- Kind of read deployment. StatefulSet and Deployment are supported.
   kind: StatefulSet
-  # @schema type:[integer, null]
   # -- Number of replicas for the single binary. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -2150,7 +2148,6 @@ singleBinary:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the single binary
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the single binary
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -2287,10 +2284,10 @@ singleBinary:
   extraEnv: []
   # -- Environment variables from secrets or configmaps to add to the single binary pods
   extraEnvFrom: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Extra containers to add to the single binary loki pod
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the single binary pods
   initContainers: []
   # -- Volume mounts to add to the single binary pods
@@ -2313,7 +2310,7 @@ singleBinary:
   # @schema type:[boolean, null]
   # -- Use the host's user namespace in the single binary pods
   hostUsers: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for single binary pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -2397,7 +2394,6 @@ write:
   ## Only applicable if `compactor.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
     enabled: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the write. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 3
@@ -2413,7 +2409,6 @@ write:
     minReplicas: 2
     # -- Maximum autoscaling replicas for the write.
     maxReplicas: 6
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the write.
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -2528,10 +2523,10 @@ write:
   extraEnvFrom: []
   # -- Lifecycle for the write container
   lifecycle: {}
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the write pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the write pods
   extraContainers: []
   # -- Volume mounts to add to the write pods
@@ -2558,7 +2553,7 @@ write:
   # @schema type:[boolean, null]
   # -- Use the host's user namespace in the write pods.
   hostUsers: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for write pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -2574,7 +2569,7 @@ write:
   # @schema additionalProperties:true
   # -- DNS config for write pods
   dnsConfig: {}
-  # @schema type:[string, integer, null];deprecated:true
+  # @schema type:[string, integer];deprecated:true
   # -- Pod Disruption Budget maxUnavailable
   # @deprecated -- This is deprecated in favor of `podDisruptionBudget.maxUnavailable`.
   maxUnavailable: 1
@@ -2673,7 +2668,6 @@ read:
   kind: Deployment
   # -- Override for the read fullname. By default, this is generated using the fullname template with "-backend"
   fullnameOverride: '{{ include "loki.name" . }}-read'
-  # @schema type:[integer, null]
   # -- Number of replicas for the read. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 3
@@ -2682,7 +2676,6 @@ read:
   strategy:
     rollingUpdate:
       maxSurge: 0
-      # @schema type:[string, integer, null]
       # -- Pod Disruption Budget maxUnavailable
       maxUnavailable: 1
   autoscaling:
@@ -2692,7 +2685,6 @@ read:
     minReplicas: 2
     # -- Maximum autoscaling replicas for the read
     maxReplicas: 6
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the read
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -2801,10 +2793,10 @@ read:
       labels: {}
   # -- Additional CLI args for the read
   extraArgs: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- init containers to add to the read pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the read pods
   extraContainers: []
   # -- Environment variables to add to the read pods
@@ -2839,7 +2831,7 @@ read:
   # @schema type:[boolean, null]
   # -- Use the host's user namespace in the read pods.
   hostUsers: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for read pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -2855,7 +2847,7 @@ read:
   # @schema additionalProperties:true
   # -- DNS config for read pods
   dnsConfig: {}
-  # @schema type:[string, integer, null];deprecated:true
+  # @schema type:[string, integer];deprecated:true
   # -- Pod Disruption Budget maxUnavailable
   # @deprecated -- This is deprecated in favor of `podDisruptionBudget.maxUnavailable`.
   maxUnavailable: 1
@@ -2918,7 +2910,6 @@ backend:
   ## Only applicable if `compactor.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
     enabled: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the backend. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 3
@@ -2938,7 +2929,6 @@ backend:
     minReplicas: 3
     # -- Maximum autoscaling replicas for the backend.
     maxReplicas: 6
-    # @schema type:[integer, null]
     # -- Target CPU utilization percentage for the backend.
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -3051,10 +3041,10 @@ backend:
   extraEnv: []
   # -- Environment variables from secrets or configmaps to add to the backend pods
   extraEnvFrom: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the backend pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the backend pods
   extraContainers: []
   # -- Volume mounts to add to the backend pods
@@ -3079,7 +3069,7 @@ backend:
   # @schema type:[boolean, null]
   # -- Use the host's user namespace in the backend pods.
   hostUsers: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for backend pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -3095,7 +3085,7 @@ backend:
   # @schema additionalProperties:true
   # -- DNS config for backend pods
   dnsConfig: {}
-  # @schema type:[string, integer, null];deprecated:true
+  # @schema type:[string, integer];deprecated:true
   # -- Pod Disruption Budget maxUnavailable
   # @deprecated -- This is deprecated in favor of `podDisruptionBudget.maxUnavailable`.
   maxUnavailable: 1
@@ -3212,7 +3202,6 @@ ingester:
   # -- PodManagementPolicy for the ingester StatefulSet. Only applicable if `compactor.kind` is StatefulSet.
   ## OrderedReady and Parallel are supported.
   podManagementPolicy: Parallel
-  # @schema type:[integer, null]
   # -- Number of replicas for the ingester, when zoneAwareReplication.enabled is true, the total
   # number of replicas will match this value with each zone having 1/3rd of the total replicas.
   # Set to null to omit spec.replicas from the StatefulSet, allowing an external controller
@@ -3236,7 +3225,6 @@ ingester:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the ingester
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the ingester
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -3383,10 +3371,10 @@ ingester:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the ingester pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the ingester pods
   initContainers: []
   # -- Grace period to allow the ingester to shutdown before it is killed. Especially for the ingestor,
@@ -3408,7 +3396,7 @@ ingester:
           app.kubernetes.io/component: ingester
           app.kubernetes.io/name: '{{ include "loki.name" . }}'
           app.kubernetes.io/instance: '{{ .Release.Name }}'
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for ingester pods. Ignored if zoneAwareReplication is enabled.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -3421,7 +3409,7 @@ ingester:
               app.kubernetes.io/name: '{{ include "loki.name" . }}'
               app.kubernetes.io/instance: '{{ .Release.Name }}'
           topologyKey: kubernetes.io/hostname
-  # @schema type:[string, integer, null];deprecated:true
+  # @schema type:[string, integer];deprecated:true
   # -- Pod Disruption Budget maxUnavailable
   # @deprecated -- This is deprecated in favor of `podDisruptionBudget.maxUnavailable`.
   maxUnavailable: 1
@@ -3665,7 +3653,6 @@ ingester:
 distributor:
   # -- Enable the component. Requires `loki.deploymentMode` to be set to `Distributed`.
   enabled: true
-  # @schema type:[integer, null]
   # -- Number of replicas for the distributor. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -3676,7 +3663,6 @@ distributor:
   strategy:
     rollingUpdate:
       maxSurge: 0
-      # @schema type:[string, integer, null]
       # -- Pod Disruption Budget maxUnavailable
       maxUnavailable: 1
   # -- hostAliases to add
@@ -3697,7 +3683,6 @@ distributor:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the distributor
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the distributor
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -3840,13 +3825,12 @@ distributor:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the distributor pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the distributor pods
   extraContainers: []
-  # @schema type:[string, null]
   # -- On SIGTERM, report 503 on /ready and wait this long before shutdown so the LB drains the pod before connections are cut.
   # "0s" (default) disables. When enabling, keep terminationGracePeriodSeconds above shutdownDelay + server.graceful_shutdown_timeout.
   shutdownDelay: 0s
@@ -3871,7 +3855,7 @@ distributor:
     # @schema type:[string, null]
     # -- Pod Disruption Budget unhealthyPodEvictionPolicy
     unhealthyPodEvictionPolicy: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for distributor pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -3934,7 +3918,6 @@ querier:
   enabled: true
   # -- Kind of compactor deployment. StatefulSet and Deployment are supported.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the querier. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -3944,7 +3927,6 @@ querier:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 0
-      # @schema type:[string, integer, null]
       # -- Pod Disruption Budget maxUnavailable
       maxUnavailable: 1
   # -- hostAliases to add
@@ -3962,7 +3944,6 @@ querier:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the querier
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the querier
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -4116,10 +4097,10 @@ querier:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the querier pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the querier pods
   initContainers: []
   # -- Grace period to allow the querier to shutdown before it is killed
@@ -4156,7 +4137,7 @@ querier:
           app.kubernetes.io/component: querier
           app.kubernetes.io/name: '{{ include "loki.name" . }}'
           app.kubernetes.io/instance: '{{ .Release.Name }}'
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for querier pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -4219,7 +4200,6 @@ queryFrontend:
   enabled: true
   # -- Kind of compactor deployment. StatefulSet and Deployment are supported.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the query-frontend. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -4229,7 +4209,6 @@ queryFrontend:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 0
-      # @schema type:[string, integer, null]
       # -- Pod Disruption Budget maxUnavailable
       maxUnavailable: 1
   # -- hostAliases to add
@@ -4247,7 +4226,6 @@ queryFrontend:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the query-frontend
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the query-frontend
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -4390,10 +4368,10 @@ queryFrontend:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- init containers to add to the query-frontend pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the query-frontend pods
   extraContainers: []
   # -- Grace period to allow the query-frontend to shutdown before it is killed
@@ -4417,7 +4395,7 @@ queryFrontend:
     # @schema type:[string, null]
     # -- Pod Disruption Budget unhealthyPodEvictionPolicy
     unhealthyPodEvictionPolicy: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for query-frontend pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -4480,7 +4458,6 @@ queryScheduler:
   enabled: true
   # -- Kind of query-scheduler deployment. StatefulSet and Deployment are supported.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the query-scheduler.
   # It should be lower than `-querier.max-concurrent` to avoid generating back-pressure in queriers;
   # it's also recommended that this value evenly divides the latter
@@ -4493,7 +4470,6 @@ queryScheduler:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 0
-      # @schema type:[string, integer, null]
       # -- Pod Disruption Budget maxUnavailable
       maxUnavailable: 1
   # @schema additionalProperties:true
@@ -4598,15 +4574,15 @@ queryScheduler:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- init containers to add to the query-scheduler pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the query-scheduler pods
   extraContainers: []
   # -- Grace period to allow the query-scheduler to shutdown before it is killed
   terminationGracePeriodSeconds: 30
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for query-scheduler pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -4619,7 +4595,7 @@ queryScheduler:
               app.kubernetes.io/name: '{{ include "loki.name" . }}'
               app.kubernetes.io/instance: '{{ .Release.Name }}'
           topologyKey: kubernetes.io/hostname
-  # @schema type:[string, integer, null];deprecated:true
+  # @schema type:[string, integer];deprecated:true
   # -- Pod Disruption Budget maxUnavailable
   # @deprecated -- This is deprecated in favor of `podDisruptionBudget.maxUnavailable`.
   maxUnavailable: 1
@@ -4686,7 +4662,6 @@ indexGateway:
   ## Only applicable if `compactor.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
     enabled: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the index-gateway. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -4792,10 +4767,10 @@ indexGateway:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the index-gateway pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the index-gateway pods
   initContainers: []
   # -- Grace period to allow the index-gateway to shutdown before it is killed.
@@ -4821,7 +4796,7 @@ indexGateway:
     unhealthyPodEvictionPolicy: null
   # -- Lifecycle for the index-gateway container
   lifecycle: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for index-gateway pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -4924,7 +4899,6 @@ compactor:
   ## Only applicable if `compactor.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
     enabled: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the compactor. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -4975,7 +4949,7 @@ compactor:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for compactor pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for compactor pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -5063,10 +5037,10 @@ compactor:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the compactor pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the compactor pods
   initContainers: []
   # -- Grace period to allow the compactor to shutdown before it is killed
@@ -5221,7 +5195,7 @@ bloomGateway:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for bloom-gateway pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for bloom-gateway pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -5305,10 +5279,10 @@ bloomGateway:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the bloom-gateway pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the bloom-gateway pods
   initContainers: []
   # -- Grace period to allow the bloom-gateway to shutdown before it is killed
@@ -5453,7 +5427,7 @@ bloomPlanner:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for bloom-planner pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for bloom-planner pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -5537,10 +5511,10 @@ bloomPlanner:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the bloom-planner pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the bloom-planner pods
   initContainers: []
   # -- Grace period to allow the bloom-planner to shutdown before it is killed
@@ -5639,7 +5613,6 @@ bloomBuilder:
   ## Only applicable if `compactor.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
     enabled: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the bloom-builder. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -5661,7 +5634,6 @@ bloomBuilder:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the bloom-builder
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilisation percentage for the bloom-builder
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -5800,10 +5772,10 @@ bloomBuilder:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the bloom-builder pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the bloom-builder pods
   extraContainers: []
   # -- Grace period to allow the bloom-builder to shutdown before it is killed
@@ -5827,7 +5799,7 @@ bloomBuilder:
     # @schema type:[string, null]
     # -- Pod Disruption Budget unhealthyPodEvictionPolicy
     unhealthyPodEvictionPolicy: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for bloom-builder pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -5860,7 +5832,6 @@ bloomBuilder:
   strategy:
     rollingUpdate:
       maxSurge: 0
-      # @schema type:[string, integer, null]
       # -- Pod Disruption Budget maxUnavailable
       maxUnavailable: 1
   persistence:
@@ -5922,7 +5893,6 @@ patternIngester:
   ## Only applicable if `compactor.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
     enabled: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the pattern ingester. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -5970,7 +5940,7 @@ patternIngester:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for pattern ingester pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for pattern ingester pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -6017,10 +5987,10 @@ patternIngester:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the pattern ingester pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the pattern ingester pods
   initContainers: []
   # -- Grace period to allow the pattern ingester to shutdown before it is killed
@@ -6200,7 +6170,6 @@ dataobjBuilder:
   ## Only applicable if `dataobjBuilder.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
     enabled: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the dataobj builder. Each replica consumes one Kafka partition, so this must equal the
   # partition count of the topic the builders consume (see the `loki_dataobj_builder_required_replicas` metric). Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
@@ -6251,7 +6220,7 @@ dataobjBuilder:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for dataobj builder pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for dataobj builder pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -6294,10 +6263,10 @@ dataobjBuilder:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the dataobj builder pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the dataobj builder pods
   initContainers: []
   # -- Grace period to allow the dataobj builder to shutdown before it is killed. The builder flushes the object it is building on shutdown.
@@ -6482,7 +6451,7 @@ dataobjCompactionPlanner:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for dataobj compaction planner pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for dataobj compaction planner pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -6525,10 +6494,10 @@ dataobjCompactionPlanner:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the dataobj compaction planner pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the dataobj compaction planner pods
   initContainers: []
   # -- Grace period to allow the dataobj compaction planner to shutdown before it is killed
@@ -6624,7 +6593,6 @@ dataobjCompactionWorker:
   enabled: false
   # -- Kind of dataobj compaction worker workload. Workers keep only scratch data, so use a Deployment.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the dataobj compaction worker. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -6673,7 +6641,7 @@ dataobjCompactionWorker:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for dataobj compaction worker pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for dataobj compaction worker pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -6716,10 +6684,10 @@ dataobjCompactionWorker:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the dataobj compaction worker pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the dataobj compaction worker pods
   initContainers: []
   # -- Grace period to allow the dataobj compaction worker to shutdown before it is killed
@@ -6868,7 +6836,6 @@ loglineIndexBuilder:
   ## Only applicable if `loglineIndexBuilder.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
     enabled: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the logline index builder. The builders share the partitions of the topic through a Kafka
   # consumer group, so the count does not have to equal the partition count. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
@@ -6919,7 +6886,7 @@ loglineIndexBuilder:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for logline index builder pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for logline index builder pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -6962,10 +6929,10 @@ loglineIndexBuilder:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the logline index builder pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the logline index builder pods
   initContainers: []
   # -- Grace period to allow the logline index builder to shutdown before it is killed. On shutdown, the builder waits up to
@@ -7150,7 +7117,7 @@ loglineScheduler:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for logline scheduler pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for logline scheduler pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -7193,10 +7160,10 @@ loglineScheduler:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the logline scheduler pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the logline scheduler pods
   initContainers: []
   # -- Grace period to allow the logline scheduler to shutdown before it is killed
@@ -7322,7 +7289,6 @@ loglineCompactor:
   enabled: false
   # -- Kind of logline compactor workload. Compactors do not keep local data, so use a Deployment.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the logline compactor. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -7371,7 +7337,7 @@ loglineCompactor:
   # @schema additionalProperties:{"type":"string"}
   # -- Annotations for logline compactor pods
   podAnnotations: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for logline compactor pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -7414,10 +7380,10 @@ loglineCompactor:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the logline compactor pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the logline compactor pods
   initContainers: []
   # -- Grace period to allow the logline compactor to shutdown before it is killed. On shutdown, the compactor tells the
@@ -7520,7 +7486,6 @@ ruler:
     enabled: false
   # -- Whether to enable the rules sidecar
   sidecar: false
-  # @schema type:[integer, null]
   # -- Number of replicas for the ruler. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -7622,10 +7587,10 @@ ruler:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the ruler pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the ruler pods
   initContainers: []
   # -- Grace period to allow the ruler to shutdown before it is killed
@@ -7649,7 +7614,7 @@ ruler:
     # @schema type:[string, null]
     # -- Pod Disruption Budget unhealthyPodEvictionPolicy
     unhealthyPodEvictionPolicy: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for ruler pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -7798,7 +7763,6 @@ ruler:
 rulerQuerier:
   # -- Kind of ruler-querier workload. StatefulSet and Deployment are supported.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the ruler-querier. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 2
@@ -7808,7 +7772,6 @@ rulerQuerier:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 15%
-      # @schema type:[string, integer, null]
       # -- RollingUpdate maxUnavailable
       maxUnavailable: 0
   # -- hostAliases to add
@@ -7823,7 +7786,6 @@ rulerQuerier:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the ruler-querier
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilization percentage for the ruler-querier
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -7972,10 +7934,10 @@ rulerQuerier:
   resources: {}
   # -- Container resize policy for the ruler-querier
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the ruler-querier pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the ruler-querier pods
   initContainers: []
   # -- Grace period to allow the ruler-querier to shut down before it is killed
@@ -7992,7 +7954,7 @@ rulerQuerier:
     # @schema type:[string, integer, null]
     # -- Pod Disruption Budget minAvailable
     minAvailable: null
-    # @schema type:[string, integer, null]
+    # @schema type:[string, integer]
     # -- Pod Disruption Budget maxUnavailable
     maxUnavailable: 1
     # @schema type:[string, null]
@@ -8011,7 +7973,7 @@ rulerQuerier:
           app.kubernetes.io/component: ruler-querier
           app.kubernetes.io/name: '{{ include "loki.name" . }}'
           app.kubernetes.io/instance: '{{ .Release.Name }}'
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for ruler-querier pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -8055,7 +8017,6 @@ rulerQuerier:
 rulerQueryFrontend:
   # -- Kind of ruler-query-frontend workload. StatefulSet and Deployment are supported.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the ruler-query-frontend. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 2
@@ -8065,7 +8026,6 @@ rulerQueryFrontend:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 15%
-      # @schema type:[string, integer, null]
       # -- RollingUpdate maxUnavailable
       maxUnavailable: 0
   # -- hostAliases to add
@@ -8080,7 +8040,6 @@ rulerQueryFrontend:
     minReplicas: 1
     # -- Maximum autoscaling replicas for the ruler-query-frontend
     maxReplicas: 3
-    # @schema type:[integer, null]
     # -- Target CPU utilization percentage for the ruler-query-frontend
     targetCPUUtilizationPercentage: 60
     # @schema type:[integer, null]
@@ -8165,7 +8124,6 @@ rulerQueryFrontend:
     labels: {}
     # -- Service Type for ruler-query-frontend Service
     type: "ClusterIP"
-    # @schema type:[boolean, null]
     # -- publishNotReadyAddresses for ruler-query-frontend Service. Defaults to false so terminating pods are withdrawn from headless DNS during shutdown delay.
     publishNotReadyAddresses: false
     # -- trafficDistribution for ruler-query-frontend Service
@@ -8218,13 +8176,12 @@ rulerQueryFrontend:
   resources: {}
   # -- Container resize policy for the ruler-query-frontend
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the ruler-query-frontend pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the ruler-query-frontend pods
   extraContainers: []
-  # @schema type:[string, null]
   # -- On SIGTERM, report 503 on /ready and wait this long before shutdown so the ruler's gRPC client re-resolves DNS and stops sending to this pod.
   # Pair with `-server.grpc.keepalive.max-connection-age=30s`, which forces that re-resolution. "0s" disables.
   # Keep terminationGracePeriodSeconds above shutdownDelay + server.graceful_shutdown_timeout.
@@ -8243,13 +8200,13 @@ rulerQueryFrontend:
     # @schema type:[string, integer, null]
     # -- Pod Disruption Budget minAvailable
     minAvailable: null
-    # @schema type:[string, integer, null]
+    # @schema type:[string, integer]
     # -- Pod Disruption Budget maxUnavailable
     maxUnavailable: 1
     # @schema type:[string, null]
     # -- Pod Disruption Budget unhealthyPodEvictionPolicy
     unhealthyPodEvictionPolicy: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for ruler-query-frontend pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -8297,7 +8254,6 @@ rulerQueryFrontend:
 rulerQueryScheduler:
   # -- Kind of ruler-query-scheduler workload. StatefulSet and Deployment are supported.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the ruler-query-scheduler.
   # It should be lower than `-querier.max-concurrent` to avoid generating back-pressure in queriers;
   # it is also recommended that this value evenly divides the latter.
@@ -8310,7 +8266,6 @@ rulerQueryScheduler:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 1
-      # @schema type:[string, integer, null]
       # -- RollingUpdate maxUnavailable
       maxUnavailable: 0
   # @schema additionalProperties:true
@@ -8417,15 +8372,15 @@ rulerQueryScheduler:
   resources: {}
   # -- Container resize policy for the ruler-query-scheduler
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the ruler-query-scheduler pods
   initContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the ruler-query-scheduler pods
   extraContainers: []
   # -- Grace period to allow the ruler-query-scheduler to shut down before it is killed
   terminationGracePeriodSeconds: 30
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for ruler-query-scheduler pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -8450,7 +8405,7 @@ rulerQueryScheduler:
     # @schema type:[string, integer, null]
     # -- Pod Disruption Budget minAvailable
     minAvailable: null
-    # @schema type:[string, integer, null]
+    # @schema type:[string, integer]
     # -- Pod Disruption Budget maxUnavailable
     maxUnavailable: 1
     # @schema type:[string, null]
@@ -8490,7 +8445,6 @@ overridesExporter:
   enabled: false
   # -- Kind of backend workload. StatefulSet and Deployment are supported.
   kind: Deployment
-  # @schema type:[integer, null]
   # -- Number of replicas for the overrides-exporter. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
   replicas: 0
@@ -8595,10 +8549,10 @@ overridesExporter:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the overrides-exporter pods
   extraContainers: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Init containers to add to the overrides-exporter pods
   initContainers: []
   # -- Grace period to allow the overrides-exporter to shutdown before it is killed
@@ -8622,7 +8576,7 @@ overridesExporter:
     # @schema type:[string, null]
     # -- Pod Disruption Budget unhealthyPodEvictionPolicy
     unhealthyPodEvictionPolicy: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for overrides-exporter pods.
   # @default -- Hard node anti-affinity
   # The value will be passed through tpl.
@@ -8682,7 +8636,7 @@ memcached:
     # -- Memcached Docker image repository
     repository: library/memcached
     # -- Memcached Docker image tag
-    tag: 1.6.46-alpine
+    tag: 1.6.47-alpine
     # -- Memcached Docker image pull policy
     pullPolicy: IfNotPresent
   # @schema skipProperties:true;additionalProperties:true
@@ -8854,7 +8808,7 @@ resultsCache:
   # @schema additionalProperties:true
   # -- Node selector for results-cache pods
   nodeSelector: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for results-cache pods
   affinity: {}
   # @schema item:object
@@ -8865,7 +8819,7 @@ resultsCache:
   #  whenUnsatisfiable: ScheduleAnyway
   # -- Tolerations for results-cache pods
   tolerations: []
-  # @schema type:[string, integer, null];deprecated:true
+  # @schema type:[string, integer];deprecated:true
   # -- Pod Disruption Budget maxUnavailable
   # @deprecated -- This is deprecated in favor of `podDisruptionBudget.maxUnavailable`.
   maxUnavailable: 1
@@ -8917,7 +8871,6 @@ resultsCache:
   extraExtendedOptions: ""
   # -- Additional CLI args for results-cache
   extraArgs: {}
-  # @schema type:[array, null]
   # -- Additional containers to be added to the results-cache pod.
   extraContainers: []
   # -- Additional volumes to be added to the results-cache pod (applies to both memcached and exporter containers).
@@ -9016,7 +8969,7 @@ chunksCache:
   # @schema additionalProperties:true
   # -- Node selector for chunks-cache pods
   nodeSelector: {}
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for chunks-cache pods
   affinity: {}
   # @schema item:object
@@ -9027,7 +8980,7 @@ chunksCache:
   #  whenUnsatisfiable: ScheduleAnyway
   # -- Tolerations for chunks-cache pods
   tolerations: []
-  # @schema type:[string, integer, null];deprecated:true
+  # @schema type:[string, integer];deprecated:true
   # -- Pod Disruption Budget maxUnavailable
   # @deprecated -- This is deprecated in favor of `podDisruptionBudget.maxUnavailable`.
   maxUnavailable: 1
@@ -9079,7 +9032,6 @@ chunksCache:
   extraExtendedOptions: ""
   # -- Additional CLI args for chunks-cache
   extraArgs: {}
-  # @schema type:[array, null]
   # -- Additional containers to be added to the chunks-cache pod.
   extraContainers: []
   # -- Additional volumes to be added to the chunks-cache pod (applies to both memcached and exporter containers).
@@ -9192,7 +9144,7 @@ chunksCache:
     #  whenUnsatisfiable: ScheduleAnyway
     # -- Tolerations for chunks-cache-l2 pods
     tolerations: []
-    # @schema type:[string, integer, null];deprecated:true
+    # @schema type:[string, integer];deprecated:true
     # -- Pod Disruption Budget maxUnavailable
     # @deprecated -- This is deprecated in favor of `podDisruptionBudget.maxUnavailable`.
     maxUnavailable: 1
@@ -9237,7 +9189,6 @@ chunksCache:
     extraExtendedOptions: ""
     # -- Additional CLI args for chunks-cache-l2
     extraArgs: {}
-    # @schema type:[array, null]
     # -- Additional containers to be added to the chunks-cache-l2 pod.
     extraContainers: []
     # -- Additional volumes to be added to the chunks-cache-l2 pod (applies to both memcached and exporter containers).
@@ -9384,7 +9335,7 @@ sidecar:
     # -- The Docker registry and image for the k8s sidecar
     repository: kiwigrid/k8s-sidecar
     # -- Docker image tag
-    tag: 2.14.3
+    tag: 2.20.0
     # -- Docker image sha. If empty, no sha will be used
     sha: ""
     # -- Docker image pull policy
@@ -9469,10 +9420,12 @@ sidecar:
     # -- Comma separated list of namespaces. If specified, the sidecar will search for config-maps/secrets inside these namespaces.
     # Otherwise the namespace in which the sidecar is running will be used.
     # It's also possible to specify 'ALL' to search in all namespaces.
+    # The chart grants the sidecar read access with a Role in each of these namespaces, or with a ClusterRole for 'ALL'.
     searchNamespace: null
     # -- Method to use to detect ConfigMap changes. With WATCH the sidecar will do a WATCH request, with SLEEP it will list all ConfigMaps, then sleep for 60 seconds.
     watchMethod: WATCH
-    # -- Search in configmap, secret, or both.
+    # @schema enum:[configmap, secret, both]
+    # -- Search in configmap, secret, or both. The sidecar RBAC only grants access to the selected resources.
     resource: both
     # @schema type:[string, null]
     # -- Absolute path to the shell script to execute after a configmap or secret has been reloaded.
@@ -9553,7 +9506,6 @@ monitoring:
       # -- How frequently the operator should resync resources (in duration format)
       resyncPeriod: 10m
 
-      # @schema type:[string, null]
       # -- Which folder contains all dashboards in Grafana
       ## This folder will be created on the Root level
       ## Only one of 'folder', 'folderUID' or 'folderRef' can be set
@@ -9753,7 +9705,7 @@ tableManager:
   #   - resourceName: memory
   #     restartPolicy: RestartContainer
   resizePolicy: []
-  # @schema type:[string, array, null]
+  # @schema type:[string, array]
   # -- Containers to add to the table-manager pods
   extraContainers: []
   # -- Grace period to allow the table-manager to shutdown before it is killed
@@ -9761,7 +9713,7 @@ tableManager:
   # @schema type:[boolean, null]
   # -- Use the host's user namespace in table-manager pods
   hostUsers: null
-  # @schema type:[object, null];skipProperties:true;additionalProperties:true
+  # @schema skipProperties:true;additionalProperties:true
   # -- Affinity for table-manager pods.
   # @default -- Hard node and anti-affinity
   # The value will be passed through tpl.

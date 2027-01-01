@@ -36,15 +36,20 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
 
-        # Alert when WAL archiving is stale (WAL content in ready state for more than 15 minutes)
-        # Uses: cnpg_collector_pg_wal_archive_status
+        # WAL segments wait to be archived and none was archived within walArchiveMaxAgeSeconds, or ever
         - alert: CNPGClusterWALArchivingStale
           annotations:
             summary: CNPG WAL archiving is stale.
             description: 'CloudNativePG instance {{ "{{" }} $labels.pod {{ "}}" }} in namespace {{ "{{" }} $labels.namespace {{ "}}" }} has not archived a WAL segment in more than {{ index .Values "cloudnative-pg" "monitoring" "prometheusRule" "walArchiveMaxAgeSeconds" }} seconds. This may indicate issues with continuous backup/WAL shipping.'
           expr: |-
             cnpg_collector_pg_wal_archive_status{value="ready"} > 0
-          for: 15m
+            and on (namespace, pod)
+            (
+              cnpg_pg_stat_archiver_seconds_since_last_archival > {{ index .Values "cloudnative-pg" "monitoring" "prometheusRule" "walArchiveMaxAgeSeconds" }}
+              or
+              cnpg_pg_stat_archiver_seconds_since_last_archival < 0
+            )
+          for: 5m
           labels:
             severity: warning
             {{- with (index .Values "cloudnative-pg" "monitoring" "prometheusRule" "alertLabels") }}
@@ -67,7 +72,7 @@ spec:
             {{- end }}
 
         # Alert when first recoverability point is too old
-        # Uses: cnpg_collector_first_recoverability_point (Unix timestamp of oldest recovery point)
+        # Uses: barman_cloud_cloudnative_pg_io_first_recoverability_point (Unix timestamp of oldest recovery point)
         - alert: CNPGClusterLowRecoverability
           annotations:
             summary: CNPG cluster has limited point-in-time recovery window.
