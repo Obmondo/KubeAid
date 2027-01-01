@@ -1,0 +1,26 @@
+{{- if .Values.appConfig.nodeUpdate.enabled }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "kubeaid-agent.fullname" . }}-node-update
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubeaid-agent.labels" . | nindent 4 }}
+rules:
+  # One update Job per node; a retry deletes the failed one (nodeupdate/jobs.go).
+  # validatingadmissionpolicy-node-update.yaml limits what such a Job may contain.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "delete"]
+
+  # The Job's pod carries the result in its termination message (nodeupdate/jobs.go).
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+
+  # Progress per node (nodeupdate/state.go).
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["kubeaid-agent-node-update"]
+    verbs: ["get", "patch"]
+{{- end }}

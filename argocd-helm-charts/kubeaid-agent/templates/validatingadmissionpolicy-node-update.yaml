@@ -1,0 +1,43 @@
+{{- if .Values.appConfig.nodeUpdate.enabled }}
+{{- $image := required "appConfig.nodeUpdate.jobImage is required when appConfig.nodeUpdate.enabled is true" .Values.appConfig.nodeUpdate.jobImage }}
+{{/* A privileged Job is root on its node, and RBAC cannot limit what a Job contains. This policy
+     lets the agent create only the Job that BuildJob in kubeaid-agent builds
+     (internal/core/nodeupdate/jobs.go). Change both together. */}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ include "kubeaid-agent.fullname" . }}-node-update
+  labels:
+    {{- include "kubeaid-agent.labels" . | nindent 4 }}
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["jobs"]
+  matchConditions:
+    - name: created-by-kubeaid-agent
+      expression: request.userInfo.username == "system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubeaid-agent.fullname" . }}"
+  variables:
+    - name: pod
+      expression: object.spec.template.spec
+    - name: container
+      expression: variables.pod.containers[0]
+  validations:
+    - expression: size(variables.pod.containers) == 1 && !has(variables.pod.initContainers)
+    - expression: variables.pod.serviceAccountName == {{ .Values.appConfig.nodeUpdate.jobServiceAccount | quote }}
+    - expression: variables.pod.volumes.all(v, has(v.hostPath) && v.hostPath.path == "/opt/obmondo")
+    - expression: variables.container.volumeMounts.all(m, m.mountPath == "/opt/obmondo")
+    - expression: variables.container.image == {{ $image | quote }}
+    - expression: >-
+        size(variables.container.command) == 2 && !has(variables.container.args) &&
+        variables.container.command[0] == "/usr/local/bin/node-update.sh" &&
+        variables.container.command[1].matches("^/opt/obmondo/run/node-update-w[0-9]+[.]json$")
+    - expression: >-
+        !has(variables.container.envFrom) &&
+        variables.container.env.all(e, e.name == "CERTNAME" && !has(e.valueFrom))
+    - expression: >-
+        !has(variables.container.lifecycle) && !has(variables.container.livenessProbe) &&
+        !has(variables.container.readinessProbe) && !has(variables.container.startupProbe)
+{{- end }}
