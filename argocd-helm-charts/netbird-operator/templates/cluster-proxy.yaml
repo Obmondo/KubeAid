@@ -54,6 +54,15 @@ spec:
   apiServer: {{ .Values.clusterProxy.apiServer }}
   groups:
     - name: {{ include "kubeaid.netbirdClusterGroup" . }}
+  {{- with .Values.clusterProxy.resources }}
+  workloadOverride:
+    podTemplate:
+      spec:
+        containers:
+          - name: netbird-kubeapi-proxy
+            resources:
+              {{- toYaml . | nindent 14 }}
+  {{- end }}
 {{- /* Convenience RBAC for the impersonated NetBird identities. The proxy
      stamps the caller's NetBird user/groups as k8s subjects but grants nothing
      itself — these bindings turn a subject into access. Each clusterProxy.rbac
