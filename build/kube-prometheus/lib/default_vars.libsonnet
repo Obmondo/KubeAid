@@ -98,15 +98,14 @@
     retention: '30d',
   },
   etcd_metrics: {
+    // Namespace and labels of the kubeadm etcd static pods.
     namespace: 'kube-system',
-    serviceName: 'etcd',
+    podSelector: { component: 'etcd' },
     port: 2381,
     scheme: 'http',
     path: '/metrics',
     interval: '30s',
-    serviceMonitorNamespace: 'monitoring',
-    addressType: 'IPv4',
-    endpoints: [],
+    podMonitorNamespace: 'monitoring',
   },
   grafana_blackbox_probe_enabled: true,
   grafana_ingress_annotations: {

@@ -72,10 +72,10 @@ function(vars)
           'etcd_metrics must be an object',
         ),
 
-      if std.objectHas(vars, 'etcd_metrics') && std.objectHas(vars.etcd_metrics, 'endpoints') then
+      if std.objectHas(vars, 'etcd_metrics') && std.objectHas(vars.etcd_metrics, 'podSelector') then
         check(
-          std.type(vars.etcd_metrics.endpoints) == 'array',
-          'etcd_metrics.endpoints must be an array',
+          std.type(vars.etcd_metrics.podSelector) == 'object',
+          'etcd_metrics.podSelector must be an object',
         ),
 
       if std.objectHas(vars, 'loki') then
