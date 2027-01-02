@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  labels:
+    kubeaid.io/version: 38.1.1
+    kubeaid.io/managed-by: kubeaid
+    kubeaid.io/sync-order: "10"
+  name: homeassistant-operator
+  namespace: argocd
+spec:
+  destination:
+    namespace: homeassistant-operator
+    server: https://kubernetes.default.svc
+  project: default
+  sources:
+    - repoURL: https://github.com/Obmondo/KubeAid.git
+      path: argocd-helm-charts/homeassistant-operator
+      targetRevision: HEAD
+      helm:
+        valueFiles:
+          - $values/k8s/<yourclustername>/argocd-apps/values-homeassistant-operator.yaml
+    - repoURL: <your kubeaid config url>
+      targetRevision: HEAD
+      ref: values
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
